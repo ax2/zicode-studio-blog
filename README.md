@@ -1,0 +1,28 @@
+# ZiCode Studio Blog
+
+Studio 的独立博客应用。源自 [ZiCode Studio Desktop 1f007cd8](https://github.com/ax2/zicode-studio-desktop/tree/1f007cd8)，采用 MIT 许可。仓库内包含第一方 SDK 1.0.0 的固定快照，无需克隆 Studio。
+
+## 本地开发
+
+安装 Bun 1.4.3、Node.js 22 或更新版本。原生模式另需 Rust stable 和 Windows C++ 生成工具。
+
+```powershell
+bun install --frozen-lockfile
+bun run dev
+# 或启动带 Rust 文件服务的实例
+bun run dev:native
+```
+
+打开终端输出的本机地址。内存模式刷新即重置，原生模式在临时 Astro 站点运行真实的文件读写、版本冲突检查和图片扫描，进程退出后清理。页面支持中英切换、开发源码映射和 Vite 热更新。浏览器本地存储可保留未保存草稿。调试入口不连接真实凭据、Git 或线上发布服务。真实站点选择、工具链、发布及同步在 Studio 内验收。
+
+## 测试和发布
+
+```powershell
+bun run verify
+bun run test:native
+bun run smoke:native
+```
+
+第三条命令会构建原生宿主并通过本地 HTTP 接口验证读写、过期写入和越界拒绝。提交前更新 package.json 的版本，推送相同版本的 vX.Y.Z 标签。Windows CI 验证通过后发布 studio-blog.json，其中只收录应用源码、测试、样式、翻译和五个 Rust 业务模块。Studio 的升级工作流验证版本、SDK 和摘要后提交源码快照 PR。无需 npm 发布权限，调试宿主不会进入桌面安装包。
+
+应用只依赖 @zicode/studio-sdk 的公开入口。sdk/index.ts 与 Studio 的 packages/studio-sdk/index.ts 同步。sdk/dev.ts 用于独立环境，桌面环境由 Studio 提供本地化、Markdown 和 Articles API。

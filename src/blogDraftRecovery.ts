@@ -1,0 +1,81 @@
+import type { Article, Framework } from "./article";
+
+export type BlogEdit = {
+  path: string;
+  original: string | null;
+  article: Article;
+  categories: string;
+  tags: string;
+  urlSlug: string;
+};
+
+type Backup = {
+  key: string;
+  changedAt: number;
+  edit: BlogEdit;
+};
+
+type DraftStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
+
+function prefix(root: string, framework: Framework, path: string) {
+  return "studio.blog.recovery.v1:" + JSON.stringify([root, framework, path]) + ":";
+}
+
+function stringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function validEdit(value: unknown, path: string): value is BlogEdit {
+  if (typeof value !== "object" || value === null) return false;
+  const edit = value as Partial<BlogEdit>;
+  const article = edit.article;
+  return (
+    edit.path === path &&
+    (path === "" ? edit.original === null : typeof edit.original === "string") &&
+    typeof edit.categories === "string" &&
+    typeof edit.tags === "string" &&
+    typeof edit.urlSlug === "string" &&
+    !!article &&
+    [article.title, article.description, article.slug, article.pubDate, article.body].every(
+      (field) => typeof field === "string",
+    ) &&
+    typeof article.draft === "boolean" &&
+    stringList(article.category) &&
+    stringList(article.tags)
+  );
+}
+
+export function readBlogDraft(
+  root: string,
+  framework: Framework,
+  path: string,
+  storage: DraftStorage = localStorage,
+): Backup | null {
+  const scope = prefix(root, framework, path);
+  let latest: Backup | null = null;
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (!key?.startsWith(scope)) continue;
+    try {
+      const saved = JSON.parse(storage.getItem(key) ?? "null");
+      if (typeof saved?.changedAt !== "number" || !validEdit(saved.edit, path)) continue;
+      if (!latest || saved.changedAt >= latest.changedAt)
+        latest = { key, changedAt: saved.changedAt, edit: saved.edit };
+    } catch {
+      // A damaged recovery entry must not hide other recoverable copies.
+    }
+  }
+  return latest;
+}
+
+export function writeBlogDraft(
+  root: string,
+  framework: Framework,
+  edit: BlogEdit,
+  session: string,
+  storage: DraftStorage = localStorage,
+): string {
+  const key = prefix(root, framework, edit.path) + session;
+  storage.setItem(key, JSON.stringify({ changedAt: Date.now(), edit }));
+  return key;
+}

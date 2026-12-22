@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light dark;
+  --text-muted: light-dark(#526174, #aab9c8);
+  --text-secondary: var(--text-muted);
+  --accent-text: light-dark(#135da5, #91c8ff);
+  --ui-panel-bg: light-dark(white, #18212d);
+  --bg-input: var(--ui-panel-bg);
+  --border: light-dark(#d4dce5, #415061);
+  --surface-hover: light-dark(#e9f2fb, #20364d);
+  --warning: light-dark(#90450a, #ffca73);
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --control-height-md: 34px;
+  --font-mono: Consolas, monospace;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--ui-panel-bg); }
+body > aside { background: #132338; color: #d2e7fa; padding: 12px 18px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+aside > strong { color: white; font-size: 16px; }
+aside > a { margin-left: auto; color: #98d4ff; }
+main, .plugin-app-mount { min-height: 0; height: 100%; }
+button, input, textarea, select { font: inherit; color: inherit; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; box-sizing: border-box; }
+button:enabled { cursor: pointer; }
+button:disabled { opacity: .55; }
+button:enabled:hover, button[aria-pressed=true] { background: var(--surface-hover); color: var(--accent-text); }
+textarea { font-family: var(--font-mono); }
+h2, h3 { margin: 0; }
+svg { max-width: 100%; }
