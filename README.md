@@ -23,6 +23,8 @@ bun run test:native
 bun run smoke:native
 ```
 
-第三条命令会构建原生宿主并通过本地 HTTP 接口验证读写、过期写入和越界拒绝。提交前更新 package.json 的版本，推送相同版本的 vX.Y.Z 标签。Windows CI 验证通过后发布 studio-blog.json，其中只收录应用源码、测试、样式、翻译和五个 Rust 业务模块。Studio 的升级工作流验证版本、SDK 和摘要后提交源码快照 PR。无需 npm 发布权限，调试宿主不会进入桌面安装包。
+第三条命令会构建原生宿主并通过本地 HTTP 接口验证读写、过期写入和越界拒绝。提交前更新 package.json 的版本，推送相同版本的 vX.Y.Z 标签。Windows CI 验证通过后发布 studio-blog.json，其中只收录应用源码、测试、样式、翻译和五个 Rust 业务模块。Studio 验证版本、SDK 和摘要后自动提交锁文件 PR。无需 npm 发布权限，调试宿主不会进入桌面安装包。
 
 应用只依赖 @zicode/studio-sdk 的公开入口。sdk/index.ts 与 Studio 的 packages/studio-sdk/index.ts 同步。sdk/dev.ts 用于独立环境，桌面环境由 Studio 提供本地化、Markdown 和 Articles API。
+
+桌面仓库按锁文件在构建时恢复应用。定时任务会合并同批发布的升级，所有检查通过后自动合并 PR。标签发布要求工作树干净，包小于 8 MiB 且最多 500 个文件。详见[交付流程](https://github.com/ax2/zicode-studio-desktop/blob/main/docs/studio-apps.md)。
