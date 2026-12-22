@@ -124,7 +124,7 @@ function ArticleStatusIcons({
   </span>;
 }
 
-export function Blog({ invoke, sceneId = "programming" }: { invoke: Invoke; sceneId?: string }) {
+export function Blog({ invoke, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
   const [librarySettings, setLibrarySettings] = useState(() => location.hash === "#/blog/publishing/library");
   const [publishing, setPublishing] = useState(() => location.hash === "#/blog/publishing/library");
   function updatePublishingRoute(library: boolean) {
@@ -390,7 +390,7 @@ export function Blog({ invoke, sceneId = "programming" }: { invoke: Invoke; scen
             {site.framework === "hugo" ? "Hugo" : "Astro"}
           </span>
         )}
-        <button
+        {!isolated && <button
           className="ui-button"
           aria-describedby={directoryHelpId}
           disabled={busy || (builtSite?.root === root && builtSite.active)}
@@ -408,7 +408,7 @@ export function Blog({ invoke, sceneId = "programming" }: { invoke: Invoke; scen
           })}
         >
           {t("Choose blog folder")}
-        </button>
+        </button>}
         {root && article && (
           <button
             type="button"
@@ -443,12 +443,12 @@ export function Blog({ invoke, sceneId = "programming" }: { invoke: Invoke; scen
             invoke={invoke}
           />
         )}
-        <button type="button" className="ui-button" aria-expanded={publishing} onClick={() => {
+        {!isolated && <button type="button" className="ui-button" aria-expanded={publishing} onClick={() => {
           setPublishing(!publishing);
           updatePublishingRoute(!publishing && librarySettings);
-        }}>{t("Publishing settings")}</button>
+        }}>{t("Publishing settings")}</button>}
       </header>
-      {publishing && (site || librarySettings) && <section className="ui-card blog-publishing" aria-label={t("Publishing settings")}>
+      {!isolated && publishing && (site || librarySettings) && <section className="ui-card blog-publishing" aria-label={t("Publishing settings")}>
         {root ? <label className="settings-field">
           {t("Publishing profile")}
           <select className="ui-select" value={librarySettings ? "library" : "site"}
@@ -464,7 +464,7 @@ export function Blog({ invoke, sceneId = "programming" }: { invoke: Invoke; scen
         <ArticlesConfigTab key={JSON.stringify([sceneId, root, librarySettings])}
           sceneId={sceneId} siteRoot={librarySettings ? "" : root} />
       </section>}
-      <details className="blog-site-details blog-directory-help" open={!root || undefined}>
+      {!isolated && <details className="blog-site-details blog-directory-help" open={!root || undefined}>
         <summary>{t("Which folder should I choose?")}</summary>
         <div id={directoryHelpId}>
           <p>{t("Choose the folder with the site configuration. If the site is inside a Git repository, choose the site folder inside it.")}</p>
@@ -474,7 +474,7 @@ export function Blog({ invoke, sceneId = "programming" }: { invoke: Invoke; scen
           </ul>
           <p>{t("Select the folder with the configuration above the article collection or generated output such as dist and public.")}</p>
         </div>
-      </details>
+      </details>}
       {status && (
         <p role="status" className="blog-status">
           {status}
@@ -792,6 +792,6 @@ export function Blog({ invoke, sceneId = "programming" }: { invoke: Invoke; scen
   );
 }
 
-export function setupBlogApp(invoke: Invoke, getSceneId: () => string = () => "programming") {
-  return createStudioApp("blog.open", () => <Blog invoke={invoke} sceneId={getSceneId()} />);
+export function setupBlogApp(invoke: Invoke, getSceneId: () => string = () => "programming", options: { isolated?: boolean } = {}) {
+  return createStudioApp("blog.open", () => <Blog invoke={invoke} sceneId={getSceneId()} isolated={options.isolated} />);
 }

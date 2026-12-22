@@ -1240,3 +1240,19 @@ it("distinguishes a verified GitHub commit from the blog edits still on disk", a
   expect(view.queryByText("Local changes are not included in this commit. Review and push them before deploying updates.")).toBeTruthy();
   expect(vi.mocked(invoke).mock.calls.map(([request]) => request.action)).toEqual(["list", "releaseReview"]);
 });
+
+it("keeps the isolated editor available without opening desktop settings or a folder picker", async () => {
+  setLocale("en");
+  const site: Site = { root: "sample", paths: [], homepagePicks: false, changedPaths: [], pendingPush: false };
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const view = render(<Blog invoke={vi.fn(async () => site) as Invoke} isolated />);
+    fireEvent.click(await view.findByRole("button", { name: "New article" }));
+    expect(await view.findByLabelText("Markdown text")).toBeTruthy();
+    act(() => { window.dispatchEvent(new Event("zicode:blog-publishing")); });
+    expect(view.queryByText("Choose blog folder")).toBeNull();
+    expect(view.queryByText("Publishing settings")).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});

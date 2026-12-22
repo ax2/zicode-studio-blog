@@ -12,7 +12,7 @@ export function memorySite(): Invoke {
         return [name, { ...article, categories: article.category }];
       }));
       return { root: "memory-site", framework: "astro", paths: [...files.keys()], catalog,
-        changedPaths: [], homepagePicks: false, pendingPush: false, gitAvailable: false };
+        changedPaths: [], homepagePicks: false, pendingPush: false };
     }
     if (action === "listSchedules" || action === "listLocalPublications") return [];
     if (request.site !== "memory-site") throw Error("blog_site_changed");

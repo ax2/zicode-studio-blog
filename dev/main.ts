@@ -22,6 +22,6 @@ const invoke: Invoke = native ? async request => {
   if (result.error) throw Error(result.error);
   return result.data;
 } : memorySite();
-const app = setupBlogApp(invoke, () => "dev");
+const app = setupBlogApp(invoke, () => "dev", { isolated: true });
 app.renderContent(document.getElementById("app")!);
 import.meta.hot?.dispose(() => app.destroy());
