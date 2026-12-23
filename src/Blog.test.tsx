@@ -462,16 +462,19 @@ it.each([
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByText("Site details"));
+  // The controls can render before the initial status and history effects run.
+  await waitFor(() =>
+    expect(requests.map((request) => request.action)).toEqual([
+      "list",
+      `${framework}BuildStatus`,
+      "listLocalPublications",
+    ]),
+  );
   fireEvent.click(view.getByText("Publish built site to a folder"));
   expect(await view.findByText(source)).toBeTruthy();
   expect(view.getByText(destination)).toBeTruthy();
   expect(view.getByText("assets/main.css")).toBeTruthy();
-  expect(requests.map((request) => request.action)).toEqual([
-    "list",
-    `${framework}BuildStatus`,
-    "listLocalPublications",
-    "prepareLocalPublish",
-  ]);
+  expect(requests.slice(3)).toEqual([{ action: "prepareLocalPublish", site: site.root }]);
   fireEvent.click(view.getByRole("button", { name: "Cancel" }));
   await waitFor(() =>
     expect(requests.at(-1)).toEqual({
@@ -482,14 +485,15 @@ it.each([
   );
   expect(view.queryByText("Confirm local publication")).toBeNull();
   fireEvent.click(view.getByText("Publish built site to a folder"));
-  fireEvent.click(await view.findByText("Confirm local publication"));
+  const confirm = await view.findByText("Confirm local publication");
+  const confirmations = () => requests.filter((request) => request.action === "confirmLocalPublish");
+  expect(confirmations()).toHaveLength(0);
+  fireEvent.click(confirm);
   expect(await view.findByText(/Published and verified locally/)).toBeTruthy();
   expect(view.getByText(destination)).toBeTruthy();
-  expect(requests.find((request) => request.action === "confirmLocalPublish")).toEqual({
-    action: "confirmLocalPublish",
-    site: site.root,
-    confirmationId: "review-2",
-  });
+  expect(confirmations()).toEqual([
+    { action: "confirmLocalPublish", site: site.root, confirmationId: "review-2" },
+  ]);
   await waitFor(() =>
     expect(requests.filter((request) => request.action === "listLocalPublications")).toHaveLength(2),
   );

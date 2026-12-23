@@ -1,14 +1,6 @@
-import type { Article, Framework } from "./article";
+import type { Framework } from "./article";
+import type { BlogEdit } from "./articleEdit";
 import { formatTerms } from "./articleTerms";
-
-export type BlogEdit = {
-  path: string;
-  original: string | null;
-  article: Article;
-  categories: string;
-  tags: string;
-  urlSlug: string;
-};
 
 type Backup = {
   key: string;

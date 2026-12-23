@@ -7,6 +7,100 @@ import { messageForError } from "./messages";
 
 afterEach(cleanup);
 
+it.each([
+  ["astro", "Astro", "edit"],
+  ["hugo", "Hugo", "switch"],
+] as const)("retires a reviewed %s preview when the editor changes (%s, %s)", async (framework, engine, operation) => {
+  setLocale("en");
+  const root = "C:/fixture/review-" + framework;
+  const site: Site = {
+    root, framework, paths: ["one.md", "two.md"], homepagePicks: false, changedPaths: [],
+    pendingPush: false, localPublishing: true, defaultHomepage: { path: "index.html", status: "missing" },
+  };
+  const prepared: string[] = [];
+  const calls = vi.fn(async request => {
+    switch (request.action) {
+      case "list": return site;
+      case "listLocalPublications": return [];
+      case "read": return `---\ntitle: Story\npubDate: 2026-01-01\n---\nBody of ${request.path}`;
+      case `${framework}BuildStatus`: return { state: "idle" };
+      case `prepare${engine}Build`:
+        prepared.push(request.text);
+        return { id: "review-" + prepared.length, engine, executable: "fixture", source: root,
+          configName: "fixture", files: [request.path], previewArticle: request.path };
+      case `discard${engine}Build`: return null;
+      case `start${engine}Build`: return { state: "completed", previewOnly: true, previewBuildId: "preview" };
+      default: throw Error("Unexpected action " + request.action);
+    }
+  });
+  const view = render(<Blog invoke={calls as Invoke} />);
+  fireEvent.click(await view.findByText("one.md"));
+  const body = await view.findByLabelText("Markdown text") as HTMLTextAreaElement;
+  if (operation === "edit") fireEvent.change(body, { target: { value: "Earlier text" } });
+  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(view.getByText("Review current article for site preview"));
+  const confirm = await view.findByText("Confirm preview build") as HTMLButtonElement;
+  expect(confirm.disabled).toBe(false);
+  if (operation === "edit") fireEvent.change(body, { target: { value: "Latest text" } });
+  else {
+    fireEvent.click(view.getByText("two.md"));
+    await waitFor(() => expect(body.value).toBe("Body of two.md"));
+  }
+  expect(confirm.disabled).toBe(true);
+  expect(view.getByRole("alert").textContent).toContain("Cancel this review");
+  fireEvent.click(confirm);
+  expect(calls.mock.calls.some(([request]) => request.action.startsWith("start"))).toBe(false);
+  fireEvent.click(view.getByText("Cancel build review"));
+  const prepare = await view.findByText("Review current article for site preview");
+  expect(calls).toHaveBeenCalledWith({ action: `discard${engine}Build`, site: root, confirmationId: "review-1" });
+  fireEvent.click(prepare);
+  fireEvent.click(await view.findByText("Confirm preview build"));
+  await view.findByText("Site preview build is ready");
+  expect(prepared[1]).toContain(body.value);
+  expect(calls).toHaveBeenCalledWith({ action: `start${engine}Build`, site: root, confirmationId: "review-2" });
+  expect(calls.mock.calls.every(([request]) => !["save", "confirmLocalPublish", "push"].includes(request.action))).toBe(true);
+});
+
+it.each([true, false])("invalidates a normal build review after saving (refresh succeeds: %s)", async refresh => {
+  setLocale("en");
+  const site: Site = {
+    root: "C:/fixture/saved-review-" + refresh, framework: "astro", paths: ["one.md"],
+    homepagePicks: false, changedPaths: [], pendingPush: false, localPublishing: true,
+    defaultHomepage: { path: "index.html", status: "missing" },
+  };
+  let saved = false;
+  const calls = vi.fn(async request => {
+    switch (request.action) {
+      case "list":
+        if (saved && !refresh) throw Error("blog_read_failed");
+        return site;
+      case "read": return "---\ntitle: One\npubDate: 2026-01-01\n---\nOriginal";
+      case "listLocalPublications": return [];
+      case "astroBuildStatus": return { state: "idle" };
+      case "prepareAstroBuild": return { id: "build", engine: "Astro", executable: "fixture",
+        source: site.root, configName: "fixture", files: ["one.md"] };
+      case "save":
+        saved = true;
+        return request.text;
+      default: throw Error("Unexpected action " + request.action);
+    }
+  });
+  const view = render(<Blog invoke={calls as Invoke} />);
+  fireEvent.click(await view.findByText("one.md"));
+  const body = await view.findByLabelText("Markdown text");
+  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(view.getByText("Choose Astro toolchain and review build"));
+  const confirm = await view.findByText("Confirm local build") as HTMLButtonElement;
+  expect(confirm.disabled).toBe(false);
+  fireEvent.change(body, { target: { value: "New content" } });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText(/Article saved locally/);
+  expect(confirm.disabled).toBe(true);
+  expect(view.getByRole("alert").textContent).toContain("Cancel this review");
+  expect(calls.mock.calls.some(([request]) => request.action === "startAstroBuild")).toBe(false);
+});
+
 it("leaves a cancelled picker unopened, discards an unconfirmed Astro review and cancels the confirmed job", async () => {
   setLocale("zh-CN");
   const site = "C:/offline/studio-site";

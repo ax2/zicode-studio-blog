@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { Framework } from "./article";
+import { articleSnapshot, type BlogEdit } from "./articleEdit";
 import type { Invoke } from "./index";
 import { PermalinkCheck } from "./PermalinkCheck";
 import { messageForError } from "./messages";
@@ -52,6 +53,7 @@ export function LocalSiteBuild({
   invoke,
   run,
   onBuild,
+  revision = 0,
   previewDraft,
 }: {
   site: string;
@@ -61,9 +63,14 @@ export function LocalSiteBuild({
   invoke: Invoke;
   run: (action: () => Promise<void>, buildFramework: Framework) => Promise<void>;
   onBuild: (id: string | null, active: boolean, previewId: string | null) => void;
-  previewDraft?: () => { path: string; text: string; expected: string | null };
+  revision?: number;
+  previewDraft?: BlogEdit;
 }) {
-  const [review, setReview] = useState<Review | null>(null);
+  const [pending, setPending] = useState<{ review: Review; draft?: BlogEdit; revision: number } | null>(null);
+  const review = pending?.review;
+  // Every edit creates a new BlogEdit, including when a dirty draft stays dirty.
+  const stale = pending !== null &&
+    (pending.revision !== revision || (pending.draft !== undefined && pending.draft !== previewDraft));
   const [status, setStatus] = useState<Status | null>(null);
   const [refreshError, setRefreshError] = useState(false);
   const active = status?.state === "running" || status?.state === "cancelling";
@@ -107,10 +114,10 @@ export function LocalSiteBuild({
     onBuild(next.buildId, next.state === "running" || next.state === "cancelling", next.previewBuildId ?? null);
   }
   function finish(confirm: boolean) {
-    if (!review) return;
+    if (!review || (confirm && stale)) return;
     const confirmationId = review.id;
     void run(async () => {
-      setReview(null);
+      setPending(null);
       if (confirm) {
         applyStatus(await invoke<Status>({ action: `start${engine}Build`, site, confirmationId }));
       } else {
@@ -121,19 +128,20 @@ export function LocalSiteBuild({
 
   function prepare(draft?: typeof previewDraft) {
     void run(async () => {
-      const snapshot = draft?.();
-      setReview(await invoke<Review | null>({
+      const snapshot = draft && articleSnapshot(draft, framework, "preview");
+      const review = await invoke<Review | null>({
         action: `prepare${engine}Build`,
         site,
         ...(snapshot && { ...snapshot, previewDraft: true }),
-      }));
+      });
+      if (review) setPending({ review, draft, revision });
     }, framework);
   }
 
   return (
     <section className="blog-local-publish" aria-label={t("Build site locally")}>
       {!dirty && !review && !active && (
-        <PermalinkCheck key={site} site={site} framework={framework} invoke={invoke} disabled={disabled} />
+        <PermalinkCheck key={JSON.stringify([site, revision])} site={site} framework={framework} invoke={invoke} disabled={disabled} />
       )}
       {!review && !active && (
         <>
@@ -185,7 +193,7 @@ export function LocalSiteBuild({
               "The build reads a copy of the listed site files and saves the result to Studio’s temporary local storage.",
             )}
           </p>
-          {review.previewArticle && (
+          {review.previewArticle && !stale && (
             <p>
               {t("This preview build includes the current article draft. Its files cannot be published from Studio.")}
               {" "}<code translate="no">{review.previewArticle}</code>
@@ -234,6 +242,7 @@ export function LocalSiteBuild({
               ))}
             </ul>
           </details>
+          {stale && <p role="alert">{t("The article or site changed. Cancel this review and review the build again.")}</p>}
           <div className="blog-publish-actions">
             <button
               type="button"
@@ -246,7 +255,7 @@ export function LocalSiteBuild({
             <button
               type="button"
               className="ui-button ui-button--primary"
-              disabled={disabled || (dirty && !review.previewArticle)}
+              disabled={disabled || stale || (dirty && !review.previewArticle)}
               onClick={() => finish(true)}
             >
               {review.previewArticle ? t("Confirm preview build") : t("Confirm local build")}
