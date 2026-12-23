@@ -18,6 +18,14 @@ mod process_command {
     }
 }
 
+fn file_layout(root: &Path, request: &Value) -> Result<site::Layout, String> {
+    let layout = site::Layout::at(root)?;
+    if request.get("collection").is_some_and(|value| value != layout.collection()) {
+        return Err("blog_site_changed".into());
+    }
+    Ok(layout)
+}
+
 fn handle(root: &Path, request: &Value) -> Result<Value, String> {
     let path = request["path"].as_str().unwrap_or("");
     let action = request["action"].as_str().unwrap_or("");
@@ -29,14 +37,15 @@ fn handle(root: &Path, request: &Value) -> Result<Value, String> {
             let layout = site::Layout::at(root)?;
             let paths = site::list(root)?;
             Ok(json!({"root":"debug-site", "framework":layout.framework(), "paths":paths,
+                "collection":layout.collection(), "collectionGuard":true,
                 "catalog":catalog::summaries(root, layout, &paths),
                 "defaultHomepage":homepage::inspect(root,layout),
                 "changedPaths":[], "pendingPush":false, "gitAvailable":false, "homepagePicks":false}))
         }
-        "read" => Ok(json!(site::read(&site::resolve(root, path, false)?)?)),
+        "read" => Ok(json!(site::read(&file_layout(root, request)?.resolve(root, path, false)?)?)),
         "save" => {
             let text = request["text"].as_str().ok_or("blog_invalid_text")?;
-            site::save(root, path, text, request["expected"].as_str())?;
+            site::save_in(file_layout(root, request)?, root, path, text, request["expected"].as_str())?;
             Ok(json!(text))
         }
         "imageUsage" => image_usage::scan(root),
@@ -66,4 +75,35 @@ fn main() -> io::Result<()> {
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_a_new_hugo_collection_even_when_the_file_contents_match() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let first = root.join("content/blog/same.md");
+    let second = root.join("content/posts/same.md");
+    fs::write(root.join("hugo.toml"), "").unwrap();
+    fs::create_dir_all(first.parent().unwrap()).unwrap();
+    fs::write(&first, "same").unwrap();
+    let list = || handle(root, &json!({"action": "list"})).unwrap();
+    let mut request = json!({
+        "action": "save", "site": "debug-site", "path": "same.md",
+        "expected": "same", "text": "changed", "collection": list()["collection"],
+    });
+    assert_eq!(request["collection"], "content/blog");
+    fs::create_dir_all(second.parent().unwrap()).unwrap();
+    fs::write(&second, "same").unwrap();
+    assert_eq!(list()["collection"], "content/posts");
+    assert_eq!(handle(root, &request).unwrap_err(), "blog_site_changed");
+    request["action"] = json!("read");
+    assert_eq!(handle(root, &request).unwrap_err(), "blog_site_changed");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "same");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "same");
+    request["action"] = json!("save");
+    request["collection"] = list()["collection"].clone();
+    handle(root, &request).unwrap();
+    assert_eq!(fs::read_to_string(&first).unwrap(), "same");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "changed");
 }

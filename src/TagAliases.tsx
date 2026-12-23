@@ -42,11 +42,10 @@ function AliasReview({ site, busy, invoke, run, refresh }: Props) {
     void run(async () => setReview(await reviewTags(site, alias, next, invoke)));
   }
   function apply() {
-    const root = site.root;
-    if (!root || !confirming || !review || !selected.size) return;
+    if (!site.root || !confirming || !review || !selected.size) return;
     void run(async () => {
       const changes = review.changes.filter(item => selected.has(item.path));
-      const saved = await applyTags(root, changes, invoke);
+      const saved = await applyTags(site, changes, invoke);
       reset();
       setResult({ updated: saved.updated.map(item => item.path), failed: saved.failed });
       setAlias("");

@@ -2,6 +2,7 @@ import { readArticle } from "./article";
 import { articlePages, destination, inspect } from "./articleLinks";
 import type { Invoke, Site } from "./index";
 import { articleTarget } from "./permalinks";
+import { currentSite } from "./siteIdentity";
 
 type Change = { file: string; line: number; offset: number; before: string; after: string; start: number };
 type Candidate = Change & { page: string };
@@ -63,9 +64,8 @@ function references(file: string, text: string, site: Site, proposed: string) {
 }
 
 export async function reviewIncoming(site: Site, path: string, original: string, proposed: string, invoke: Invoke) {
-  const current = await invoke<Site>({ action: "list" });
-  if (!validRoute(proposed) || !site.root || current.root !== site.root ||
-    current.framework !== site.framework || !current.paths.includes(path)) throw Error("blog_site_changed");
+  const current = await currentSite(site, invoke);
+  if (!validRoute(proposed) || !site.root || !current.paths.includes(path)) throw Error("blog_site_changed");
   const { pages, register, collection } = articlePages(current);
   const originals = new Map<string, string>();
   const unreadable: string[] = [];

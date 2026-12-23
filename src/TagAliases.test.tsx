@@ -66,6 +66,20 @@ it.each(["astro", "hugo"] as const)("reviews %s tags, cancels and explicitly sav
   expect(calls.mock.calls.every(([r]) => ["read", "list", "save"].includes(r.action))).toBe(true);
 });
 
+it("does not merge tags in another Hugo collection with identical files", async () => {
+  const { site, files, invoke, calls } = sample("hugo");
+  site.collection = "content/blog";
+  const review = await reviewTags(site, "JS", "JavaScript", invoke);
+  const snapshot = { ...files };
+  const switched = (async request => request.action === "list"
+    ? { ...site, collection: "content/posts" }
+    : invoke(request)) as Invoke;
+  const result = await applyTags(site, review.changes, switched);
+  expect(result).toEqual({ updated: [], failed: true });
+  expect(files).toEqual(snapshot);
+  expect(calls.mock.calls.some(([r]) => r.action === "save")).toBe(false);
+});
+
 it("rejects a stale selection before any write and reports a late conflict without losing prior successes", async () => {
   const { site, files, invoke, calls } = sample();
   const { changes } = await reviewTags(site, "JS", "JavaScript", invoke);
@@ -73,14 +87,14 @@ it("rejects a stale selection before any write and reports a late conflict witho
   const path = "guide/two.md";
   const original = files[path];
   files[path] += "external";
-  expect(await applyTags("/fixture", changes, invoke)).toEqual({ updated: [], failed: true });
+  expect(await applyTags(site, changes, invoke)).toEqual({ updated: [], failed: true });
   expect(calls.mock.calls.some(([r]) => r.action === "save")).toBe(false);
   files[path] = original;
   const race: Invoke = request => {
     if (request.action === "save" && request.path === path) files[path] = "external";
     return invoke(request);
   };
-  expect(await applyTags("/fixture", changes, race)).toEqual({ updated: [changes[0]], failed: true });
+  expect(await applyTags(site, changes, race)).toEqual({ updated: [changes[0]], failed: true });
   expect(files[path]).toBe("external");
 });
 
