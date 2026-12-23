@@ -1413,7 +1413,8 @@ it("preserves a new article across a failed recovery write and a filename confli
     fireEvent.click(second.getByText("Restore local copy"));
     await second.findByText("Local recovery storage is unavailable.");
     fireEvent.click(second.getByText("Save article"));
-    await second.findByText(/The article changed on disk/);
+    await second.findByText(/Choose another article slug/);
+    expect(second.queryByLabelText("New draft slug")).toBeNull();
     expect(invoke.mock.calls.find(([r]) => r.action === "save")?.[0]).toMatchObject({
       path: "note.md", expected: null,
     });

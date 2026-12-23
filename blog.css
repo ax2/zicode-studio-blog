@@ -384,6 +384,27 @@
   gap: 0.35rem 0.6rem;
   padding-block-end: 0.5rem;
 }
+.blog-draft-copy {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.65rem;
+  border-inline-start: 3px solid currentColor;
+  overflow-wrap: anywhere;
+}
+.blog-draft-copy p {
+  margin: 0;
+}
+.blog-draft-copy > div,
+.blog-draft-copy label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.65rem;
+}
+.blog-draft-copy input {
+  min-width: 0;
+  max-width: 100%;
+}
 .blog-body {
   flex: 1;
 }

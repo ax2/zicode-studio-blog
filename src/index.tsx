@@ -7,6 +7,7 @@ import { t } from "@zicode/studio-sdk";
 import { homepagePicks, type Article, type Framework } from "./article";
 import { BlogLinkCheck } from "./BlogLinkCheck";
 import { articleSnapshot, editor, type BlogEdit as Edit } from "./articleEdit";
+import { DraftCopy } from "./DraftCopy";
 import { revealSource } from "./reveal-source";
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
@@ -128,6 +129,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     direction: HTMLTextAreaElement["selectionDirection"];
   } | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [recovery, setRecovery] = useState<ReturnType<typeof readBlogDraft>>(null);
   const [recoveryError, setRecoveryError] = useState(false);
   const draftSession = useRef<{ id: string; key?: string; replaced?: ReturnType<typeof readBlogDraft> } | null>(null);
@@ -299,6 +301,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
       // Saving or discarding succeeded even if an old backup cannot be removed.
     }
     draftSession.current = null;
+    setConflict(false);
     setRecovery(null);
     setRecoveryError(false);
     setDirty(false);
@@ -330,9 +333,10 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
       setDirty(true);
     }
   }
-  async function save() {
+  async function save(copySlug?: string) {
     if (!edit || !site?.root) return;
-    const snapshot = articleSnapshot(edit, framework, "save");
+    const snapshot = articleSnapshot(edit, framework, copySlug === undefined ? "save" : { copySlug });
+    const next = editor(snapshot.path, snapshot.text, framework);
     try {
       await invoke<string>({
         action: "save",
@@ -342,19 +346,23 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     } catch (error) {
       const code = error instanceof Error ? error.message : String(error);
       if (code === "blog_file_changed") {
-        throw new Error("The article changed on disk. Your unsaved edits remain here; copy them before reopening.");
+        if (copySlug !== undefined) throw Error("A file with this name already exists. Choose another draft slug.");
+        if (edit.original === null) throw Error("A file with this name already exists. Choose another article slug.");
+        setConflict(true);
+        throw Error("The article changed on disk. Your unsaved edits remain here. Save a draft copy to keep both versions.");
       }
       throw error;
     }
     finishDraft();
     draftSession.current = { id: crypto.randomUUID() };
-    setEdit(editor(snapshot.path, snapshot.text, framework));
+    setEdit(next);
+    const saved = copySlug === undefined ? t("Article saved locally") : t("Draft copy saved locally");
     try {
       await refreshAfterWrite();
-      setStatus(t("Article saved locally"));
+      setStatus(saved);
     } catch (error) {
       // The write already succeeded; do not report the subsequent refresh as a failed save.
-      setStatus(`${t("Article saved locally")} · ${t(messageForError(error))}`);
+      setStatus(`${saved} · ${t(messageForError(error))}`);
     }
   }
   const paths = useMemo(() => {
@@ -691,7 +699,8 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                       if (!session) return;
                       session.replaced = recovery;
                       if (recovery.edit.original !== edit.original) {
-                        setStatus(t("The file changed since this copy. You can copy the recovered text; saving will check the original file."));
+                        setConflict(true);
+                        setStatus(t("The file changed since this copy. Save a draft copy to keep both versions."));
                       }
                       setEdit(recovery.edit);
                       setRecovery(null);
@@ -765,6 +774,9 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     invoke={invoke} run={run} refresh={refreshAfterWrite} />
                 )}
                 <BlogMarkdownEditor textarea={markdown} value={article.body} onChange={(value) => field("body", value)} />
+                {conflict && edit.original !== null && (
+                  <DraftCopy edit={edit} framework={framework} onSave={slug => void run(() => save(slug))} />
+                )}
                 <footer>
                   {dirty && <span>{t("Unsaved changes")}</span>}
                   <label>

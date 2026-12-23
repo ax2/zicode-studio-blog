@@ -73,6 +73,7 @@ export function writeArticle(
   path: string,
   next: Article,
   framework: Framework = "astro",
+  mode: "edit" | "draftCopy" = "edit",
 ): string {
   if (!next.title.trim() || !next.slug.trim() || (framework === "astro" && !next.pubDate.trim()))
     throw new Error("Title, slug and date are required");
@@ -83,7 +84,12 @@ export function writeArticle(
   const { parts, doc } = split(source);
   if (original === null && isMap(doc.contents)) doc.contents.flow = false;
   const fields = metadataFields[framework];
-  let changed = false;
+  const copy = mode === "draftCopy";
+  if (copy) {
+    // The original still owns its published routes, even if this draft is published later.
+    for (const key of ["urlSlug", "url", "permalink", "aliases"]) doc.delete(key);
+  }
+  let changed = copy;
   for (const key of [
     "title",
     "description",

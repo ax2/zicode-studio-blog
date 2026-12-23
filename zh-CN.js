@@ -182,12 +182,21 @@ export default {
   "A local recovery copy is available.": "有一份本地恢复副本。",
   "Restore local copy": "恢复本地副本",
   "Local recovery storage is unavailable.": "本地恢复存储不可用。",
-  "The file changed since this copy. You can copy the recovered text; saving will check the original file.":
-    "这份副本保存后，原文件已经变化。可以复制恢复的文字，保存时仍会核对原文件。",
+  "The file changed since this copy. Save a draft copy to keep both versions.":
+    "这份副本保存后，原文件已经变化。另存为草稿副本可保留两个版本。",
   "Discard unsaved article changes?": "放弃尚未保存的文章修改？",
   "Article saved locally": "文章已保存到本地",
   "The article changed on disk. Reopen it before saving.": "文章已在磁盘上更新，请重新打开后再保存。",
-  "The article changed on disk. Your unsaved edits remain here; copy them before reopening.": "文章已在磁盘上更新。未保存的修改仍在编辑器中，请先复制保存，再重新打开文章。",
+  "The article changed on disk. Your unsaved edits remain here. Save a draft copy to keep both versions.":
+    "磁盘上的文章已更新。未保存的修改仍在编辑器中，另存为草稿副本可保留两个版本。",
+  "The original keeps its URLs and aliases. The copy uses a new slug and is marked as a draft.":
+    "原文保留原网址和别名。副本使用新的网址标识，并标记为草稿。",
+  "New draft slug": "草稿副本的网址标识",
+  "Save a draft copy": "另存为草稿副本",
+  "Choose a different filename-safe draft slug.": "请使用不同于原文且可用作文件名的网址标识。",
+  "A file with this name already exists. Choose another draft slug.": "同名文件已存在，请更换草稿副本的网址标识。",
+  "A file with this name already exists. Choose another article slug.": "同名文件已存在，请更换文章的网址标识。",
+  "Draft copy saved locally": "草稿副本已保存到本地",
   "This file exceeds the editor size limit.": "此文件超过编辑器大小上限。",
   "Save or commit local changes before pulling.": "请先提交或处理本地更改，再拉取文章。",
   "Finish the staged changes in Git first.": "请先在 Git 中处理已暂存的更改。",
