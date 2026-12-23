@@ -13,6 +13,7 @@ import {
   type Framework,
 } from "./article";
 import { BlogLinkCheck } from "./BlogLinkCheck";
+import { formatTerms, parseTerms } from "./articleTerms";
 import { revealSource } from "./reveal-source";
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
@@ -80,27 +81,15 @@ function editor(path: string, original: string | null, framework: Framework): Ed
     article,
     original,
     urlSlug,
-    categories: article.category.join(", "),
-    tags: article.tags.join(", "),
+    categories: formatTerms(article.category),
+    tags: formatTerms(article.tags),
   };
-}
-function terms(s: string, original: string[]) {
-  // The comma-separated display cannot round-trip every YAML value.
-  if (s === original.join(", ")) return original;
-  return [
-    ...new Set(
-      s
-        .split(/[,，]/)
-        .map((x) => x.trim())
-        .filter(Boolean),
-    ),
-  ];
 }
 function editedArticle(edit: Edit): Article {
   return {
     ...edit.article,
-    category: terms(edit.categories, edit.article.category),
-    tags: terms(edit.tags, edit.article.tags),
+    category: parseTerms(edit.categories, edit.article.category),
+    tags: parseTerms(edit.tags, edit.article.tags),
   };
 }
 function normalizeSearch(value: string) {
@@ -765,6 +754,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     {t("Categories (comma separated)")}
                     <input
                       value={edit.categories}
+                      title={t("Use double quotes around names containing commas.")}
                       onChange={(e) => {
                         setEdit({ ...edit, categories: e.target.value });
                         setDirty(true);
@@ -775,6 +765,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     {t("Tags (comma separated)")}
                     <input
                       value={edit.tags}
+                      title={t("Use double quotes around names containing commas.")}
                       onChange={(e) => {
                         setEdit({ ...edit, tags: e.target.value });
                         setDirty(true);

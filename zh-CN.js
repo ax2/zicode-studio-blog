@@ -167,6 +167,8 @@ export default {
   "Publication date": "发布日期",
   "Categories (comma separated)": "分类（逗号分隔）",
   "Tags (comma separated)": "标签（逗号分隔）",
+  "Use double quotes around names containing commas.": "名称中含有逗号时，请用英文双引号括起来。",
+  "Check the double quotes in categories and tags.": "请检查分类和标签中的英文双引号是否配对，名称内的双引号需连续输入两次。",
   "Save article": "保存文章",
   "Remove homepage recommendation": "取消首页推荐",
   "Feature on homepage": "推荐到首页",

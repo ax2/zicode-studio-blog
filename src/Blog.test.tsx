@@ -62,6 +62,8 @@ it.each(["astro", "hugo"] as const)("builds a reviewed preview of the unsaved %s
   fireEvent.click(await view.findByRole("button", { name: "first.md" }));
   const draft = (await view.findByRole("textbox", { name: "Markdown text" })) as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: "Unsaved article body" } });
+  const tags = view.getByLabelText("Tags (comma separated)") as HTMLInputElement;
+  fireEvent.change(tags, { target: { value: tags.value + ", Maps" } });
   fireEvent.click(view.getByText("Site details"));
   fireEvent.click(view.getByRole("button", { name: "Review current article for site preview" }));
   const confirm = await view.findByRole("button", { name: "Confirm preview build" });
@@ -69,7 +71,7 @@ it.each(["astro", "hugo"] as const)("builds a reviewed preview of the unsaved %s
   expect(prepare).toMatchObject({ path: "first.md", expected: source, previewDraft: true });
   expect(prepare?.text).toContain("draft: false");
   expect(prepare?.text).toContain("Unsaved article body");
-  expect(articleMetadata(prepare.text).tags).toEqual(["Paris, France"]);
+  expect(articleMetadata(prepare.text).tags).toEqual(["Paris, France", "Maps"]);
   expect(invoke.mock.calls.some(([request]) => request.action === `start${engine}Build`)).toBe(false);
   fireEvent.click(confirm);
   await view.findByText("Site preview build is ready");
@@ -288,6 +290,64 @@ it.each(["astro", "hugo"] as const)("keeps untouched %s categories and tags byte
   await waitFor(() => expect(invoke.mock.calls.filter(([r]) => r.action === "save")).toHaveLength(2));
   const saved = invoke.mock.calls.filter(([r]) => r.action === "save")[1][0].text;
   expect(articleMetadata(saved)).toMatchObject({ [category]: "旅行，随笔", tags: ["Maps", "Travel"] });
+});
+
+it("restores untouched comma names from an older draft without replacing edited tags", async () => {
+  setLocale("en");
+  const root = "C:/fixture/legacy-terms";
+  const key = "studio.blog.recovery.v1:" + JSON.stringify([root, "astro", "guide.md"]) + ":legacy";
+  const original = "---\ntitle: Guide\npubDate: 2026-01-01\ncategory: 'Travel, USA'\ntags: [Old]\n---\nBody";
+  const site: Site = { root, framework: "astro", paths: ["guide.md"],
+    homepagePicks: false, changedPaths: [], pendingPush: false };
+  const invoke = vi.fn(async request => {
+    if (request.action === "list") return site;
+    if (request.action === "read") return original;
+    if (request.action === "save") return request.text;
+    throw Error("Unexpected operation");
+  });
+  localStorage.setItem(key, JSON.stringify({ changedAt: 1, edit: {
+    path: "guide.md", original, urlSlug: "guide", categories: "Travel, USA", tags: "New, Maps",
+    article: { title: "Guide", pubDate: "2026-01-01", category: ["Travel, USA"], tags: ["Old"],
+      body: "Recovered", draft: false, slug: "guide", description: "" },
+  } }));
+  const view = render(<Blog invoke={invoke as Invoke} />);
+  fireEvent.click(await view.findByText("guide.md"));
+  fireEvent.click(await view.findByText("Restore local copy"));
+  const categories = view.getByLabelText("Categories (comma separated)") as HTMLInputElement;
+  expect(categories.value).toBe('"Travel, USA"');
+  fireEvent.change(categories, { target: { value: categories.value + ", Guides" } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText("Article saved locally");
+  const saved = invoke.mock.calls.find(([r]) => r.action === "save")?.[0].text;
+  expect(articleMetadata(saved)).toMatchObject({ category: ["Travel, USA", "Guides"], tags: ["New", "Maps"] });
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+it("keeps an incomplete quoted category editable and saves it once closed", async () => {
+  setLocale("en");
+  const site: Site = { root: "C:/fixture/quoted", framework: "hugo", paths: [],
+    homepagePicks: false, changedPaths: [], pendingPush: false };
+  const invoke = vi.fn(async request => {
+    if (request.action === "list") return site;
+    if (request.action === "save") return request.text;
+    throw Error("Unexpected operation");
+  });
+  const view = render(<Blog invoke={invoke as Invoke} />);
+  fireEvent.click(await view.findByText("New article"));
+  fireEvent.change(await view.findByLabelText("Title"), { target: { value: "Travel" } });
+  fireEvent.change(view.getByLabelText("Article slug"), { target: { value: "travel" } });
+  const categories = view.getByLabelText("Categories (comma separated)") as HTMLInputElement;
+  fireEvent.change(categories, { target: { value: '"旅行，随笔' } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText(/Check the double quotes/);
+  expect(categories.value).toBe('"旅行，随笔');
+  expect(invoke.mock.calls.some(([r]) => r.action === "save")).toBe(false);
+  fireEvent.change(categories, { target: { value: '"旅行，随笔"， "A ""quoted"" name", Maps' } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText("Article saved locally");
+  const saved = invoke.mock.calls.find(([r]) => r.action === "save")?.[0].text;
+  expect(articleMetadata(saved).categories).toEqual(["旅行，随笔", 'A "quoted" name', "Maps"]);
+  expect(categories.value).toBe('"旅行，随笔", "A ""quoted"" name", Maps');
 });
 
 it.each(["completed", "pending"])("discards a %s image report when a draft starts using the image", async scan => {
