@@ -641,7 +641,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                   <section className="ui-panel blog-sync-recovery" aria-label={t("Sync articles to GitHub")}>
                     <p>{t("Refresh Git status to check whether a local commit is waiting to be pushed.")}</p>
                     <button type="button" className="ui-button" disabled={busy || dirty} onClick={() => void run(reloadSync)}>
-                      {t("Refresh Git status")}
+                      {t("Refresh blog Git status")}
                     </button>
                   </section>
                 ) : (
