@@ -14,16 +14,31 @@ export type Article = {
 };
 
 export function blankArticle(framework: Framework = "astro"): Article {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
   return {
     title: "",
     description: "",
     slug: "",
-    pubDate: new Date().toISOString().slice(0, 10),
+    pubDate: `${today.getFullYear()}-${month}-${day}`,
     category: [],
     tags: [],
     draft: framework === "hugo",
     body: "",
   };
+}
+
+function validPublicationDate(value: string) {
+  if (!Number.isFinite(Date.parse(value))) return false;
+  // Date.parse rolls April 31 into May. Check the written calendar day separately
+  // from the timestamp, whose UTC day can legitimately differ.
+  const parts = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?=$|[Tt\s])/.exec(value);
+  if (!parts) return true;
+  const [year, month, day] = parts.slice(1).map(Number);
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(year, month - 1, day);
+  return calendar.getUTCMonth() === month - 1 && calendar.getUTCDate() === day;
 }
 
 function split(text: string) {
@@ -87,12 +102,13 @@ export function writeArticle(
   framework: Framework = "astro",
   mode: "edit" | "draftCopy" = "edit",
 ): string {
-  if (!next.title.trim() || !next.slug.trim() || (framework === "astro" && !next.pubDate.trim()))
+  const date = next.pubDate.trim();
+  if (!next.title.trim() || !next.slug.trim() || (framework === "astro" && !date))
     throw new Error("Title, slug and date are required");
-  if (next.pubDate.trim() && !Number.isFinite(Date.parse(next.pubDate)))
-    throw new Error("Invalid publication date");
   const source = original ?? "---\n{}\n---\n";
   const before = original === null ? null : readArticle(original, path, framework).article;
+  if (date && next.pubDate !== before?.pubDate && !validPublicationDate(date))
+    throw new Error("Invalid publication date");
   const { parts, doc } = split(source);
   if (original === null && isMap(doc.contents)) doc.contents.flow = false;
   const fields = metadataFields[framework];
@@ -113,7 +129,7 @@ export function writeArticle(
   ] as const) {
     if (before && JSON.stringify(before[key]) === JSON.stringify(next[key])) continue;
     const name = key === "pubDate" || key === "category" ? fields[key] : key;
-    if (key === "pubDate" && !next.pubDate.trim()) doc.delete(name);
+    if (key === "pubDate" && !date) doc.delete(name);
     else doc.set(name, next[key]);
     changed = true;
   }

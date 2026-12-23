@@ -6,6 +6,35 @@ import { articleMetadata } from "./article";
 
 afterEach(cleanup);
 
+it("keeps a new article editable after an invalid publication date and saves the correction once", async () => {
+  setLocale("en");
+  const site: Site = { root: "C:/fixture/dates", framework: "astro", paths: [], changedPaths: [],
+    pendingPush: false, homepagePicks: false };
+  const invoke = vi.fn(async request => {
+    if (request.action === "list") return site;
+    if (request.action === "save") return request.text;
+    throw Error("Unexpected action");
+  }) as Invoke;
+  const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByText("New article"));
+  fireEvent.change(await view.findByLabelText("Title"), { target: { value: "Leap" } });
+  fireEvent.change(view.getByLabelText("Article slug"), { target: { value: "leap" } });
+  fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: "Keep this text." } });
+  const date = view.getByLabelText("Publication date");
+  fireEvent.change(date, { target: { value: "2026-02-29" } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText("Invalid publication date");
+  expect(vi.mocked(invoke).mock.calls.map(([r]) => r.action)).toEqual(["list"]);
+  expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toBe("Keep this text.");
+  fireEvent.change(date, { target: { value: "2028-02-29" } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText("Article saved locally");
+  const calls = vi.mocked(invoke).mock.calls.map(([request]) => request);
+  expect(calls.map(r => r.action)).toEqual(["list", "save", "list"]);
+  expect(calls[1].text).toContain("pubDate: 2028-02-29");
+  expect(calls[1].text).toContain("Keep this text.");
+});
+
 it.each(["astro", "hugo"] as const)("keeps %s article metadata, Git changes and deployments distinct", async framework => {
   setLocale("en");
   const site: Site = {
