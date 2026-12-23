@@ -7,6 +7,7 @@ type Props = {
   site: string;
   invoke: Invoke;
   disabled: boolean;
+  needsSync?: boolean;
   hasLocalChanges?: boolean;
 };
 
@@ -14,8 +15,11 @@ export function GitHubRelease(props: Props) {
   return (
     <details className="blog-sync">
       <summary>{t("Publish with GitHub Actions")}</summary>
-      {/* Keep the disclosure open, but discard receipts and in-flight results when editing or syncing. */}
-      <ReleaseReview key={JSON.stringify([props.site, props.disabled])} {...props} />
+      {props.needsSync ? (
+        <p>{t("Refresh Git status or finish the pending push before checking the release.")}</p>
+      ) : (
+        <ReleaseReview key={JSON.stringify([props.site, props.disabled])} {...props} />
+      )}
     </details>
   );
 }
@@ -39,6 +43,7 @@ function ReleaseReview({ site, invoke, disabled, hasLocalChanges }: Props) {
   const base = receipt ? "https://github.com/" + receipt.repository : "";
   return (
     <>
+      <p>{t("Checking the commit does not start or confirm a deployment.")}</p>
       <button
         type="button"
         className="ui-button"
@@ -66,7 +71,7 @@ function ReleaseReview({ site, invoke, disabled, hasLocalChanges }: Props) {
             <>
               <p>
                 {t(
-                  "Choose the site's deployment workflow. Confirm the branch and deployment on GitHub.",
+                  "Check whether the push already triggered deployment. Before a manual run, confirm the workflow, branch and commit on GitHub.",
                 )}
               </p>
               <ul>
@@ -84,7 +89,10 @@ function ReleaseReview({ site, invoke, disabled, hasLocalChanges }: Props) {
               </ul>
             </>
           ) : (
-            <p>{t("This commit contains no GitHub Actions workflows.")}</p>
+            <>
+              <p>{t("This commit contains no GitHub Actions workflows.")}</p>
+              <p>{t("Check the site's hosting settings or add a deployment workflow to the site repository.")}</p>
+            </>
           )}
         </section>
       )}

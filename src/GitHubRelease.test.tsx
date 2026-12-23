@@ -1,7 +1,11 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { setLocale } from "@zicode/studio-sdk";
 import { afterEach, expect, it, vi } from "vitest";
 import { GitHubRelease } from "./GitHubRelease";
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLocale("en");
+});
 
 it("requires a verified pushed revision and offers separate GitHub review links", async () => {
   const commit = "a".repeat(40);
@@ -16,6 +20,7 @@ it("requires a verified pushed revision and offers separate GitHub review links"
     });
   const panel = render(<GitHubRelease site="fixture" invoke={invoke} disabled={false} />);
   fireEvent.click(panel.getByText(/GitHub Actions/));
+  expect(panel.getByText("Checking the commit does not start or confirm a deployment.")).toBeTruthy();
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(panel.getByRole("button"));
   await panel.findByRole("alert");
@@ -27,10 +32,33 @@ it("requires a verified pushed revision and offers separate GitHub review links"
   expect(panel.container.querySelector('a[href$="/checks"]')!.getAttribute("href")).toBe(
     "https://github.com/example/test/commit/" + commit + "/checks",
   );
+  expect(panel.getByText(/Check whether the push already triggered deployment/)).toBeTruthy();
   expect(invoke.mock.calls).toEqual([
     [{ action: "releaseReview", site: "fixture" }],
     [{ action: "releaseReview", site: "fixture" }],
   ]);
+});
+
+it("explains recovery and a missing site workflow in Chinese without dispatching a deployment", async () => {
+  setLocale("zh-CN");
+  const invoke = vi.fn().mockResolvedValue({
+    repository: "example/test", branch: "main", commit: "c".repeat(40), workflows: [],
+  });
+  const panel = (needsSync: boolean) =>
+    <GitHubRelease site="fixture" invoke={invoke} disabled={false} needsSync={needsSync} />;
+  const view = render(panel(true));
+  fireEvent.click(view.getByText("通过 GitHub Actions 发布"));
+  expect(view.getByText(/请先刷新 Git 状态或完成待推送的提交/)).toBeTruthy();
+  expect(view.queryByRole("button")).toBeNull();
+  view.rerender(panel(false));
+  expect(view.getByText("核对提交不会触发部署，也无法确认站点已上线。")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "核对已推送的提交" }));
+  await view.findByText("此提交没有 GitHub Actions 工作流。");
+  expect(view.getByText(/请检查站点的托管设置/)).toBeTruthy();
+  expect(view.queryAllByRole("link")).toHaveLength(2);
+  view.rerender(panel(true));
+  expect(view.queryAllByRole("link")).toHaveLength(0);
+  expect(invoke.mock.calls).toEqual([[{ action: "releaseReview", site: "fixture" }]]);
 });
 
 it("does not offer a previous release after editing starts or a stale verification finishes", async () => {
