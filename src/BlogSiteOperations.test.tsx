@@ -22,7 +22,9 @@ it.each([
   const invoke = vi.fn(async request => {
     switch (request.action) {
       case "list": return selected;
-      case "choose": return selected = { ...firstSite, ...change, paths: ["new.md"] };
+      case "choose":
+        selected = { ...firstSite, ...change, paths: ["new.md"] };
+        return selected;
       case "listLocalPublications": return [];
       case "astroBuildStatus":
       case "hugoBuildStatus":

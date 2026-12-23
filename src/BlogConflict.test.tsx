@@ -45,7 +45,8 @@ it.each([
   files.set(path, "Another editor's version");
   fireEvent.click(view.getByText("Save article"));
   const slug = await view.findByLabelText("New draft slug");
-  const copy = view.getByText("Save a draft copy") as HTMLButtonElement;
+  const copy = view.getByRole("button", { name: "Save a draft copy" }) as HTMLButtonElement;
+  expect(view.getByRole("group", { name: "Save a draft copy" }).contains(copy)).toBe(true);
   for (const name of ["", "..", "../other", "a/b", "foo\\bar", "NUL", "FIRST", "pinned"]) {
     fireEvent.change(slug, { target: { value: name } });
     expect(copy.disabled).toBe(true);
