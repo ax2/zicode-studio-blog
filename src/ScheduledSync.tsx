@@ -15,11 +15,13 @@ function readReceiptMessage(root: string): string {
 }
 export function ScheduledSync({
   root,
+  local = false,
   blocked,
   invoke,
   refresh,
 }: {
   root: string;
+  local?: boolean;
   blocked: boolean;
   invoke: Invoke;
   refresh: (site: Site) => unknown;
@@ -91,7 +93,7 @@ export function ScheduledSync({
         if (e.currentTarget.open) void load();
       }}
     >
-      <summary>{t("Scheduled GitHub sync")}</summary>
+      <summary>{t(local ? "Scheduled local sync" : "Scheduled GitHub sync")}</summary>
       {saving && !settings && <p role="status">{t("Loading…")}</p>}
       {error && (
         <>

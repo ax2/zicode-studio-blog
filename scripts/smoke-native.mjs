@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "vite";
+import { createServer, isFileServingAllowed } from "vite";
 // This probe only exercises the HTTP bridge. Avoid closing Vite in the middle
 // of an unrelated client dependency scan on a cold cache.
 const server = await createServer({
@@ -12,6 +12,9 @@ try {
   server.httpServer.listen(0, "127.0.0.1");
   await listening;
   const origin = "http://127.0.0.1:" + server.httpServer.address().port;
+  for (const name of [".studio-blog/workspace.json", ".cache/standalone/client/index.html", ".env.local"]) {
+    assert.equal(isFileServingAllowed("/@fs/" + server.config.root + "/" + name, server), false);
+  }
   async function call(action, args = {}, from = origin) {
     const res = await fetch(origin + "/__studio/blog", {
       method: "POST", headers: { origin: from, "content-type": "application/json" },

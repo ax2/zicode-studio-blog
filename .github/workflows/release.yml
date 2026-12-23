@@ -25,6 +25,7 @@ jobs:
       - run: bun run test:native
       - run: bun run smoke:native
       - run: bun run test:acceptance
+      - run: bun run test:standalone
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
         with:

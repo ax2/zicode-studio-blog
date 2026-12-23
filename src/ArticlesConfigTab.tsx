@@ -22,7 +22,7 @@ const EMPTY: ArticlesConfig = {
   },
 };
 
-export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; siteRoot: string }) {
+export function ArticlesConfigTab({ sceneId, siteRoot, localOnly = false }: { sceneId: string; siteRoot: string; localOnly?: boolean }) {
   const [config, setConfig] = useState<ArticlesConfig>(EMPTY);
   const [saved, setSaved] = useState<ArticlesConfig>();
   const [notice, setNotice] = useState("");
@@ -105,6 +105,7 @@ export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; site
       setAppSecret("");
       setPassword("");
       await load();
+      if (localOnly) setNotice(t("Local publishing profile saved."));
     } catch (err) {
       setError(friendlyPluginError(err instanceof Error ? err : new Error(String(err))));
     } finally {
@@ -131,7 +132,9 @@ export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; site
   return (
     <div className="articles-config">
       <h2>{t("Article Publishing")}</h2>
-      <p className="settings-muted">{t("Publish articles to the Astro blog and WeChat Official Account.")}</p>
+      <p className="settings-muted">{t(localOnly
+        ? "Only non-secret profile fields are saved locally. External uploads are disabled."
+        : "Publish articles to the Astro blog and WeChat Official Account.")}</p>
 
       <section className="ui-card">
         <h3>{t("WeChat Official Account")}</h3>
@@ -143,7 +146,7 @@ export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; site
             onChange={(event) => setWechat({ appId: event.target.value })}
           />
         </label>
-        <label className="settings-field">
+        {!localOnly && <label className="settings-field">
           <span>{t("App Secret")}</span>
           <input
             className="ui-input"
@@ -152,7 +155,7 @@ export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; site
             placeholder={config.wechat.appSecretSet ? t("Configured") : ""}
             onChange={(event) => setAppSecret(event.target.value)}
           />
-        </label>
+        </label>}
         <label className="settings-field">
           <span>{t("Site URL")}</span>
           <input
@@ -207,7 +210,7 @@ export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; site
             onChange={(event) => setBlog({ username: event.target.value })}
           />
         </label>
-        <label className="settings-field">
+        {!localOnly && <label className="settings-field">
           <span>{t("Password")}</span>
           <input
             className="ui-input"
@@ -216,7 +219,7 @@ export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; site
             placeholder={config.blog.passwordSet ? t("Configured") : ""}
             onChange={(event) => setPassword(event.target.value)}
           />
-        </label>
+        </label>}
         <label className="settings-field">
           <span>{t("Remote directory")}</span>
           <input
@@ -252,15 +255,15 @@ export function ArticlesConfigTab({ sceneId, siteRoot }: { sceneId: string; site
       >
         {t("Save")}
       </button>
-      <button
+      {!localOnly && <button
         type="button"
         className="ui-button ui-button--ghost"
         disabled={busy || !loaded || !config.blog.host}
         onClick={() => void save(true)}
       >
         {t("Reset host key")}
-      </button>
-      {siteRoot && <button
+      </button>}
+      {!localOnly && siteRoot && <button
         type="button"
         className="ui-button ui-button--secondary"
         disabled={busy || !loaded || saved !== config || !!password || !!appSecret ||

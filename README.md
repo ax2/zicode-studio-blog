@@ -1,56 +1,91 @@
 # ZiCode Studio Blog
 
-Studio 的独立博客应用。源自 [ZiCode Studio Desktop 1f007cd8](https://github.com/ax2/zicode-studio-desktop/tree/1f007cd8)，采用 MIT 许可。开发环境从 [Studio SDK](https://github.com/ax2/zicode-studio-sdk) 的正式发布包按锁恢复，无需克隆桌面仓库。
+在自己的电脑上写作、管理多个 Astro 或 Hugo 站点、核对 Git 改动、预览整站和模拟发布。独立版只需要这个仓库。编辑器和桌面内置博客共用文章处理逻辑，Windows 构建和 GitHub 适配代码取自 [ZiCode Studio Desktop 47c8d521](https://github.com/ax2/zicode-studio-desktop/tree/47c8d521/src-tauri/src/blog_workspace)，采用 MIT 许可。
 
-## 本地开发
+## 在 Windows 上打开
 
-博客可在本仓库独立开发和测试，无需启动桌面或其他子应用。安装 Bun 1.4.3、Node.js 22 或更新版本。原生模式另需 Rust stable 和 Windows C++ 生成工具。
+1. 首次开发准备 Node.js 22 或更高版本、Bun 1.4.3、Git for Windows、Rust stable 与 MSVC C++ 生成工具。HTTPS 模拟使用 Git for Windows 附带的 OpenSSL 或 PATH 中的 OpenSSL。运行 `bun install --frozen-lockfile` 安装前端依赖，并按锁恢复 SDK。
+2. 双击**本仓库内**的 [Start-StudioBlog.cmd](Start-StudioBlog.cmd)，或在 PowerShell 中运行 `.\Start-StudioBlog.ps1`。保持窗口打开。首轮会编译 Rust 文件服务，出现地址后访问 [本地工作台](http://127.0.0.1:5191/)。
+3. 点击左上角站点名切换或新建站点。首次空工作区附带合成的“山海手记”和“北岸通讯”。新建时默认留空，勾选“加入示例文章和插图”可预览最新版模板。升级应用不会改写已有站点的模板。文章、图片、Git 副本、构建和发布历史保存在 `.studio-blog/`，重启后仍在。它已加入忽略清单，备份时请包含整个工作区。未保存的恢复副本保存在当前浏览器对应地址的本地存储中。
+4. 按 Ctrl+C 退出服务。如果原启动窗口还在，直接使用其地址。端口冲突时另选空闲端口。启动入口不会关闭其他程序，也不会自动打开浏览器。
 
 ```powershell
-bun install --frozen-lockfile
-# 前端内存模式
-bun run dev --port 5191 --strictPort
-# 或先构建 Rust 文件服务，再以原生模式启动
-cargo build --locked --manifest-path native/Cargo.toml
-bun run dev --mode native --port 5181 --strictPort
+# 显示实际仓库、工作区和端口，不启动程序
+.\Start-StudioBlog.ps1 -Info
+
+# 独立的另一个工作区。5193 是写作台，5194 是首次选中站点的访客入口
+.\Start-StudioBlog.ps1 -Port 5193 -SitePort 5194 -Workspace .cache\review
+
+# 关联已有站点。保存和图片导入会写入这个目录，请先备份
+.\Start-StudioBlog.ps1 -Site D:\sites\notes
 ```
 
-打开终端输出的本机地址。上述端口为博客专用建议值，端口占用时可更换为其他空闲端口。内存模式刷新即重置，原生模式在临时 Astro 站点运行真实的文件读写、版本冲突检查和图片扫描，进程退出后清理。页面支持中英切换、开发源码映射和 Vite 热更新。浏览器本地存储可保留未保存草稿。调试入口不连接真实凭据、Git 或线上发布服务。真实站点选择、工具链、发布及同步在 Studio 内验收。
+启动器优先使用 PATH 里的工具，也识别工作区工具目录 `../../tooling` 或 `STUDIO_TOOLING` 下的 Bun 和 Rust。只调整当前进程的环境。使用单独安装的工具时可直接运行 `bun run dev`。默认编辑器端口为 5191，`bun run start` 默认使用 5181。启动时只加载命令行指定的本机目录，网页不能自行选择任意磁盘目录。`--site` 可以重复使用。关联站点的 Git 默认由作者管理。
 
-## 跨功能验收
+## 写作与预览
 
-运行 `bun run test:acceptance` 可独立核对 Astro 和 Hugo 的本地编辑流程。每组用例由 Rust 调试宿主新建临时目录，载入 11 篇合成文章和配套图片、模板。测试通过 SDK 加载博客界面，在 jsdom 中操作实际组件，调用 Rust 读写文件和扫描图片。它会核对失效链接定位、图片说明修订、资源引用、重复永久链接、改址影响和标签合并。两个批量操作交错修改同一篇文章，检查旧预览无法覆盖新内容。重新挂载应用后，再逐字节核对全部文件。进程退出时清理样站。
+- 在文章库按状态筛选，搜索标题、简介、文件名、分类或标签。按 `/` 搜索，Ctrl+S 保存，Esc 退出专注或返回编辑器。设置中可切换中英文，左下角可切换明暗主题。
+- “文章属性”管理标识、日期、简介、分类、标签、草稿和封面。Markdown 工具栏可从站点选择图片，也可导入不超过 8 MiB 的 PNG、JPEG 或 WebP。确认导入后，原图立即保存到 `public/uploads` 或 `static/uploads`，同一内容复用一份文件。取消编辑不会删除已导入的图片。发布前请核对原图和元数据。
+- 编辑时可以检查链接、图片说明和改址影响。标签管理支持合并与永久链接检查，图片资源显示引用关系。站点支持时可在文章属性中调整首页推荐。标题和正文以外的原有 YAML 字段会保留。外部修改会阻止过期保存，可另存为新草稿。
+- 默认构建使用内置主题，只渲染 Markdown 和本地资源，跳过草稿和已下线文章，不运行站点脚本或 MDX 组件。要核对自定义主题，使用对应的官方工具或导入外部已构建目录。未保存文章可以单独预览，预览产物不能转为发布版本。
 
-最后，测试在编辑期间从外部改写原文，依次尝试覆盖原文、保存到已有文件名、另存为新草稿，重新打开后核对两个版本。该命令与日常 `smoke:native` 分开执行。只为显示预检面板提供空闲构建状态，不启动站点构建、Git 或发布。桌面窗口、原生目录选择和实际部署另行验证。
+## 在本机模拟服务器主动拉取
 
-## 本机无法通过 SSH 连接服务器时，如何发布文章
+1. 保存文章，打开“发布中心”。选择“审核并构建站点”，核对来源、配置和文件后确认。通过“站点预览”检查私有预览。也可核对已有的 `dist/`（Astro）或 `public/`（Hugo）。外部产物可能早于当前文章，需单独确认。
+2. 选择“核对本次构建”，检查访客地址、现有版本、目标版本、文件清单和摘要。确认后点击“通过 HTTPS 拉取并切换”。保存、Git 同步、构建和本次发布各自独立。
+3. 打开“查看模拟站点”。也可以复制“本机模拟站点”的地址，像访客一样访问。尝试再改一篇文章，保存和预览时访客仍看到旧版。发布第二版后，可在“切换记录”中回退，再选“回读核验”检查页面和附件。
+4. 如需交给已有运维渠道，展开“导出到本地目录与历史复查”。每次导出使用工作区下的新目录，界面显示完整位置。可复查差异，在导出区重新定位移动过的目录，或从核验通过的历史版本再次导出。
 
-先在 Studio 打开自己的 Astro 或 Hugo **站点目录**。下列入口取决于宿主能力，独立调试站点已禁用对外发布。本仓库的工作流只验证和打包博客应用，发布文章要使用站点自己的部署渠道。
+编辑器、预览和访客站点使用不同的本机 HTTP 地址，均只监听 `127.0.0.1`。**HTTPS 用于独立的模拟服务器进程主动下载产物**。确认后编辑器提供短时只读 HTTPS 源，接收端只得到本次证书、版本和地址，按清单拉取并校验文件。证书只在这次拉取中受信任，不安装到系统。接收端切换版本后逐文件从访客入口回读，失败时恢复原指针。重复拉取同一版本不会增加发布记录。模拟站点上限为 5,000 个文件、单文件 100 MiB、总计 256 MiB。预览和访客页面限制脚本及外部资源。
 
-### 已有站点仓库和部署流程
+静态产物仍需人工核对。工具会过滤能识别的草稿专用图片和未引用的工作台导入图片，无法推断自定义脚本生成的所有私密内容。不要把源码、密钥、配置或私人附件放进静态目录。
 
-1. 确认站点仓库允许通过 [HTTPS 访问 GitHub](https://docs.github.com/en/get-started/git-basics/about-remote-repositories)，并先检查推送是否会自动部署。如果生产上线需要单独确认，先由站点维护者设置手动发布或审批。
-2. 保存文章，打开“站点操作”中的“同步文章到 GitHub”，核对文章、图片、删除项和目标，再确认推送。若结果不明，先用“刷新博客 Git 状态”检查本地状态，再核对 GitHub 上的提交。重试只发送已有提交，后续编辑需要另行审核。
-3. 在“通过 GitHub Actions 发布”中选择“核对已推送的提交”，打开该提交的检查记录。核对本身不会启动部署。若已有部署运行，先查看结果，避免重复发布。若需[手动运行工作流](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)，默认分支上的工作流需要支持 `workflow_dispatch`，执行人需要写入权限。启动前核对站点、分支和提交编号，防止分支已指向其他版本。
-4. 保留现有服务器时，可以由站点工作流生成静态文件，再由获准的服务器端部署程序通过 HTTPS 拉取已审批版本。该程序需要另外配置。纯静态站点也可选择 [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。工作流列表中可能只有测试，请先确认哪个流程负责上线。
+## 可选的官方生成器
 
-### 只能通过现有运维渠道导入静态文件
+Windows x64 支持固定版本的 Hugo 和 Astro。工具仅放入忽略的 `.cache/standalone-engines/`，首次准备公开依赖需要网络。构建使用经过审核的文件副本，站点自己的安装脚本不会运行。
 
-1. 在“站点详情”中构建并预览，选择“将本次构建发布到目录”。使用外部工具构建时，选择“将已构建站点发布到目录”，先确认产物包含最新修改。
-2. 核对文件清单和新目标目录。如果核对期间又保存了文章，取消旧核对，重新构建后再选择产物。保存文章不会自动更新已构建的文件。
-3. 点击“确认本地发布”。本地回读通过后，只将这份静态产物交给获准的发布渠道。不要上传整个源码目录、凭据或草稿。需要回退时，可以从“最近本地发布”中选择已核验的历史版本，重新发布到新文件夹。
+- Hugo 使用 [0.170.1 Windows amd64](https://github.com/gohugoio/hugo/releases/tag/v0.170.1) 的标准版，将 `hugo.exe` 放到上述目录。工作台校验可执行文件摘要，并限制 Hugo 外部命令和 HTTP 请求。支持内置布局、基础 `hugo.toml` 或 `hugo.json` 配置。
+- Astro 使用 [5.16.6](https://www.npmjs.com/package/astro/v/5.16.6)、Bun 1.4.3 和仓库内的依赖锁。在 PowerShell 7.4 或更高版本运行下方准备命令，目标目录应为新目录。支持静态 `astro.config.mjs` 的 `output`、`site`、`base` 和 `trailingSlash` 字段。更复杂的项目可以导入外部构建结果。
 
-两条路径都需要核对实际部署的版本，再打开线上文章和图片检查内容。保留上一次通过核验的版本以便回退。Git 推送成功、检查通过或本地回读成功都不能单独证明线上内容已更新。
+```powershell
+$tools = Join-Path $PWD '.cache/standalone-engines/astro-fixed'
+.\scripts\prepare-astro.ps1 -Destination $tools -Bun (Get-Command bun.exe).Source
 
-## 应用测试和发布
+# 隔离构建。在隔离环境不可用时会报错并停止
+bun run dev --astro $tools
+
+# 直接构建。仅在信任站点代码及依赖时使用
+.\Start-StudioBlog.ps1 -AstroDirect -Hugo
+```
+
+最后两条是不同启动方式，按需选择一条。只启用一个工具时可省略另一个开关。若 Windows 在 `CreateAppContainerProfile` 返回 `0x80070005`，表示当前进程无权创建 [AppContainer 配置](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-createappcontainerprofile)。确认站点可信后可单独用 `-AstroDirect` 或 `bun run dev --astro-direct $tools` 启动。每次构建都要核对并勾选授权，隔离失败不会自动切换。直接模式以当前用户权限执行站点模板和依赖，能访问文件和网络。工具摘要、构建副本、进程数量、内存、超时和取消限制仍然有效。无需修改系统安全设置。
+
+## Git 同步和真实发布边界
+
+内置站点用独立的本地 Git 仓库和只在本机传递文件的副本验证同步。它们没有远端。保存后打开“版本同步”，选择文章和关联图片，核对删除项和内容后提交。暂存区或已审核内容变化时先刷新。若提交成功、传送失败，重试复用原提交，新编辑留在工作区。拉取只允许干净工作区快进。定时检查和拉取限当前可见且空闲的工作台，不自动提交或发布。
+
+如需在 Windows 上启用已有站点的真实 GitHub 同步，先确认该站点仓库的推送是否会触发部署。**只有明确允许连接该仓库时才使用** `bun run dev --github-site D:\sites\trusted-blog`。站点根目录须包含自己的 `.git` 目录，已配置相同的 GitHub HTTPS 拉取和推送地址及对应上游分支。工作台不创建远端，不采集 Git 密码。可查看差异、审核、确认推送、重试、核对已推送提交并查看已有 Actions 运行链接。核对提交不会手动触发工作流。仓库已有的推送触发器仍可能上线。
+
+本地模拟不连接生产服务器。真正上线还需要给目标服务器配置可信的 HTTPS 产物源、读取权限、审批和版本切换，并从实际域名回读。当前独立设置只保存非敏感字段，真实凭据、对外上传与桌面授权仍由相应宿主负责。真实站点和两机验收继续由 [#2](https://github.com/ax2/zicode-studio-blog/issues/2) 与 [#3](https://github.com/ax2/zicode-studio-blog/issues/3) 跟踪。
+
+## 独立开发和测试
 
 ```powershell
 bun run verify
 bun run test:native
 bun run smoke:native
+bun run test:acceptance
+bun run test:standalone
+# 已准备固定工具时，运行真实生成器和已构建目录测试
+bun run test:engines
 ```
 
-第一条命令检查类型、运行前端测试、构建并打包。可用 `bun run test src/Blog.test.tsx` 单独运行博客界面测试，其中提交失败和重试使用模拟宿主。第二条运行 Rust 单元测试。第三条构建原生宿主并通过本地 HTTP 接口验证读写、过期写入和越界拒绝。
+- `verify` 检查 SDK、类型、界面测试、构建和打包。`test:native` 和 `smoke:native` 核对 Rust 业务模块、读写与本机接口。
+- `test:acceptance` 通过 SDK、真实组件和临时 Rust 站点验证 Astro 与 Hugo 的编辑、冲突保护、批量修改和恢复。每站使用 11 篇合成文章。
+- `test:standalone` 验证独立 HTTP 接口、本机 Git、图片导入、合成站点、构建、导出、HTTPS 拉取、回读与回退，不需要生成器。`test:engines` 使用本仓固定模板验证 Hugo、Astro 直接模式与预构建导入。在支持 AppContainer 的机器上另运行 `bun run test:isolated-astro`。
+- `bun run dev:memory` 和 `bun run dev:native` 分别保留临时内存和临时 Rust 调试入口，支持 Vite 热更新。持久工作台修改界面后可运行 `bun run build:standalone` 并刷新，后端更新后重启。所有测试均不需要桌面应用。
+
+## 应用包和 SDK
 
 发布时更新 package.json 的版本并推送相同版本的 vX.Y.Z 标签。Windows CI 验证通过后发布 studio-blog.json，其中只收录应用源码、测试、样式、翻译和五个 Rust 业务模块。无需 npm 发布权限，调试宿主不会进入桌面安装包。
 
@@ -58,12 +93,6 @@ bun run smoke:native
 
 桌面仓库验证版本、SDK 和摘要后，为每个子应用单独提交锁文件升级 PR。桌面构建只恢复已合入锁文件的版本。本仓库的开发分支和本地调试不会改变桌面发版内容。标签发布要求工作树干净，包小于 8 MiB 且最多 500 个文件。详见[交付流程](https://github.com/ax2/zicode-studio-desktop/blob/main/docs/studio-apps.md)。
 
-## 单独运行和升级 SDK
-
-在本仓库使用 Node 22、Bun 1.4.3、Git 和 curl。运行 `bun install --frozen-lockfile` 时从 [Studio SDK](https://github.com/ax2/zicode-studio-sdk) 的正式发布包按锁恢复，无需桌面源码或相邻工作目录。
-
-- `bun run dev` 启动[内存模式](http://127.0.0.1:5191/)。在 `src/` 设置断点，开发宿主位于 `dev/`。
-- `bun run dev:native` 启动[独立 Rust 服务](http://127.0.0.1:5181/)。服务只监听本机。按 Ctrl+C 停止。操作系统的窗口和授权仍需在桌面验收。
-- 切换分支后可运行 `bun run sdk:restore`。通过 `bun run sdk:verify` 检查文件，通过 `bun run verify` 验证应用。首次离线恢复可用环境变量 `STUDIO_SDK_ARCHIVE` 指定对应版本的 `studio-sdk.json`。摘要和版本检查仍会执行。
+运行 `bun install --frozen-lockfile` 时从 [Studio SDK](https://github.com/ax2/zicode-studio-sdk) 的正式发布包按锁恢复。切换分支后可运行 `bun run sdk:restore`，使用 `bun run sdk:verify` 检查。首次离线恢复可用 `STUDIO_SDK_ARCHIVE` 指定对应版本的 `studio-sdk.json`，仍会检查摘要和版本。
 
 [使用清单](studio-sdk.files.json)中的路径都由[版本锁](studio-sdk.lock.json)管理。请在 SDK 仓库修改共享模块，本地编辑会阻止覆盖。[自动升级](.github/workflows/studio-sdk.yml)每六小时检查正式版，兼容升级只修改 SDK 锁，检查通过后合并。应用包声明接口版本 `1.0.0`，不包含 SDK 源码。更新 SDK 不会发布应用或桌面安装包。
