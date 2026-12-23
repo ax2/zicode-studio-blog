@@ -968,6 +968,133 @@ const pendingReview = {
   reviewId: "retry-review", repository: "example/fixture", branch: "main", commit: "0123456789abcdef",
 };
 
+it("requires a fresh review after commit and status checks fail, keeping the saved article editable", async () => {
+  setLocale("en");
+  const site: Site = { root: "C:/fixture/retry", paths: [], homepagePicks: false,
+    changedPaths: [], pendingPush: false, gitAvailable: true };
+  const deleted = "@asset/public/images/sample/old.png";
+  const approval = { name: "I approve this push and any deployment it triggers." };
+  const deletion = { name: /Confirm deletion.*old\.png/ };
+  const submit = { name: "Commit and push selected changes" };
+  const pushes: unknown[] = [];
+  const saves: { text: string; expected: string | null }[] = [];
+  let reviews = 0;
+  let offline = false;
+  const invoke = vi.fn(async request => {
+    switch (request.action) {
+      case "list":
+        if (offline) throw Error("blog_read_failed");
+        return { ...site };
+      case "save":
+        saves.push({ text: request.text, expected: request.expected });
+        site.paths = site.changedPaths = ["sample.md"];
+        return request.text;
+      case "preview":
+        return { reviewId: "review-" + ++reviews, paths: ["sample.md", deleted], deletions: [deleted] };
+      case "push":
+        pushes.push(request);
+        if (pushes.length === 1) {
+          offline = true;
+          throw Error("blog_git_commit_failed");
+        }
+        if (pushes.length === 2) throw Error("blog_git_index_busy");
+        return { ...site, changedPaths: [] };
+      default: throw Error("Unexpected action " + request.action);
+    }
+  }) as Invoke;
+  const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByText("New article"));
+  fireEvent.change(await view.findByLabelText("Title"), { target: { value: "Sample" } });
+  fireEvent.change(view.getByLabelText("Article slug"), { target: { value: "sample" } });
+  fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: "First version" } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText("Article saved locally");
+  async function review() {
+    fireEvent.click(view.getByText("Sync articles to GitHub"));
+    fireEvent.click(view.getByRole("checkbox", { name: "sample.md" }));
+    fireEvent.click(view.getByText("Review files to sync"));
+    const confirm = await view.findByRole("checkbox", deletion);
+    const approve = view.getByRole("checkbox", approval);
+    expect((confirm as HTMLInputElement).checked).toBe(false);
+    expect((approve as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(confirm);
+    fireEvent.click(approve);
+    fireEvent.click(view.getByRole("button", submit));
+  }
+  await review();
+  await view.findByText(/Git could not create the commit/);
+  expect(view.queryByRole("button", submit)).toBeNull();
+  expect(view.queryByRole("checkbox", deletion)).toBeNull();
+  expect(view.queryByRole("button", { name: "Retry push" })).toBeNull();
+  fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: "Latest version" } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText(/Article saved locally/);
+  expect(saves[0].expected).toBeNull();
+  expect(saves[1].expected).toBe(saves[0].text);
+  expect(saves[1].text).toContain("Latest version");
+  offline = false;
+  fireEvent.click(view.getByRole("button", { name: "Refresh Git status" }));
+  await view.findByText("Sync articles to GitHub");
+  expect(pushes).toHaveLength(1);
+  await review();
+  await view.findByText("Finish the staged changes in Git first.");
+  expect(view.queryByRole("button", submit)).toBeNull();
+  expect(view.queryByRole("button", { name: "Retry push" })).toBeNull();
+  expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("Latest version");
+  await review();
+  await view.findByText("Changes pushed");
+  expect(pushes).toEqual(["review-1", "review-2", "review-3"].map(confirmationId => ({
+    action: "push", site: site.root, owners: ["sample.md"], paths: ["sample.md", deleted],
+    deletions: [deleted], confirmationId,
+  })));
+});
+
+it("checks the same site before retrying an uncertain push as an existing commit", async () => {
+  setLocale("en");
+  const site: Site = { root: "C:/fixture/retry", paths: ["a.md"], changedPaths: ["a.md"],
+    homepagePicks: false, pendingPush: false, gitAvailable: true };
+  const approval = { name: "I approve this push and any deployment it triggers." };
+  let lists = 0;
+  const pushes: unknown[] = [];
+  const invoke = vi.fn(async request => {
+    if (request.action === "list") {
+      if (++lists === 1) return site;
+      if (lists === 2) throw Error("blog_read_failed");
+      return { ...site, root: lists === 3 ? "C:/fixture/other" : site.root, pendingPush: true, pendingReview };
+    }
+    if (request.action === "preview") return { reviewId: "first", paths: ["a.md"], deletions: [] };
+    if (request.action === "push") {
+      pushes.push(request);
+      if (pushes.length === 1) throw Error("blog_git_push_pending");
+      return { ...site, homepagePicks: true };
+    }
+    if (request.action === "read" && request.path === "@homepagePicks") throw Error("blog_read_failed");
+    throw Error("Unexpected action " + request.action);
+  }) as Invoke;
+  const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByText("Sync articles to GitHub"));
+  fireEvent.click(view.getByRole("checkbox", { name: "a.md" }));
+  fireEvent.click(view.getByText("Review files to sync"));
+  fireEvent.click(await view.findByRole("checkbox", approval));
+  fireEvent.click(view.getByText("Commit and push selected changes"));
+  const refresh = await view.findByRole("button", { name: "Refresh Git status" });
+  fireEvent.click(refresh);
+  await view.findByText("The selected site changed. Open the folder again.");
+  expect(view.queryByRole("checkbox", approval)).toBeNull();
+  fireEvent.click(refresh);
+  const retry = await view.findByRole("button", { name: "Retry push" });
+  expect(retry.hasAttribute("disabled")).toBe(true);
+  expect(pushes).toHaveLength(1);
+  fireEvent.click(view.getByRole("checkbox", approval));
+  fireEvent.click(retry);
+  await view.findByText("Changes pushed · The article could not be read.");
+  expect(lists).toBe(4);
+  expect(pushes).toHaveLength(2);
+  expect(view.queryByRole("button", { name: "Retry push" })).toBeNull();
+  expect(pushes[1]).toEqual({ action: "push", site: site.root, confirmationId: pendingReview.reviewId,
+    owners: [], paths: [], deletions: [] });
+});
+
 it("keeps retry unavailable when a pending commit has no review", async () => {
   setLocale("en");
   const site: Site = { root: "C:/fixture/first", paths: ["a.md"], framework: "astro", homepagePicks: false,
