@@ -58,6 +58,32 @@ it.each(["astro", "hugo"] as const)("reports custom %s paths by language and ref
   expect(invoke.mock.calls.every(([request]) => allowed.includes(request.action))).toBe(true);
 });
 
+it("drops an old conflict report after pulling a new site revision without rescanning", async () => {
+  setLocale("en");
+  const site: Site = {
+    root, framework: "astro", paths: ["a.md", "b.md"], changedPaths: [], pendingPush: false,
+    homepagePicks: false, gitAvailable: true, localPublishing: true, defaultHomepage: { path: "index.html", status: "missing" },
+  };
+  const invoke = vi.fn(async request => {
+    switch (request.action) {
+      case "list": return site;
+      case "read": return article("slug: same");
+      case "pull": return { ...site, paths: ["a.md"] };
+      case "listLocalPublications": return [];
+      case "astroBuildStatus": return { state: "idle" };
+      default: throw Error("Unexpected operation");
+    }
+  });
+  const view = render(<Blog invoke={invoke as Invoke} />);
+  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(view.getByText("Check duplicate permalinks"));
+  await view.findByText("/blog/same");
+  fireEvent.click(view.getByText("Pull changes"));
+  await view.findByText("Pulled latest articles");
+  expect(view.queryByText("/blog/same")).toBeNull();
+  expect(invoke.mock.calls.filter(([request]) => request.action === "read")).toHaveLength(2);
+});
+
 it("detects shared Hugo root URLs across languages and separates language-relative URLs", async () => {
   const paths = ["a.en.md", "b.fr.md", "c.en.md", "d.fr.md"];
   const invoke = vi.fn(async request => request.action === "list"

@@ -4,21 +4,14 @@ import { GitHubRelease } from "./GitHubRelease";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createStudioApp, type Invoke as StudioInvoke } from "@zicode/studio-sdk";
 import { t } from "@zicode/studio-sdk";
-import {
-  blankArticle,
-  homepagePicks,
-  readArticle,
-  writeArticle,
-  type Article,
-  type Framework,
-} from "./article";
+import { homepagePicks, type Article, type Framework } from "./article";
 import { BlogLinkCheck } from "./BlogLinkCheck";
-import { formatTerms, parseTerms } from "./articleTerms";
+import { articleSnapshot, editor, type BlogEdit as Edit } from "./articleEdit";
 import { revealSource } from "./reveal-source";
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
 import { BlogSitePreview } from "./BlogSitePreview";
-import { type BlogEdit as Edit, readBlogDraft, retireBlogDraft, writeBlogDraft } from "./blogDraftRecovery";
+import { readBlogDraft, retireBlogDraft, writeBlogDraft } from "./blogDraftRecovery";
 import { TagAliases } from "./TagAliases";
 import { IncomingLinks } from "./IncomingLinks";
 import { LocalSiteBuild } from "./LocalSiteBuild";
@@ -75,27 +68,6 @@ function sameSite(current: Site, next: Site) {
   return current.root === next.root && current.framework === next.framework && current.collection === next.collection;
 }
 
-function editor(path: string, original: string | null, framework: Framework): Edit {
-  const { article, urlSlug } =
-    original === null
-      ? { article: blankArticle(framework), urlSlug: "" }
-      : readArticle(original, path, framework);
-  return {
-    path,
-    article,
-    original,
-    urlSlug,
-    categories: formatTerms(article.category),
-    tags: formatTerms(article.tags),
-  };
-}
-function editedArticle(edit: Edit): Article {
-  return {
-    ...edit.article,
-    category: parseTerms(edit.categories, edit.article.category),
-    tags: parseTerms(edit.tags, edit.article.tags),
-  };
-}
 function normalizeSearch(value: string) {
   return value.normalize("NFKC").toLocaleLowerCase();
 }
@@ -276,6 +248,15 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
 
   const framework = site?.framework ?? "astro";
   const root = site?.root ?? "";
+  async function refreshAfterWrite() {
+    try {
+      await loadSite(await invoke<Site>({ action: "list" }));
+    } catch (error) {
+      // The files have already changed. Retire old reviews even if listing failed.
+      setRevision(previous => previous + 1);
+      throw error;
+    }
+  }
   async function reloadSync() {
     // A failed request may have created a commit. Retire both kinds of approval
     // until we know which operation is safe, even if the editor changes.
@@ -351,18 +332,12 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   }
   async function save() {
     if (!edit || !site?.root) return;
-    const article = editedArticle(edit);
-    if (edit.original === null && !/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(article.slug))
-      throw new Error("Use a filename-safe slug");
-    const path = edit.original === null ? `${article.slug}.md` : edit.path;
-    const raw = writeArticle(edit.original, path, article, framework);
+    const snapshot = articleSnapshot(edit, framework, "save");
     try {
       await invoke<string>({
         action: "save",
         site: site.root,
-        path,
-        text: raw,
-        expected: edit.original,
+        ...snapshot,
       });
     } catch (error) {
       const code = error instanceof Error ? error.message : String(error);
@@ -373,9 +348,9 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     }
     finishDraft();
     draftSession.current = { id: crypto.randomUUID() };
-    setEdit(editor(path, raw, framework));
+    setEdit(editor(snapshot.path, snapshot.text, framework));
     try {
-      await loadSite(await invoke<Site>({ action: "list" }));
+      await refreshAfterWrite();
       setStatus(t("Article saved locally"));
     } catch (error) {
       // The write already succeeded; do not report the subsequent refresh as a failed save.
@@ -397,14 +372,6 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   const registerBuild = useCallback((id: string | null, active: boolean, previewId: string | null) =>
     setBuiltSite({ root, id, previewId, active }), [root]);
   const previewBuildId = builtSite?.root === root ? builtSite.previewId ?? builtSite.id : null;
-  function articleForSitePreview() {
-    if (!edit) throw new Error("Choose an article to preview.");
-    const article = { ...editedArticle(edit), draft: false };
-    if (edit.original === null && !/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(article.slug))
-      throw new Error("Use a filename-safe slug");
-    const path = edit.original === null ? `${article.slug}.md` : edit.path;
-    return { path, text: writeArticle(edit.original, path, article, framework), expected: edit.original };
-  }
   const homes = useMemo(() => new Set(picks ? homepagePicks(picks).slugs : []), [picks]);
   const workingChanges = useMemo(() => new Set(site?.changedPaths), [site?.changedPaths]);
   const localCommits = useMemo(() => new Set(site?.localCommitPaths), [site?.localCommitPaths]);
@@ -554,7 +521,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
               refresh={async updated => {
                 const current = updated.find(item => item.path === edit?.path);
                 if (current) setEdit(editor(current.path, current.text, framework));
-                await loadSite(await invoke<Site>({ action: "list" }));
+                await refreshAfterWrite();
               }} />}
             <ul className="blog-files">
               {paths.slice(0, limit).map((path) => (
@@ -607,7 +574,8 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                             invoke={invoke}
                             run={run}
                             onBuild={registerBuild}
-                            previewDraft={edit && !edit.path.endsWith(".mdx") ? articleForSitePreview : undefined}
+                            revision={revision}
+                            previewDraft={edit && !edit.path.endsWith(".mdx") ? edit : undefined}
                           />
                         )}
                         <LocalSitePublish
@@ -794,7 +762,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                 </div>
                 {site && edit.original !== null && !dirty && !preview && (
                   <IncomingLinks key={edit.path} site={site} path={edit.path} original={edit.original}
-                    invoke={invoke} run={run} refresh={loadSite} />
+                    invoke={invoke} run={run} refresh={refreshAfterWrite} />
                 )}
                 <BlogMarkdownEditor textarea={markdown} value={article.body} onChange={(value) => field("body", value)} />
                 <footer>
@@ -825,7 +793,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                             expected: picks,
                             text: next,
                           });
-                          await loadSite(await invoke<Site>({ action: "list" }));
+                          await refreshAfterWrite();
                           setStatus(t("Homepage recommendations updated"));
                         })
                       }

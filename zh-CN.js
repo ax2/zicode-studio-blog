@@ -78,6 +78,7 @@ export default {
   "Hugo HTTP requests and external commands are disabled.": "构建期间禁用 Hugo 的 HTTP 请求和外部命令。",
   "Files to build": "待构建文件",
   "Cancel build review": "取消本次构建核对",
+  "The article or site changed. Cancel this review and review the build again.": "文章或站点已变化。请取消本次核对，再重新核对构建内容。",
   "Confirm local build": "确认本地构建",
   "Cancel local build": "取消本地构建",
   "Build output log": "构建日志",

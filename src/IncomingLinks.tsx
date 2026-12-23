@@ -9,7 +9,7 @@ type Props = {
   original: string;
   invoke: Invoke;
   run(work: () => Promise<void>): Promise<void>;
-  refresh(site: Site): Promise<void>;
+  refresh(): Promise<void>;
 };
 
 export function IncomingLinks({ site, path, original, invoke, run, refresh }: Props) {
@@ -43,7 +43,7 @@ export function IncomingLinks({ site, path, original, invoke, run, refresh }: Pr
       reset();
       setUpdated(result.updated);
       setStale(result.stale);
-      if (result.updated.length) await refresh(await invoke<Site>({ action: "list" }));
+      if (result.updated.length) await refresh();
     });
   }
   const blocked = review && (review.collision || review.unreadable.length > 0);
