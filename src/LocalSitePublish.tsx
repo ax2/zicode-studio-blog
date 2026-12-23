@@ -56,6 +56,8 @@ export function LocalSitePublish({
   const recent = history?.version === historyVersion ? history.entries : undefined;
   const review = pending?.review;
   const historical = pending?.request.action === "prepareHistoricalPublish";
+  const reviewedBuild = pending?.request.action === "prepareLocalPublish" ? pending.request.buildId : undefined;
+  const stale = reviewedBuild !== undefined && reviewedBuild !== buildId;
   const reviewPanel = useRef<HTMLElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
 
@@ -91,7 +93,7 @@ export function LocalSitePublish({
     });
   }
   function finish(confirm: boolean) {
-    if (!review) return;
+    if (!review || (confirm && stale)) return;
     const confirmationId = review.confirmationId;
     void run(async () => {
       setPending(null);
@@ -160,6 +162,7 @@ export function LocalSitePublish({
               ))}
             </ul>
           </details>
+          {stale && <p role="alert">{t("The selected build changed. Cancel this review and review the new build.")}</p>}
           <div className="blog-publish-actions">
             <button
               type="button"
@@ -172,7 +175,7 @@ export function LocalSitePublish({
             <button
               type="button"
               className="ui-button ui-button--primary"
-              disabled={disabled || (dirty && !historical)}
+              disabled={disabled || stale || (dirty && !historical)}
               onClick={() => finish(true)}
             >
               {t(historical ? "Confirm republishing" : "Confirm local publication")}
