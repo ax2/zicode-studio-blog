@@ -17,7 +17,7 @@ import { revealSource } from "./reveal-source";
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
 import { BlogSitePreview } from "./BlogSitePreview";
-import { type BlogEdit as Edit, readBlogDraft, writeBlogDraft } from "./blogDraftRecovery";
+import { type BlogEdit as Edit, readBlogDraft, retireBlogDraft, writeBlogDraft } from "./blogDraftRecovery";
 import { TagAliases } from "./TagAliases";
 import { IncomingLinks } from "./IncomingLinks";
 import { LocalSiteBuild } from "./LocalSiteBuild";
@@ -156,7 +156,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   const [dirty, setDirty] = useState(false);
   const [recovery, setRecovery] = useState<ReturnType<typeof readBlogDraft>>(null);
   const [recoveryError, setRecoveryError] = useState(false);
-  const draftSession = useRef<{ id: string; key?: string; replaced?: string } | null>(null);
+  const draftSession = useRef<{ id: string; key?: string; replaced?: ReturnType<typeof readBlogDraft> } | null>(null);
   const [query, setQuery] = useState("");
   const [showArticleList, setShowArticleList] = useState(true);
   const articleListId = useId();
@@ -292,6 +292,11 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     if (!root || !dirty || !edit || !session) return;
     try {
       session.key = writeBlogDraft(root, framework, edit, session.id);
+      // Only retire the previous copy once the new session has a durable backup.
+      if (session.replaced) {
+        retireBlogDraft(session.replaced);
+        session.replaced = null;
+      }
       setRecoveryError(false);
     } catch {
       setRecoveryError(true);
@@ -351,7 +356,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     const session = draftSession.current;
     try {
       if (session?.key) localStorage.removeItem(session.key);
-      if (session?.replaced) localStorage.removeItem(session.replaced);
+      if (session?.replaced) retireBlogDraft(session.replaced);
     } catch {
       // Saving the article already succeeded. A stale local backup is harmless.
     }
@@ -699,7 +704,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     onClick={() => {
                       const session = draftSession.current;
                       if (!session) return;
-                      session.replaced = recovery.key;
+                      session.replaced = recovery;
                       if (recovery.edit.original !== edit.original) {
                         setStatus(t("The file changed since this copy. You can copy the recovered text; saving will check the original file."));
                       }

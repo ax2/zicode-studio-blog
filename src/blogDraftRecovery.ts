@@ -11,6 +11,7 @@ export type BlogEdit = {
 
 type Backup = {
   key: string;
+  raw: string;
   changedAt: number;
   edit: BlogEdit;
 };
@@ -57,15 +58,22 @@ export function readBlogDraft(
     const key = storage.key(index);
     if (!key?.startsWith(scope)) continue;
     try {
-      const saved = JSON.parse(storage.getItem(key) ?? "null");
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      const saved = JSON.parse(raw);
       if (typeof saved?.changedAt !== "number" || !validEdit(saved.edit, path)) continue;
       if (!latest || saved.changedAt >= latest.changedAt)
-        latest = { key, changedAt: saved.changedAt, edit: saved.edit };
+        latest = { key, raw, changedAt: saved.changedAt, edit: saved.edit };
     } catch {
       // A damaged recovery entry must not hide other recoverable copies.
     }
   }
   return latest;
+}
+
+export function retireBlogDraft(backup: Backup, storage: DraftStorage = localStorage) {
+  // Another window may still be editing the session that offered this copy.
+  if (storage.getItem(backup.key) === backup.raw) storage.removeItem(backup.key);
 }
 
 export function writeBlogDraft(
