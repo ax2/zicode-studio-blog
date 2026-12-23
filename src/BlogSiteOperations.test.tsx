@@ -113,6 +113,63 @@ it("ignores an initial status reply that arrives after the user completed a newe
   expect(invoke).toHaveBeenCalledWith({ action: "prepareLocalPublish", site: firstSite.root, buildId: "fresh" });
 });
 
+it.each([
+  ["Publish this build to a folder", false],
+  ["Publish this build to a folder", true],
+  ["Publish built site to a folder", false],
+  ["Publish built site to a folder", true],
+] as const)("retires %s after an article save (listing failed: %s)", async (button, failList) => {
+  setLocale("en");
+  let saved = false;
+  let attempt = 0;
+  const invoke = vi.fn(async request => {
+    switch (request.action) {
+      case "list":
+        if (saved && failList) throw Error("blog_read_failed");
+        return { ...firstSite, collectionGuard: true, paths: ["post.md"] };
+      case "read": return "---\ntitle: Old\n---\nOriginal";
+      case "save":
+        saved = true;
+        return request.text;
+      case "listLocalPublications": return [];
+      case "hugoBuildStatus": return { state: "completed", buildId: "unchanged" };
+      case "prepareLocalPublish":
+        attempt++;
+        return {
+          source: "public", destination: "output", confirmationId: "review-" + attempt,
+          files: ["index.html"], totalBytes: 10,
+        };
+      case "cancelLocalPublish": return null;
+      case "confirmLocalPublish": return { verified: true, destination: "output", files: 1 };
+      default: throw Error("Unexpected operation " + request.action);
+    }
+  });
+  const view = render(<Blog invoke={invoke as Invoke} />);
+  fireEvent.click(await view.findByText("post.md"));
+  const title = await view.findByLabelText("Title");
+  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(await view.findByText(button));
+  const confirm = await view.findByText("Confirm local publication") as HTMLButtonElement;
+  fireEvent.change(title, { target: { value: "Latest" } });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText(failList ? /Article saved locally · The article could not be read/ : "Article saved locally");
+  expect(confirm.disabled).toBe(true);
+  expect(view.getByRole("alert").textContent).toContain("The article or site changed");
+  fireEvent.click(confirm);
+  expect(invoke.mock.calls.some(([r]) => r.action === "confirmLocalPublish")).toBe(false);
+  fireEvent.click(view.getByText("Cancel"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith({
+    action: "cancelLocalPublish", site: firstSite.root, confirmationId: "review-1",
+  }));
+  fireEvent.click(await view.findByText(button));
+  fireEvent.click(await view.findByText("Confirm local publication"));
+  await view.findByText(/Published and verified locally/);
+  expect(invoke.mock.calls.filter(([r]) => r.action === "confirmLocalPublish")).toEqual([
+    [{ action: "confirmLocalPublish", site: firstSite.root, confirmationId: "review-2" }],
+  ]);
+});
+
 it("requires a new review if the selected build is replaced before confirmation", async () => {
   setLocale("en");
   const invoke = vi.fn(async request => {
@@ -128,7 +185,7 @@ it("requires a new review if the selected build is replaced before confirmation"
     }
   });
   const panel = (buildId: string) => (
-    <LocalSitePublish site={firstSite.root!} buildId={buildId} disabled={false} dirty={false}
+    <LocalSitePublish site={firstSite.root!} buildId={buildId} revision={0} disabled={false} dirty={false}
       invoke={invoke as Invoke} run={action => action()} />
   );
   const view = render(panel("old"));

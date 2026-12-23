@@ -141,6 +141,8 @@ it("previews and separately confirms a selected historical artifact, with cancel
         return site;
       case "listLocalPublications":
         return confirmed ? [{ ...entry, id: 42, source: entry.destination, destination: target }, entry] : [entry];
+      case "save":
+        return request.text;
       case "prepareHistoricalPublish":
         expect(request.publicationId).toBe(41);
         attempt += 1;
@@ -192,7 +194,16 @@ it("previews and separately confirms a selected historical artifact, with cancel
   expect(confirmed).toBe(false);
 
   fireEvent.click(republish);
-  fireEvent.click(await view.findByRole("button", { name: "Confirm republishing" }));
+  const confirm = await view.findByRole("button", { name: "Confirm republishing" }) as HTMLButtonElement;
+  // This review is for a specific historical output, independent of the current site files.
+  fireEvent.click(view.getByText("New article"));
+  fireEvent.change(await view.findByLabelText("Title"), { target: { value: "New post" } });
+  fireEvent.change(view.getByLabelText("Article slug"), { target: { value: "new-post" } });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText("Article saved locally");
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
   expect(await view.findByText(target)).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith({
     action: "confirmLocalPublish", site: site.root, confirmationId: "preview-4",

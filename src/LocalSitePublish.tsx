@@ -37,6 +37,7 @@ const outcomes: Record<Publication["outcome"], string> = {
 export function LocalSitePublish({
   site,
   buildId,
+  revision,
   disabled,
   dirty,
   invoke,
@@ -44,12 +45,13 @@ export function LocalSitePublish({
 }: {
   site: string;
   buildId: string | null;
+  revision: number;
   disabled: boolean;
   dirty: boolean;
   invoke: Invoke;
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
-  const [pending, setPending] = useState<{ review: Review; request: PublishRequest } | null>(null);
+  const [pending, setPending] = useState<{ review: Review; request: PublishRequest; revision: number } | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [history, setHistory] = useState<{ version: number; entries: Publication[] | null } | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -57,7 +59,8 @@ export function LocalSitePublish({
   const review = pending?.review;
   const historical = pending?.request.action === "prepareHistoricalPublish";
   const reviewedBuild = pending?.request.action === "prepareLocalPublish" ? pending.request.buildId : undefined;
-  const stale = reviewedBuild !== undefined && reviewedBuild !== buildId;
+  const siteChanged = pending !== null && !historical && pending.revision !== revision;
+  const stale = siteChanged || (reviewedBuild !== undefined && reviewedBuild !== buildId);
   const reviewPanel = useRef<HTMLElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
 
@@ -88,7 +91,7 @@ export function LocalSitePublish({
       const next = await invoke<Review | null>({ ...request, site });
       if (next) {
         origin.current = button;
-        setPending({ review: next, request });
+        setPending({ review: next, request, revision });
       }
     });
   }
@@ -162,7 +165,13 @@ export function LocalSitePublish({
               ))}
             </ul>
           </details>
-          {stale && <p role="alert">{t("The selected build changed. Cancel this review and review the new build.")}</p>}
+          {stale && (
+            <p role="alert">
+              {siteChanged
+                ? t("The article or site changed. Cancel this review and review the build again.")
+                : t("The selected build changed. Cancel this review and review the new build.")}
+            </p>
+          )}
           <div className="blog-publish-actions">
             <button
               type="button"
