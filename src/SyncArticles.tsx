@@ -9,8 +9,8 @@ type Props = {
   disabled: boolean;
   invoke: Invoke;
   run: (action: () => Promise<void>) => Promise<void>;
-  refresh: (site: Site) => Promise<void>;
-  onPushed: () => void;
+  reload: () => Promise<void>;
+  onPushed: (site: Site) => Promise<void>;
 };
 
 function filename(key: string, collection = "src/content/blog") {
@@ -25,7 +25,7 @@ export function SyncArticles({
   disabled,
   invoke,
   run,
-  refresh,
+  reload,
   onPushed,
 }: Props) {
   const [approved, setApproved] = useState(false);
@@ -52,27 +52,25 @@ export function SyncArticles({
     const confirmationId = site.pendingPush ? site.pendingReview?.reviewId : review?.reviewId;
     if (!approved || !confirmationId) return;
     setApproved(false);
+    let next: Site;
     try {
-      await refresh(
-        await invoke<Site>({
-          action: "push",
-          site: root,
-          owners: site.pendingPush ? [] : owners,
-          paths: site.pendingPush ? [] : (review?.paths ?? []),
-          deletions: site.pendingPush ? [] : deletions,
-          confirmationId,
-        }),
-      );
-      onPushed();
+      next = await invoke<Site>({
+        action: "push",
+        site: root,
+        owners: site.pendingPush ? [] : owners,
+        paths: site.pendingPush ? [] : (review?.paths ?? []),
+        deletions: site.pendingPush ? [] : deletions,
+        confirmationId,
+      });
     } catch (error) {
       try {
-        const next = await invoke<Site>({ action: "list" });
-        if (next.root === root) await refresh(next);
+        await reload();
       } catch {
-        // Keep the push error when the background site refresh also fails.
+        // The original error explains why sync stopped. The user can retry the status check.
       }
       throw error;
     }
+    await onPushed(next);
   }
   const authorization = (
     <label>
@@ -159,6 +157,9 @@ export function SyncArticles({
               ))}
             </ul>
             {!review.paths.length && <p>{t("No changes to sync for these articles")}</p>}
+            {!!review.paths.length && (
+              <p>{t("Git will stage the files on disk, replacing any staged versions of the selected files.")}</p>
+            )}
             {authorization}
             <button
               className="ui-button"

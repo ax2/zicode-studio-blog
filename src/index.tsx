@@ -166,6 +166,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   const articleListScroll = useRef(0);
   const [limit, setLimit] = useState(100);
   const [revision, setRevision] = useState(0);
+  const [syncNeedsRefresh, setSyncNeedsRefresh] = useState(false);
   const [picks, setPicks] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [pullDivergence, setPullDivergence] = useState<PullDivergence | null>(null);
@@ -192,6 +193,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   const loadSite = useCallback(
     async (next: Site) => {
       setSite(next);
+      setSyncNeedsRefresh(false);
       setRevision((previous) => previous + 1);
       setPicks(null);
       if (next.root && next.homepagePicks) {
@@ -269,6 +271,22 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
 
   const framework = site?.framework ?? "astro";
   const root = site?.root ?? "";
+  async function reloadSync() {
+    // A failed request may have created a commit. Retire both kinds of approval
+    // until we know which operation is safe, even if the editor changes.
+    setSyncNeedsRefresh(true);
+    const next = await invoke<Site>({ action: "list" });
+    if (next.root !== root) throw Error("blog_site_changed");
+    await loadSite(next);
+  }
+  async function pushed(next: Site) {
+    try {
+      await loadSite(next);
+      setStatus(t("Changes pushed"));
+    } catch (error) {
+      setStatus(`${t("Changes pushed")} · ${t(messageForError(error))}`);
+    }
+  }
   useLayoutEffect(() => {
     const session = draftSession.current;
     if (!root || !dirty || !edit || !session) return;
@@ -629,16 +647,25 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     hasLocalChanges={site.changedPaths.length > 0}
                   />
                 )}
-                <SyncArticles
-                  key={JSON.stringify([root, revision, edit?.path, site.pendingReview?.reviewId])}
-                  site={site}
-                  activeArticle={edit?.original != null ? edit.path : null}
-                  disabled={busy || dirty}
-                  invoke={invoke}
-                  run={run}
-                  refresh={loadSite}
-                  onPushed={() => setStatus(t("Changes pushed"))}
-                />
+                {syncNeedsRefresh ? (
+                  <section className="ui-panel blog-sync-recovery" aria-label={t("Sync articles to GitHub")}>
+                    <p>{t("Refresh Git status to check whether a local commit is waiting to be pushed.")}</p>
+                    <button type="button" className="ui-button" disabled={busy || dirty} onClick={() => void run(reloadSync)}>
+                      {t("Refresh Git status")}
+                    </button>
+                  </section>
+                ) : (
+                  <SyncArticles
+                    key={JSON.stringify([root, revision, edit?.path, dirty, site.pendingReview?.reviewId])}
+                    site={site}
+                    activeArticle={edit?.original != null ? edit.path : null}
+                    disabled={busy || dirty}
+                    invoke={invoke}
+                    run={run}
+                    reload={reloadSync}
+                    onPushed={pushed}
+                  />
+                )}
               </section>
             )}
           </aside>

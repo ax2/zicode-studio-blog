@@ -209,7 +209,13 @@ export default {
   "Refresh the blog directory and select changes again.": "请重新打开博客目录并选择更改。",
   "Select at least one changed article.": "请至少选择一项文章更改。",
   "Git sync failed. Check the repository and GitHub credentials.": "Git 同步失败，请核对仓库和 GitHub 登录状态。",
-  "Git could not create the commit. Check the author settings.": "Git 未能创建提交，请检查作者设置。",
+  "Git could not create the commit. Check the author settings and staged changes, then review the files again.":
+    "Git 未能创建提交。请检查作者设置和暂存区的改动，再重新核对同步文件。",
+  "Git will stage the files on disk, replacing any staged versions of the selected files.":
+    "Git 会用所选文件的磁盘内容替换这些文件在暂存区中的版本。",
+  "Refresh Git status to check whether a local commit is waiting to be pushed.":
+    "请刷新 Git 状态，检查是否已有本地提交等待推送。",
+  "Refresh Git status": "刷新 Git 状态",
   "The Git operation timed out.": "Git 操作超时。",
   "Git is unavailable for this site.": "此站点的 Git 不可用。",
   "Which folder should I choose?": "应该选择哪个目录？",

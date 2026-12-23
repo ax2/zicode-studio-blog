@@ -70,7 +70,7 @@ const messages: Record<string, string> = {
   blog_git_refresh: "Refresh the blog directory and select changes again.",
   blog_git_no_selection: "Select at least one changed article.",
   blog_git_failed: "Git sync failed. Check the repository and GitHub credentials.",
-  blog_git_commit_failed: "Git could not create the commit. Check the author settings.",
+  blog_git_commit_failed: "Git could not create the commit. Check the author settings and staged changes, then review the files again.",
   blog_git_timeout: "The Git operation timed out.",
   blog_git_unavailable: "Git is unavailable for this site.",
   blog_invalid_site: "Select the folder containing the Astro or Hugo configuration and article collection. Open the folder help to check the expected layout.",
