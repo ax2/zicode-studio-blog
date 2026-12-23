@@ -1241,16 +1241,101 @@ it.each(["astro", "hugo"] as const)("recovers an unsaved %s article across a fre
   expect((second.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("Original body");
   fireEvent.click(restore);
   expect((second.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("<FrameworkComponent />");
-  fireEvent.click(second.getByRole("button", { name: "Save article" }));
-  await second.findByText("Article saved locally");
+  fireEvent.change(second.getByLabelText("Markdown text"), {
+    target: { value: "保留 **当前草稿**\n\nSecond session" },
+  });
+  second.unmount();
+
+  const resumed = render(<Blog invoke={invoke as Invoke} />);
+  fireEvent.click(await resumed.findByRole("button", { name: "recover.md" }));
+  fireEvent.click(await resumed.findByRole("button", { name: "Restore local copy" }));
+  expect((resumed.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("Second session");
+  fireEvent.click(resumed.getByRole("button", { name: "Save article" }));
+  await resumed.findByText("Article saved locally");
   expect(disk).toContain("custom: keep");
   expect(disk).toContain("保留 **当前草稿**");
-  second.unmount();
+  expect(disk).toContain("Second session");
+  resumed.unmount();
 
   const third = render(<Blog invoke={invoke as Invoke} />);
   fireEvent.click(await third.findByRole("button", { name: "recover.md" }));
   await third.findByLabelText("Markdown text");
   expect(third.queryByRole("button", { name: "Restore local copy" })).toBeNull();
+});
+
+it("preserves a new article across a failed recovery write and a filename conflict", async () => {
+  setLocale("en");
+  const site: Site = { root: "C:/fixture/new-recovery", paths: [], framework: "astro",
+    homepagePicks: false, changedPaths: [], pendingPush: false };
+  const invoke = vi.fn(async request => {
+    if (request.action === "list") return site;
+    if (request.action === "save") throw Error("blog_file_changed");
+    throw Error("Unexpected operation");
+  });
+  async function start() {
+    const view = render(<Blog invoke={invoke as Invoke} />);
+    fireEvent.click(await view.findByText("New article"));
+    await view.findByLabelText("Title");
+    return view;
+  }
+  const first = await start();
+  fireEvent.change(first.getByLabelText("Title"), { target: { value: "Note" } });
+  fireEvent.change(first.getByLabelText("Article slug"), { target: { value: "note" } });
+  fireEvent.change(first.getByLabelText("Markdown text"), { target: { value: "Unpublished text" } });
+  first.unmount();
+
+  const second = await start();
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("Quota exceeded"); });
+  try {
+    fireEvent.click(second.getByText("Restore local copy"));
+    await second.findByText("Local recovery storage is unavailable.");
+    fireEvent.click(second.getByText("Save article"));
+    await second.findByText(/The article changed on disk/);
+    expect(invoke.mock.calls.find(([r]) => r.action === "save")?.[0]).toMatchObject({
+      path: "note.md", expected: null,
+    });
+  } finally {
+    write.mockRestore();
+    second.unmount();
+  }
+  const third = await start();
+  fireEvent.click(third.getByText("Restore local copy"));
+  expect((third.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toBe("Unpublished text");
+});
+
+it("keeps edits made in another window after the recovery prompt appeared", async () => {
+  setLocale("en");
+  const site: Site = { root: "C:/fixture/two-windows", paths: ["note.md"], framework: "astro",
+    homepagePicks: false, changedPaths: [], pendingPush: false };
+  let disk = "---\ntitle: Note\nslug: note\npubDate: 2026-12-01\n---\nOriginal\n";
+  const invoke = vi.fn(async request => {
+    if (request.action === "list") return site;
+    if (request.action === "read") return disk;
+    if (request.action === "save") return disk = request.text;
+    throw Error("Unexpected operation");
+  }) as Invoke;
+  async function open() {
+    const view = render(<Blog invoke={invoke} />);
+    const panel = within(view.container);
+    fireEvent.click(await panel.findByRole("button", { name: "note.md" }));
+    const body = await panel.findByLabelText("Markdown text");
+    return { panel, body, close: view.unmount };
+  }
+  const first = await open();
+  fireEvent.change(first.body, { target: { value: "Snapshot" } });
+  const second = await open();
+  const restore = await second.panel.findByText("Restore local copy");
+  fireEvent.change(first.body, { target: { value: "Later edit in first window" } });
+  first.close();
+  fireEvent.click(restore);
+  fireEvent.click(second.panel.getByText("Save article"));
+  await second.panel.findByText("Article saved locally");
+  expect(disk).toContain("Snapshot");
+  second.close();
+  const reopened = await open();
+  fireEvent.click(await reopened.panel.findByText("Restore local copy"));
+  expect((reopened.body as HTMLTextAreaElement).value).toBe("Later edit in first window");
+  expect(reopened.panel.getByText(/The file changed since this copy/)).toBeTruthy();
 });
 
 it("restores a stale copy for recovery without replacing the current file version", async () => {
