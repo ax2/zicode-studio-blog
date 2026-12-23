@@ -17,6 +17,7 @@ const invoke: Invoke = native ? async request => {
   const response = await fetch("/__studio/blog", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
   });
+  if (response.status === 413) throw Error("blog_file_too_large");
   if (!response.ok) throw Error("Native debug host unavailable");
   const result = await response.json();
   if (result.error) throw Error(result.error);
