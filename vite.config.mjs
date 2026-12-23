@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => ({
   server: { host: "127.0.0.1", cors: false },
   build: { sourcemap: true },
   test: {
+    ...(mode === "acceptance" && { include: ["scripts/acceptance/check.mjs"] }),
     environment: "jsdom",
     maxWorkers: 3,
     minWorkers: 1,
