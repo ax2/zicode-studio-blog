@@ -113,5 +113,13 @@ export function sampleSite(root, framework) {
       files[archive] = files[archive].replace("guide/start", "guide/archive");
       writeFileSync(join(root, archive), files[archive]);
     },
+    changeArticleExternally() {
+      const post = `${posts}/guide/post.md`;
+      files[post] = files[post].replace("# 标题", "# Externally updated");
+      writeFileSync(join(root, post), files[post]);
+    },
+    expectDraftCopy() {
+      add("guide/副本.md", "StudioFixtureTarget", ["slug: 副本", "draft: true"], "My local edit");
+    },
   };
 }

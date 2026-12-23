@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, it } from "vitest";
-import { setLocale } from "@zicode/studio-sdk";
+import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { setLocale, t } from "@zicode/studio-sdk";
 import { setupBlogApp } from "../../src/index";
 import { sampleSite } from "./site.mjs";
 import { testBlog } from "./probe.mjs";
@@ -14,6 +15,42 @@ const binary = resolve(
   "debug",
   process.platform === "win32" ? "studio-blog-dev.exe" : "studio-blog-dev",
 );
+
+async function checkConflict(app, site) {
+  const open = async (path) => {
+    fireEvent.click(await screen.findByTitle(path));
+    return screen.findByLabelText(t("Markdown text"));
+  };
+  app.renderContent(document.body);
+  const body = await open("guide/post.md");
+  fireEvent.change(body, { target: { value: "My local edit\n" } });
+  site.changeArticleExternally();
+  fireEvent.click(screen.getByText(t("Save article")));
+  const slug = await screen.findByLabelText(t("New draft slug"));
+  site.verify();
+  async function copy(name) {
+    fireEvent.change(slug, { target: { value: name } });
+    await screen.findByText(`guide/${name}.md`);
+    fireEvent.click(screen.getByText(t("Save a draft copy")));
+  }
+  await copy("ref");
+  await screen.findByText(t("A file with this name already exists. Choose another draft slug."));
+  site.verify();
+  await copy("副本");
+  await screen.findByText(t("Draft copy saved locally"));
+  site.expectDraftCopy();
+  site.verify();
+  app.destroy();
+
+  app.renderContent(document.body);
+  const saved = await open("guide/副本.md");
+  expect(saved.value).toBe("My local edit\n");
+  expect(screen.getByRole("checkbox", { name: t("Draft") }).checked).toBe(true);
+  await open("guide/post.md");
+  await waitFor(() => expect(screen.getByLabelText(t("Markdown text")).value).toContain("# Externally updated"));
+  expect(screen.queryByText(t("Restore local copy"))).toBeNull();
+  site.verify();
+}
 
 it.each([
   "astro",
@@ -58,6 +95,9 @@ it.each([
       site.verify();
       if (phase === "first") site.correctPermalink();
     }
+    await checkConflict(app, site);
+    expect(saves.slice(3)).toEqual(["guide/post.md", "guide/ref.md", "guide/副本.md"]);
+    expect(unexpected).toEqual([]);
   } finally {
     app.destroy();
     host.stdin.end();
