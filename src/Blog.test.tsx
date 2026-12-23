@@ -1389,14 +1389,17 @@ it("opens the legacy publishing profile and switches sites without publishing or
     const body = await view.findByLabelText("Markdown text") as HTMLTextAreaElement;
     fireEvent.change(body, { target: { value: "unsaved" } });
     fireEvent.click(view.getByRole("button", { name: "Publishing settings" }));
-    await view.findByDisplayValue("C:/first");
+    // The profile selector can show the folder before its configuration arrives.
+    const expectHost = (value: string) =>
+      waitFor(() => expect((view.getByLabelText("Host") as HTMLInputElement).value).toBe(value));
+    await expectHost("C:/first");
     expect(body.value).toBe("unsaved");
     act(() => window.dispatchEvent(new Event("zicode:blog-publishing")));
-    await view.findByDisplayValue("library");
+    await expectHost("library");
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
       fireEvent.click(view.getByRole("button", { name: "Choose blog folder" }));
-      await view.findByDisplayValue("C:/second");
+      await expectHost("C:/second");
     } finally { confirm.mockRestore(); }
     expect(fetcher.mock.calls.map(([url]) => new URL(url).searchParams.get("siteRoot"))).toEqual(["C:/first", "", "C:/second"]);
     expect(fetcher.mock.calls.every(([url]) => new URL(url).searchParams.get("sceneId") === "writing")).toBe(true);
