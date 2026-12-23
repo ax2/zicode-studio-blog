@@ -1,6 +1,6 @@
 # ZiCode Studio Blog
 
-Studio 的独立博客应用。源自 [ZiCode Studio Desktop 1f007cd8](https://github.com/ax2/zicode-studio-desktop/tree/1f007cd8)，采用 MIT 许可。仓库内包含第一方 SDK 1.0.0 的固定快照，无需克隆 Studio。
+Studio 的独立博客应用。源自 [ZiCode Studio Desktop 1f007cd8](https://github.com/ax2/zicode-studio-desktop/tree/1f007cd8)，采用 MIT 许可。开发环境从 [Studio SDK](https://github.com/ax2/zicode-studio-sdk) 的正式发布包按锁恢复，无需克隆桌面仓库。
 
 ## 本地开发
 
@@ -54,6 +54,16 @@ bun run smoke:native
 
 发布时更新 package.json 的版本并推送相同版本的 vX.Y.Z 标签。Windows CI 验证通过后发布 studio-blog.json，其中只收录应用源码、测试、样式、翻译和五个 Rust 业务模块。无需 npm 发布权限，调试宿主不会进入桌面安装包。
 
-应用只依赖 @zicode/studio-sdk 的公开入口。sdk/index.ts 与 Studio 的 packages/studio-sdk/index.ts 同步。sdk/dev.ts 用于独立环境，桌面环境由 Studio 提供本地化、Markdown 和 Articles API。
+应用只依赖 @zicode/studio-sdk 的公开入口。sdk/index.ts 由应用的版本锁固定。sdk/dev.ts 用于独立环境，桌面环境由 Studio 提供本地化、Markdown 和 Articles API。
 
 桌面仓库验证版本、SDK 和摘要后，为每个子应用单独提交锁文件升级 PR。桌面构建只恢复已合入锁文件的版本。本仓库的开发分支和本地调试不会改变桌面发版内容。标签发布要求工作树干净，包小于 8 MiB 且最多 500 个文件。详见[交付流程](https://github.com/ax2/zicode-studio-desktop/blob/main/docs/studio-apps.md)。
+
+## 单独运行和升级 SDK
+
+在本仓库使用 Node 22、Bun 1.4.3、Git 和 curl。运行 `bun install --frozen-lockfile` 时从 [Studio SDK](https://github.com/ax2/zicode-studio-sdk) 的正式发布包按锁恢复，无需桌面源码或相邻工作目录。
+
+- `bun run dev` 启动[内存模式](http://127.0.0.1:5191/)。在 `src/` 设置断点，开发宿主位于 `dev/`。
+- `bun run dev:native` 启动[独立 Rust 服务](http://127.0.0.1:5181/)。服务只监听本机。按 Ctrl+C 停止。操作系统的窗口和授权仍需在桌面验收。
+- 切换分支后可运行 `bun run sdk:restore`。通过 `bun run sdk:verify` 检查文件，通过 `bun run verify` 验证应用。首次离线恢复可用环境变量 `STUDIO_SDK_ARCHIVE` 指定对应版本的 `studio-sdk.json`。摘要和版本检查仍会执行。
+
+[使用清单](studio-sdk.files.json)中的路径都由[版本锁](studio-sdk.lock.json)管理。请在 SDK 仓库修改共享模块，本地编辑会阻止覆盖。[自动升级](.github/workflows/studio-sdk.yml)每六小时检查正式版，兼容升级只修改 SDK 锁，检查通过后合并。应用包声明接口版本 `1.0.0`，不包含 SDK 源码。更新 SDK 不会发布应用或桌面安装包。

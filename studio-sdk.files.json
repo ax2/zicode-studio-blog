@@ -1,0 +1,7 @@
+{
+  "sdk/ime.ts": "shared/frontend/src/shared/ime.ts",
+  "sdk/index.ts": "core/index.ts",
+  "sdk/markdownFormatting.ts": "shared/frontend/src/shared/markdownFormatting.ts",
+  "sdk/markdownTextarea.ts": "shared/frontend/src/shared/markdownTextarea.ts",
+  "sdk/package.json": "core/package.json"
+}
