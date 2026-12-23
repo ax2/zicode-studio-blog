@@ -29,6 +29,7 @@ function validEdit(value: unknown, path: string): value is BlogEdit {
     typeof edit.categories === "string" &&
     typeof edit.tags === "string" &&
     typeof edit.urlSlug === "string" &&
+    (edit.customUrl == null || typeof edit.customUrl === "string") &&
     !!article &&
     [article.title, article.description, article.slug, article.pubDate, article.body].every(
       (field) => typeof field === "string",

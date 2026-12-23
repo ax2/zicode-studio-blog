@@ -8,8 +8,8 @@ export function memorySite(): Invoke {
     const { action, path, text, expected } = request;
     if (action === "list" || action === "choose") {
       const catalog = Object.fromEntries(Array.from(files, ([name, raw]) => {
-        const { article } = readArticle(raw, name, "astro");
-        return [name, { ...article, categories: article.category }];
+        const { article, urlSlug, customUrl, offline } = readArticle(raw, name, "astro");
+        return [name, { ...article, urlSlug, customUrl, offline, categories: article.category }];
       }));
       return { root: "memory-site", framework: "astro", paths: [...files.keys()], catalog,
         changedPaths: [], homepagePicks: false, pendingPush: false };

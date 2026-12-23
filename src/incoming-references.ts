@@ -1,7 +1,7 @@
 import { readArticle } from "./article";
 import { articlePages, destination, inspect } from "./articleLinks";
 import type { Invoke, Site } from "./index";
-import { articleTarget } from "./permalinks";
+import { articleTarget, normalizeRoute } from "./permalinks";
 import { currentSite } from "./siteIdentity";
 
 type Change = { file: string; line: number; offset: number; before: string; after: string; start: number };
@@ -74,7 +74,8 @@ export async function reviewIncoming(site: Site, path: string, original: string,
     try {
       const text = await invoke<string>({ action: "read", site: site.root, path: file });
       if (file === path && text !== original) throw Error("blog_file_changed");
-      const route = articleTarget(file, text, current.framework ?? "astro", collection);
+      // A draft or offline file can still own the address being considered.
+      const route = articleTarget(file, text, current.framework ?? "astro", collection, "all");
       if (route) register(route.url, file);
       if (file === path) continue;
       const found = references(file, text, current, proposed);
@@ -92,7 +93,7 @@ export async function reviewIncoming(site: Site, path: string, original: string,
     if (matches.size !== 1) item.start = -1;
     changes.push(item);
   }
-  const next = destination(proposed, path)?.page ?? "";
+  const next = normalizeRoute(proposed).slice(1);
   const collision = [...(pages.get(next) ?? [])].some(file => file !== path);
   return { path, proposed, changes, originals, unreadable, collision };
 }

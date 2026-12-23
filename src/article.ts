@@ -38,6 +38,14 @@ export function articleMetadata(text: string): Record<string, unknown> {
   return split(text).meta;
 }
 
+export function isOffline(meta: Record<string, unknown>) {
+  return meta.offline === true || meta.status === "offline" || meta.status === "unpublished";
+}
+
+export function customAddress(meta: Record<string, unknown>, framework: Framework) {
+  return framework === "hugo" ? meta.url ?? meta.permalink : meta.permalink ?? meta.url;
+}
+
 function strings(value: unknown): string[] {
   if (typeof value === "string") return [value];
   return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
@@ -65,7 +73,11 @@ export function readArticle(text: string, path: string, framework: Framework = "
     draft: meta.draft === true,
     body: parts[4],
   };
-  return { article, urlSlug: String(meta.urlSlug || slug) };
+  const custom = customAddress(meta, framework);
+  return {
+    article, urlSlug: String(meta.urlSlug || slug), offline: isOffline(meta),
+    customUrl: typeof custom === "string" ? custom.trim() : null,
+  };
 }
 
 export function writeArticle(

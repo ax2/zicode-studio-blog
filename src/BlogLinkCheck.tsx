@@ -8,6 +8,7 @@ type Props = {
   site: Site;
   source: string;
   sourceSlug: string;
+  customUrl?: string | null;
   article: Article;
   invoke: Invoke;
   onLocate(start: number, end: number): void;
@@ -18,12 +19,13 @@ function reason(problem: Finding["problem"]) {
     case "missing": return t("Page not found in collection");
     case "anchor": return t("Heading not found");
     case "draft": return t("Link points to a draft");
+    case "offline": return t("Link points to an offline article");
     case "unreadable": return t("Cannot check target article");
     case "ambiguous": return t("Multiple matching articles");
   }
 }
 
-export function BlogLinkCheck({ site, source, sourceSlug, article, invoke, onLocate }: Props) {
+export function BlogLinkCheck({ site, source, sourceSlug, customUrl, article, invoke, onLocate }: Props) {
   const [run, setRun] = useState(false);
   const [failed, setFailed] = useState(false);
   const [result, setResult] = useState<Awaited<ReturnType<typeof checkArticleLinks>>>();
@@ -32,13 +34,13 @@ export function BlogLinkCheck({ site, source, sourceSlug, article, invoke, onLoc
     setFailed(false);
     if (!run) return;
     const controller = new AbortController();
-    void checkArticleLinks(site, source, article, invoke, controller.signal, sourceSlug).then(value => {
+    void checkArticleLinks(site, source, article, invoke, controller.signal, sourceSlug, customUrl).then(value => {
       if (!controller.signal.aborted) setResult(value);
     }, () => {
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, [site, source, sourceSlug, article, invoke, run]);
+  }, [site, source, sourceSlug, customUrl, article, invoke, run]);
   const running = run && !result && !failed;
   return (
     <section className="blog-link-check" aria-label={t("Article links")}>
