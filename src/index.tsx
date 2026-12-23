@@ -84,7 +84,9 @@ function editor(path: string, original: string | null, framework: Framework): Ed
     tags: article.tags.join(", "),
   };
 }
-function terms(s: string) {
+function terms(s: string, original: string[]) {
+  // The comma-separated display cannot round-trip every YAML value.
+  if (s === original.join(", ")) return original;
   return [
     ...new Set(
       s
@@ -93,6 +95,13 @@ function terms(s: string) {
         .filter(Boolean),
     ),
   ];
+}
+function editedArticle(edit: Edit): Article {
+  return {
+    ...edit.article,
+    category: terms(edit.categories, edit.article.category),
+    tags: terms(edit.tags, edit.article.tags),
+  };
 }
 function normalizeSearch(value: string) {
   return value.normalize("NFKC").toLocaleLowerCase();
@@ -333,7 +342,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   }
   async function save() {
     if (!edit || !site?.root) return;
-    const article = { ...edit.article, category: terms(edit.categories), tags: terms(edit.tags) };
+    const article = editedArticle(edit);
     if (edit.original === null && !/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(article.slug))
       throw new Error("Use a filename-safe slug");
     const path = edit.original === null ? `${article.slug}.md` : edit.path;
@@ -390,7 +399,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   const previewBuildId = builtSite?.root === root ? builtSite.previewId ?? builtSite.id : null;
   function articleForSitePreview() {
     if (!edit) throw new Error("Choose an article to preview.");
-    const article = { ...edit.article, category: terms(edit.categories), tags: terms(edit.tags), draft: false };
+    const article = { ...editedArticle(edit), draft: false };
     if (edit.original === null && !/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(article.slug))
       throw new Error("Use a filename-safe slug");
     const path = edit.original === null ? `${article.slug}.md` : edit.path;
@@ -607,7 +616,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     ) : undefined}
                   </SiteDetails>
                 )}
-                {root && <ImageUsage key={`images:${root}`} site={root} invoke={invoke} disabled={busy || dirty} />}
+                {root && <ImageUsage key={JSON.stringify([root, revision, dirty])} site={root} invoke={invoke} disabled={busy || dirty} />}
                 {root && site?.gitAvailable && (
                   <button
                     className="ui-button"
