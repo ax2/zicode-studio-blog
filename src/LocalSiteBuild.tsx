@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { Framework } from "./article";
 import { articleSnapshot, type BlogEdit } from "./articleEdit";
@@ -72,6 +72,7 @@ export function LocalSiteBuild({
   const stale = pending !== null &&
     (pending.revision !== revision || (pending.draft !== undefined && pending.draft !== previewDraft));
   const [status, setStatus] = useState<Status | null>(null);
+  const updates = useRef(0);
   const [refreshError, setRefreshError] = useState(false);
   const active = status?.state === "running" || status?.state === "cancelling";
   const engine = framework === "astro" ? "Astro" : "Hugo";
@@ -84,9 +85,15 @@ export function LocalSiteBuild({
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
+      const atStart = updates.current;
       try {
         const next = await invoke<Status>({ action: `${framework}BuildStatus`, site });
         if (!stopped) {
+          // A start or cancellation reply supersedes a poll already in flight.
+          if (atStart !== updates.current) {
+            if (active) timer = setTimeout(refresh, 450);
+            return;
+          }
           setStatus(next);
           onBuild(next.buildId, next.state === "running" || next.state === "cancelling", next.previewBuildId ?? null);
           setRefreshError(false);
@@ -96,7 +103,7 @@ export function LocalSiteBuild({
         }
       } catch {
         if (!stopped) {
-          setRefreshError(true);
+          if (atStart === updates.current) setRefreshError(true);
           if (active) timer = setTimeout(refresh, 1000);
         }
       }
@@ -109,6 +116,7 @@ export function LocalSiteBuild({
   }, [active, framework, invoke, onBuild, site]);
 
   function applyStatus(next: Status) {
+    updates.current++;
     setRefreshError(false);
     setStatus(next);
     onBuild(next.buildId, next.state === "running" || next.state === "cancelling", next.previewBuildId ?? null);

@@ -101,6 +101,7 @@ export default {
   "New destination folder": "新建目标目录",
   "The existing build may be older than the saved articles.": "现有构建可能尚未包含最新保存的文章。",
   "Files to publish": "待发布文件",
+  "The selected build changed. Cancel this review and review the new build.": "所选构建已变化。请取消本次审核，重新核对新的构建产物。",
   "Confirm local publication": "确认本地发布",
   "Published and verified locally": "已发布到本地并通过回读核验",
   "Recent local publications": "最近本地发布",

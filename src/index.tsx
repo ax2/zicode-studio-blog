@@ -65,8 +65,11 @@ type Request = {
 };
 export type Invoke = StudioInvoke<Request>;
 
+function siteIdentity(site: Site | null) {
+  return JSON.stringify([site?.root, site?.framework, site?.collection]);
+}
 function sameSite(current: Site, next: Site) {
-  return current.root === next.root && current.framework === next.framework && current.collection === next.collection;
+  return siteIdentity(current) === siteIdentity(next);
 }
 
 function normalizeSearch(value: string) {
@@ -147,7 +150,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   const [status, setStatus] = useState("");
   const [pullDivergence, setPullDivergence] = useState<PullDivergence | null>(null);
   const [busy, setBusy] = useState(false);
-  const [builtSite, setBuiltSite] = useState<{ root: string; id: string | null; previewId: string | null; active: boolean } | null>(null);
+  const [builtSite, setBuiltSite] = useState<{ siteKey: string; id: string | null; previewId: string | null; active: boolean } | null>(null);
   const lock = useRef(false);
 
   const run = useCallback(async (work: () => Promise<void>, buildFramework?: Framework, confirmDiscard = false) => {
@@ -250,6 +253,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
 
   const framework = site?.framework ?? "astro";
   const root = site?.root ?? "";
+  const siteKey = siteIdentity(site);
   async function refreshAfterWrite() {
     try {
       await loadSite(await invoke<Site>({ action: "list" }));
@@ -378,8 +382,9 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   }, [site, query]);
   const article = edit?.article;
   const registerBuild = useCallback((id: string | null, active: boolean, previewId: string | null) =>
-    setBuiltSite({ root, id, previewId, active }), [root]);
-  const previewBuildId = builtSite?.root === root ? builtSite.previewId ?? builtSite.id : null;
+    setBuiltSite({ siteKey, id, previewId, active }), [siteKey]);
+  const currentBuild = builtSite?.siteKey === siteKey ? builtSite : null;
+  const previewBuildId = currentBuild?.previewId ?? currentBuild?.id ?? null;
   const homes = useMemo(() => new Set(picks ? homepagePicks(picks).slugs : []), [picks]);
   const workingChanges = useMemo(() => new Set(site?.changedPaths), [site?.changedPaths]);
   const localCommits = useMemo(() => new Set(site?.localCommitPaths), [site?.localCommitPaths]);
@@ -400,12 +405,13 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
         {!isolated && <button
           className="ui-button"
           aria-describedby={directoryHelpId}
-          disabled={busy || (builtSite?.root === root && builtSite.active)}
+          disabled={busy || currentBuild?.active}
           onClick={() => navigate(async () => {
             const next = await invoke<Site | null>({ action: "choose" });
             if (!next?.root) return;
             if (!site || !sameSite(site, next)) {
               finishDraft();
+              setBuiltSite(null);
               setQuery("");
               setLimit(100);
               setShowArticleList(true);
@@ -450,7 +456,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
         )}
         {root && site?.localPublishing && (
           <BlogSitePreview
-            key={root + ":" + (previewBuildId ?? "")}
+            key={JSON.stringify([siteKey, previewBuildId])}
             site={root}
             buildId={previewBuildId}
             invoke={invoke}
@@ -509,7 +515,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
       )}
       {root && site && (
         <div className={article && !showArticleList ? "blog-layout blog-layout--hide-articles" : "blog-layout"}>
-          <aside id={articleListId} ref={articleList}>
+          <aside key={siteKey} id={articleListId} ref={articleList}>
             <div className="blog-filter">
               <input
                 type="search"
@@ -525,7 +531,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                 {t("New article")}
               </button>
             </div>
-            {!dirty && <TagAliases key={root} site={site} invoke={invoke} busy={busy} run={run}
+            {!dirty && <TagAliases site={site} invoke={invoke} busy={busy} run={run}
               refresh={async updated => {
                 const current = updated.find(item => item.path === edit?.path);
                 if (current) setEdit(editor(current.path, current.text, framework));
@@ -565,7 +571,6 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                 <h3 id={siteOperationsId}>{t("Site operations")}</h3>
                 {(site.defaultHomepage || site.gitAvailable === false) && (
                   <SiteDetails
-                    key={root}
                     homepage={site.defaultHomepage}
                     recommendations={picks !== null}
                     gitAvailable={site.gitAvailable}
@@ -574,7 +579,6 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                       <>
                         {site.framework && (
                           <LocalSiteBuild
-                            key={site.framework}
                             framework={site.framework}
                             site={root}
                             disabled={busy}
@@ -588,7 +592,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                         )}
                         <LocalSitePublish
                           site={root}
-                          buildId={builtSite?.root === root ? builtSite.id : null}
+                          buildId={currentBuild?.id ?? null}
                           disabled={busy}
                           dirty={dirty}
                           invoke={invoke}
@@ -633,7 +637,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                   </button>
                 )}
                 {root && site.gitAvailable && (
-                  <ScheduledSync key={root} root={root} blocked={busy || dirty || !!edit} invoke={invoke}
+                  <ScheduledSync root={root} blocked={busy || dirty || !!edit} invoke={invoke}
                     refresh={next => run(() => loadSite(next))} />
                 )}
                 {root && site.gitAvailable && (
