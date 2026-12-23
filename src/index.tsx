@@ -255,7 +255,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
   const siteKey = siteIdentity(site);
   async function refreshAfterWrite() {
     try {
-      await loadSite(await invoke<Site>({ action: "list" }));
+      await reloadSync();
     } catch (error) {
       // The files have already changed. Retire old reviews even if listing failed.
       setRevision(previous => previous + 1);
@@ -263,9 +263,9 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
     }
   }
   async function reloadSync() {
-    // A failed request may have created a commit. Retire both kinds of approval
-    // until we know which operation is safe, even if the editor changes.
-    setSyncNeedsRefresh(true);
+    // A write or failed push can leave the working tree or HEAD ahead of our last list.
+    // Only a fresh listing of this site can restore the sync and release controls.
+    if (site?.gitAvailable) setSyncNeedsRefresh(true);
     await loadSite(await invoke<Site>({ action: "list" }));
   }
   async function pushed(next: Site) {
@@ -643,15 +643,6 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
                   <ScheduledSync root={root} blocked={busy || dirty || !!edit} invoke={invoke}
                     refresh={next => run(() => loadSite(next))} />
                 )}
-                {root && site.gitAvailable && (
-                  <GitHubRelease
-                    key={JSON.stringify([root, revision])}
-                    site={root}
-                    invoke={invoke}
-                    disabled={busy || dirty}
-                    hasLocalChanges={site.changedPaths.length > 0}
-                  />
-                )}
                 {syncNeedsRefresh ? (
                   <section className="ui-panel blog-sync-recovery" aria-label={t("Sync articles to GitHub")}>
                     <p>{t("Refresh Git status to check whether a local commit is waiting to be pushed.")}</p>
@@ -669,6 +660,16 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
                     run={run}
                     reload={reloadSync}
                     onPushed={pushed}
+                  />
+                )}
+                {root && site.gitAvailable && (
+                  <GitHubRelease
+                    key={JSON.stringify([root, revision])}
+                    site={root}
+                    invoke={invoke}
+                    disabled={busy || dirty}
+                    needsSync={syncNeedsRefresh || site.pendingPush}
+                    hasLocalChanges={site.changedPaths.length > 0}
                   />
                 )}
               </section>

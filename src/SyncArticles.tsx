@@ -95,8 +95,11 @@ export function SyncArticles({
             {authorization}
           </>
         ) : (
-          <p>{t("Refresh the blog directory and select changes again.")}</p>
+          <p>{t("Refresh Git status to check the push target before retrying.")}</p>
         )}
+        <button type="button" className="ui-button" disabled={disabled} onClick={() => void run(reload)}>
+          {t("Refresh blog Git status")}
+        </button>
         <button
           type="button"
           className="ui-button ui-button--secondary"

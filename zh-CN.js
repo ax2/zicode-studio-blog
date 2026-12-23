@@ -230,6 +230,13 @@ export default {
   "Refresh Git status to check whether a local commit is waiting to be pushed.":
     "请刷新 Git 状态，检查是否已有本地提交等待推送。",
   "Refresh blog Git status": "刷新博客 Git 状态",
+  "Refresh Git status to check the push target before retrying.": "请先刷新 Git 状态，核对推送目标后再重试。",
+  "Refresh Git status or finish the pending push before checking the release.": "请先刷新 Git 状态或完成待推送的提交，再核对发布信息。",
+  "Checking the commit does not start or confirm a deployment.": "核对提交不会触发部署，也无法确认站点已上线。",
+  "Check whether the push already triggered deployment. Before a manual run, confirm the workflow, branch and commit on GitHub.":
+    "先检查推送是否已触发部署。手动运行前，请在 GitHub 上核对部署工作流、分支和提交编号。",
+  "Check the site's hosting settings or add a deployment workflow to the site repository.":
+    "请检查站点的托管设置，或在站点仓库中添加部署工作流。",
   "Retry loading sync settings": "重新读取同步设置",
   "The Git operation timed out.": "Git 操作超时。",
   "Git is unavailable for this site.": "此站点的 Git 不可用。",

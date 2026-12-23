@@ -1201,6 +1201,8 @@ it("checks the same site before retrying an uncertain push as an existing commit
   fireEvent.click(await view.findByRole("checkbox", approval));
   fireEvent.click(view.getByText("Commit and push selected changes"));
   const refresh = await view.findByRole("button", { name: "Refresh blog Git status" });
+  fireEvent.click(view.getByText("Publish with GitHub Actions"));
+  expect(view.queryByText("Verify pushed commit")).toBeNull();
   fireEvent.click(refresh);
   await view.findByText("The selected site changed. Open the folder again.");
   expect(view.queryByRole("checkbox", approval)).toBeNull();
@@ -1218,16 +1220,69 @@ it("checks the same site before retrying an uncertain push as an existing commit
     owners: [], paths: [], deletions: [] });
 });
 
-it("keeps retry unavailable when a pending commit has no review", async () => {
+it("lets a pending commit recover without a second push and requires a fresh release check", async () => {
   setLocale("en");
   const site: Site = { root: "C:/fixture/first", paths: ["a.md"], framework: "astro", homepagePicks: false,
     changedPaths: [], pendingPush: true, gitAvailable: true };
-  const invoke = vi.fn(async () => site) as Invoke;
+  const invoke = vi.fn()
+    .mockResolvedValueOnce(site)
+    .mockResolvedValueOnce({ ...site, pendingReview })
+    .mockResolvedValueOnce({ ...site, pendingReview: { ...pendingReview, repository: "example/other", reviewId: "other" } })
+    .mockResolvedValueOnce({ ...site, pendingPush: false })
+    .mockResolvedValueOnce({ repository: "example/fixture", branch: "main", commit: "b".repeat(40), workflows: [] });
   const view = render(<Blog invoke={invoke} />);
   const retry = await view.findByRole("button", { name: "Retry push" });
   expect(retry.hasAttribute("disabled")).toBe(true);
   expect(view.queryByRole("checkbox", { name: "I approve this push and any deployment it triggers." })).toBeNull();
-  expect(view.getByText("Refresh the blog directory and select changes again.")).toBeTruthy();
+  fireEvent.click(view.getByText("Publish with GitHub Actions"));
+  expect(view.queryByText("Verify pushed commit")).toBeNull();
+  expect(view.getByText("Refresh Git status or finish the pending push before checking the release.")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Refresh blog Git status" }));
+  const approval = await view.findByRole("checkbox", { name: "I approve this push and any deployment it triggers." });
+  expect((approval as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(approval);
+  fireEvent.click(view.getByRole("button", { name: "Refresh blog Git status" }));
+  await view.findByText("example/other");
+  expect((view.getByRole("checkbox", { name: "I approve this push and any deployment it triggers." }) as HTMLInputElement).checked).toBe(false);
+  expect(view.getByRole("button", { name: "Retry push" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Refresh blog Git status" }));
+  await view.findByText("Verify pushed commit");
+  expect(view.queryByText("Retry push")).toBeNull();
+  expect(view.queryByRole("link")).toBeNull();
+  fireEvent.click(view.getByText("Publish with GitHub Actions"));
+  fireEvent.click(view.getByRole("button", { name: "Verify pushed commit" }));
+  await view.findByText("This commit contains no GitHub Actions workflows.");
+  expect(invoke.mock.calls.map(([request]) => request.action)).toEqual(["list", "list", "list", "list", "releaseReview"]);
+});
+
+it("retires old Git and release information if listing fails after saving a new article", async () => {
+  setLocale("en");
+  const site: Site = { root: "C:/fixture/blog", framework: "astro", paths: [], changedPaths: [],
+    pendingPush: false, homepagePicks: false, gitAvailable: true };
+  const invoke = vi.fn()
+    .mockResolvedValueOnce(site)
+    .mockResolvedValueOnce({ repository: "example/fixture", branch: "main", commit: "a".repeat(40), workflows: ["site.yml"] })
+    .mockImplementationOnce(async request => request.text)
+    .mockRejectedValueOnce(Error("blog_read_failed"))
+    .mockResolvedValueOnce({ ...site, paths: ["notes.md"], changedPaths: ["notes.md"] });
+  const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByText("Publish with GitHub Actions"));
+  fireEvent.click(view.getByText("Verify pushed commit"));
+  await view.findByText("site.yml");
+  fireEvent.click(view.getByText("New article"));
+  fireEvent.change(await view.findByLabelText("Title"), { target: { value: "Notes" } });
+  fireEvent.change(view.getByLabelText("Article slug"), { target: { value: "notes" } });
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText(/Article saved locally/);
+  expect(view.queryByText("site.yml")).toBeNull();
+  expect(view.queryByText("Verify pushed commit")).toBeNull();
+  expect(view.queryByText("Sync articles to GitHub")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Refresh blog Git status" }));
+  await view.findByText("Sync articles to GitHub");
+  expect(view.getByText("Verify pushed commit")).toBeTruthy();
+  expect(view.queryByText("site.yml")).toBeNull();
+  expect((view.getByLabelText("Title") as HTMLInputElement).value).toBe("Notes");
+  expect(invoke.mock.calls.map(([request]) => request.action)).toEqual(["list", "releaseReview", "save", "list", "list"]);
 });
 
 it("requires new approval after the retry destination changes", async () => {
