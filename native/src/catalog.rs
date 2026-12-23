@@ -12,6 +12,12 @@ use yaml_rust2::{
 #[derive(Serialize)]
 pub(super) struct Summary {
     title: String,
+    #[serde(rename = "pubDate", skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(rename = "heroImage", skip_serializing_if = "Option::is_none")]
+    hero_image: Option<String>,
     categories: Vec<String>,
     tags: Vec<String>,
     #[serde(rename = "urlSlug")]
@@ -85,6 +91,10 @@ fn summary(file: File, layout: site::Layout) -> Option<Summary> {
     };
     Some(Summary {
         title: doc["title"].as_str()?.to_owned(),
+        date: doc[if layout == site::Layout::Astro { "pubDate" } else { "date" }]
+            .as_str().map(str::to_owned),
+        description: doc["description"].as_str().map(str::to_owned),
+        hero_image: doc["heroImage"].as_str().map(str::to_owned),
         categories: strings(&doc[layout.category_field()]),
         tags: strings(&doc["tags"]),
         url_slug: doc["urlSlug"]
