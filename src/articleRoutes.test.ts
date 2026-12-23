@@ -34,8 +34,10 @@ function fixture(framework: Framework) {
   const host = vi.fn(async request => {
     if (request.action === "list") return site;
     if (request.action === "read" && Object.hasOwn(files, request.path)) return files[request.path];
-    if (request.action === "save" && files[request.path] === request.expected)
-      return files[request.path] = request.text;
+    if (request.action === "save" && files[request.path] === request.expected) {
+      files[request.path] = request.text;
+      return files[request.path];
+    }
     throw Error("Unexpected request");
   });
   return { target, site, files, host, invoke: host as Invoke };

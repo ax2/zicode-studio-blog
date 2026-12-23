@@ -1490,7 +1490,10 @@ it("keeps edits made in another window after the recovery prompt appeared", asyn
   const invoke = vi.fn(async request => {
     if (request.action === "list") return site;
     if (request.action === "read") return disk;
-    if (request.action === "save") return disk = request.text;
+    if (request.action === "save") {
+      disk = request.text;
+      return disk;
+    }
     throw Error("Unexpected operation");
   }) as Invoke;
   async function open() {

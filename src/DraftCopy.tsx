@@ -11,7 +11,7 @@ export function DraftCopy({ edit, framework, onSave }: {
   const [slug, setSlug] = useState("");
   const path = draftCopyPath(edit, framework, slug);
   return (
-    <div className="blog-draft-copy" role="group" aria-label={t("Save a draft copy")}>
+    <fieldset className="blog-draft-copy" aria-label={t("Save a draft copy")}>
       <p>{t("The original keeps its URLs and aliases. The copy uses a new slug and is marked as a draft.")}</p>
       <div>
         <label>
@@ -31,6 +31,6 @@ export function DraftCopy({ edit, framework, onSave }: {
         </button>
       </div>
       {path ? <code translate="no">{path}</code> : slug && <span>{t("Choose a different filename-safe draft slug.")}</span>}
-    </div>
+    </fieldset>
   );
 }
