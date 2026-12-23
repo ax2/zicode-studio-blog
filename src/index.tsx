@@ -596,6 +596,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
                         <LocalSitePublish
                           site={root}
                           buildId={currentBuild?.id ?? null}
+                          revision={revision}
                           disabled={busy}
                           dirty={dirty}
                           invoke={invoke}
