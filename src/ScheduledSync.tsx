@@ -66,8 +66,8 @@ export function ScheduledSync({
       if ((e as CustomEvent).detail === root && blocked) e.preventDefault();
     };
     const synced = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (detail.root === root && !blocked) void refresh(detail.site);
+      const detail = (e as CustomEvent<{ root: string; site: Site }>).detail;
+      if (detail?.root === root && detail.site?.root === root && !blocked) void refresh(detail.site);
     };
     const receipt = (e: Event) => {
       const { detail } = e as CustomEvent<ReceiptEvent>;

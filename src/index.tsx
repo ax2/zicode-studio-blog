@@ -71,6 +71,10 @@ type Request = {
 };
 export type Invoke = StudioInvoke<Request>;
 
+function sameSite(current: Site, next: Site) {
+  return current.root === next.root && current.framework === next.framework && current.collection === next.collection;
+}
+
 function editor(path: string, original: string | null, framework: Framework): Edit {
   const { article, urlSlug } =
     original === null
@@ -189,7 +193,10 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     }
   }, []);
   const loadSite = useCallback(
-    async (next: Site) => {
+    async (next: Site, source: "refresh" | "choose" = "refresh") => {
+      // A refresh can race a folder change in another window. Only the folder
+      // picker may change the destination of the editor's next write.
+      if (site && source === "refresh" && !sameSite(site, next)) throw Error("blog_site_changed");
       setSite(next);
       setSyncNeedsRefresh(false);
       setRevision((previous) => previous + 1);
@@ -204,11 +211,11 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
         setPicks(raw);
       }
     },
-    [invoke],
+    [invoke, site],
   );
   useEffect(() => {
-    void run(async () => loadSite(await invoke<Site>({ action: "list" })));
-  }, [invoke, run, loadSite]);
+    if (!site) void run(async () => loadSite(await invoke<Site>({ action: "list" })));
+  }, [site, invoke, run, loadSite]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -273,15 +280,14 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     // A failed request may have created a commit. Retire both kinds of approval
     // until we know which operation is safe, even if the editor changes.
     setSyncNeedsRefresh(true);
-    const next = await invoke<Site>({ action: "list" });
-    if (next.root !== root) throw Error("blog_site_changed");
-    await loadSite(next);
+    await loadSite(await invoke<Site>({ action: "list" }));
   }
   async function pushed(next: Site) {
     try {
       await loadSite(next);
       setStatus(t("Changes pushed"));
     } catch (error) {
+      if (site && !sameSite(site, next)) setSyncNeedsRefresh(true);
       setStatus(`${t("Changes pushed")} · ${t(messageForError(error))}`);
     }
   }
@@ -303,24 +309,38 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   function navigate(work: () => Promise<void>) {
     void run(work, undefined, dirty);
   }
+  function finishDraft() {
+    const session = draftSession.current;
+    try {
+      if (session?.key) localStorage.removeItem(session.key);
+      if (session?.replaced) retireBlogDraft(session.replaced);
+    } catch {
+      // Saving or discarding succeeded even if an old backup cannot be removed.
+    }
+    draftSession.current = null;
+    setRecovery(null);
+    setRecoveryError(false);
+    setDirty(false);
+  }
   function open(path: string | null) {
     if (!site?.root) return;
     const root = site.root;
     navigate(async () => {
       const text =
         path === null ? null : await invoke<string>({ action: "read", site: root, path });
+      const next = editor(path ?? "", text, framework);
+      // Keep the old recovery session until the next article is readable and valid.
+      finishDraft();
       editPosition.current = null;
       draftSession.current = { id: crypto.randomUUID() };
-      setRecoveryError(false);
       try {
         setRecovery(readBlogDraft(root, framework, path ?? ""));
       } catch {
         setRecovery(null);
         setRecoveryError(true);
       }
-      setEdit(editor(path ?? "", text, framework));
+      setEdit(next);
       setPreview(false);
-      setDirty(false);
     });
   }
   function field<K extends keyof Article>(key: K, value: Article[K]) {
@@ -351,18 +371,9 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
       }
       throw error;
     }
-    const session = draftSession.current;
-    try {
-      if (session?.key) localStorage.removeItem(session.key);
-      if (session?.replaced) retireBlogDraft(session.replaced);
-    } catch {
-      // Saving the article already succeeded. A stale local backup is harmless.
-    }
+    finishDraft();
     draftSession.current = { id: crypto.randomUUID() };
-    setRecovery(null);
-    setRecoveryError(false);
     setEdit(editor(path, raw, framework));
-    setDirty(false);
     try {
       await loadSite(await invoke<Site>({ action: "list" }));
       setStatus(t("Article saved locally"));
@@ -416,16 +427,22 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
           aria-describedby={directoryHelpId}
           disabled={busy || (builtSite?.root === root && builtSite.active)}
           onClick={() => navigate(async () => {
-            const next = await invoke<Site>({ action: "choose" });
-            if (next.root !== root) {
+            const next = await invoke<Site | null>({ action: "choose" });
+            if (!next?.root) return;
+            if (!site || !sameSite(site, next)) {
+              finishDraft();
+              setQuery("");
+              setLimit(100);
+              setShowArticleList(true);
+              articleListScroll.current = 0;
+              if (articleList.current) articleList.current.scrollTop = 0;
               setLibrarySettings(false);
               updatePublishingRoute(false);
               editPosition.current = null;
               setPreview(false);
               setEdit(null);
-              setDirty(false);
             }
-            await loadSite(next);
+            await loadSite(next, "choose");
           })}
         >
           {t("Choose blog folder")}
@@ -627,6 +644,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                           setStatus([t(divergence.message), note].filter(Boolean).join(" "));
                           return;
                         }
+                        if (!sameSite(site, next)) throw Error("blog_site_changed");
                         editPosition.current = null;
                         setPreview(false);
                         setEdit(null);
@@ -639,7 +657,8 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                   </button>
                 )}
                 {root && site.gitAvailable && (
-                  <ScheduledSync key={root} root={root} blocked={busy || dirty || !!edit} invoke={invoke} refresh={loadSite} />
+                  <ScheduledSync key={root} root={root} blocked={busy || dirty || !!edit} invoke={invoke}
+                    refresh={next => run(() => loadSite(next))} />
                 )}
                 {root && site.gitAvailable && (
                   <GitHubRelease
