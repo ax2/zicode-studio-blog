@@ -641,7 +641,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                   </button>
                 )}
                 {root && site.gitAvailable && (
-                  <ScheduledSync key={root} root={root} blocked={busy || dirty || !!edit} invoke={invoke} refresh={loadSite} notify={setStatus} />
+                  <ScheduledSync key={root} root={root} blocked={busy || dirty || !!edit} invoke={invoke} refresh={loadSite} />
                 )}
                 {root && site.gitAvailable && (
                   <GitHubRelease
