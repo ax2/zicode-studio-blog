@@ -48,9 +48,15 @@ fn handle(root: &Path, request: &Value) -> Result<Value, String> {
 fn main() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().canonicalize()?;
-    fs::create_dir_all(root.join(site::COLLECTION))?;
-    fs::write(root.join("astro.config.mjs"), "")?;
-    fs::write(root.join(site::COLLECTION).join("welcome.md"), include_str!("../../dev/welcome.md"))?;
+    if std::env::args().nth(1).as_deref() == Some("--acceptance") {
+        // Let the local test process seed the empty site before the first request.
+        // Never take a caller-supplied folder or expose the directory via the web bridge.
+        println!("{}", json!({"root": root}));
+    } else {
+        fs::create_dir_all(root.join(site::COLLECTION))?;
+        fs::write(root.join("astro.config.mjs"), "")?;
+        fs::write(root.join(site::COLLECTION).join("welcome.md"), include_str!("../../dev/welcome.md"))?;
+    }
     for line in io::stdin().lock().lines() {
         let result = serde_json::from_str(&line?).map_err(|_| "invalid_request".to_string())
             .and_then(|request| handle(&root, &request));
