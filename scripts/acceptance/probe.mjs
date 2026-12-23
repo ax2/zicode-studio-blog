@@ -143,7 +143,11 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   await press(".blog-link-check > button");
   await exact(".blog-link-check > small");
   const broken = all(".blog-link-check code").map((e) => e.textContent);
-  assert(broken.join() === "./void.md,./draft.md,./anchor.md#错误", `wrong links: ${broken.join()}`);
+  assert(
+    broken.join() === "./void.md,./draft.md,./anchor.md#错误,/other/post.md,/guide%2Fpost.md",
+    `wrong links: ${broken.join()}`,
+  );
+  assert(/offline article|已下线文章/.test(one(".blog-link-check li:nth-child(4)").textContent), "offline link");
   await press(".blog-link-check li:nth-child(3) button");
   await checkSelection(links, "[Bad](./anchor.md#错误)");
   assert(links.value === original, "changed article");
@@ -180,6 +184,12 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
     incoming = one(".blog-editor .blog-incoming");
   await press("summary", tags);
   await press("summary", incoming);
+  await change(one("label > input", incoming), "/guide/reference.html");
+  await press(".blog-incoming-actions button", incoming);
+  await idle();
+  await exact("[role=alert]", incoming);
+  assert(all("li input:disabled", incoming).length === 3, "occupied custom URL");
+  checkWrites(1);
   const previewTags = async () => {
     await change(await exact("select", tags), "LegacyABC");
     await change(one("label > input", tags), "CanonicalXYZ");

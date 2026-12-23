@@ -16,6 +16,8 @@ pub(super) struct Summary {
     tags: Vec<String>,
     #[serde(rename = "urlSlug")]
     url_slug: Option<String>,
+    #[serde(rename = "customUrl", skip_serializing_if = "Option::is_none")]
+    custom_url: Option<String>,
     draft: bool,
     pinned: bool,
     recommended: bool,
@@ -77,6 +79,10 @@ pub(super) fn metadata(reader: impl Read) -> Option<Yaml> {
 
 fn summary(file: File, layout: site::Layout) -> Option<Summary> {
     let doc = metadata(file)?;
+    let (primary, fallback) = match layout {
+        site::Layout::Astro => ("permalink", "url"),
+        site::Layout::Hugo(_) => ("url", "permalink"),
+    };
     Some(Summary {
         title: doc["title"].as_str()?.to_owned(),
         categories: strings(&doc[layout.category_field()]),
@@ -85,6 +91,10 @@ fn summary(file: File, layout: site::Layout) -> Option<Summary> {
             .as_str()
             .or_else(|| doc["slug"].as_str())
             .map(str::to_owned),
+        custom_url: doc[primary]
+            .as_str()
+            .or_else(|| doc[fallback].as_str())
+            .map(|value| value.trim().to_owned()),
         draft: doc["draft"].as_bool() == Some(true),
         pinned: doc["pinned"].as_bool() == Some(true),
         recommended: doc["featured"].as_bool() == Some(true)
@@ -112,6 +122,21 @@ pub(super) fn summaries(
 mod tests {
     use super::*;
     use std::io::{Seek, Write};
+
+    #[test]
+    fn reads_each_frameworks_custom_url_without_replacing_the_slug() {
+        for (layout, url) in [
+            (site::Layout::Astro, "/astro.html"),
+            (site::Layout::Hugo("content/post"), "/hugo/"),
+        ] {
+            let mut file = tempfile::tempfile().unwrap();
+            file.write_all(b"---\ntitle: Page\nslug: page\npermalink: /astro.html\nurl: /hugo/\n---\n").unwrap();
+            file.rewind().unwrap();
+            let found = summary(file, layout).unwrap();
+            assert_eq!(found.custom_url.as_deref(), Some(url));
+            assert_eq!(found.url_slug.as_deref(), Some("page"));
+        }
+    }
 
     #[test]
     fn reads_multiline_metadata_without_processing_the_body() {

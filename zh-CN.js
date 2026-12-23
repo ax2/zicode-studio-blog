@@ -32,6 +32,7 @@ export default {
   "Page not found in collection": "文章目录中未找到页面",
   "Heading not found": "未找到标题锚点",
   "Link points to a draft": "链接指向草稿",
+  "Link points to an offline article": "链接指向已下线文章",
   "Cannot check target article": "无法读取目标文章",
   "Multiple matching articles": "匹配多篇文章",
   "Current Markdown body and local collection only. Custom routes may differ.": "仅检查当前 Markdown 正文与本地文章目录，自定义路由可能不同。",

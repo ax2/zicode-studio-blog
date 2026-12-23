@@ -45,6 +45,7 @@ type ArticleSummary = {
   categories: string[];
   tags: string[];
   urlSlug?: string | null;
+  customUrl?: string | null;
   draft?: boolean;
   pinned?: boolean;
   recommended?: boolean;
@@ -688,6 +689,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
                   source={edit.path || `${article.slug || "untitled"}.md`}
                   article={article}
                   sourceSlug={edit.urlSlug || article.slug}
+                  customUrl={edit.customUrl}
                   invoke={invoke}
                   onLocate={onLocate}
                 />

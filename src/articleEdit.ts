@@ -8,18 +8,20 @@ export type BlogEdit = {
   categories: string;
   tags: string;
   urlSlug: string;
+  customUrl?: string | null;
 };
 
 export function editor(path: string, original: string | null, framework: Framework): BlogEdit {
-  const { article, urlSlug } =
+  const { article, urlSlug, customUrl } =
     original === null
-      ? { article: blankArticle(framework), urlSlug: "" }
+      ? { article: blankArticle(framework), urlSlug: "", customUrl: null }
       : readArticle(original, path, framework);
   return {
     path,
     article,
     original,
     urlSlug,
+    customUrl,
     categories: formatTerms(article.category),
     tags: formatTerms(article.tags),
   };

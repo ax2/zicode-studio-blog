@@ -32,7 +32,7 @@ export function sampleSite(root, framework) {
     ].join("\n");
   }
   add("guide/post.md", "StudioFixtureTarget", [], "# 标题\n## 二");
-  add("other/post.md", "StudioFixtureOther", [], "# 标题");
+  add("other/post.md", "StudioFixtureOther", ["status: offline"], "# 标题");
   const tags = ["tags: [LegacyABC, KeepTag]", 'custom: "保留原始字段" # retained'];
   add(
     "guide/ref.md",
@@ -41,7 +41,7 @@ export function sampleSite(root, framework) {
     '[Chosen](./post.md?q=2#标题 "title")\n[Preserve](./post.md#二)\n[Other](../other/post.md#标题)',
   );
   add("unselected.md", "Untouched", tags, "[Unselected](./guide/post.md#标题)");
-  add("anchor.md", "Anchor", [], "# 入门 指南");
+  add("anchor.md", "Anchor", [`${astro ? "permalink" : "url"}: /guide/reference.html`], "# 入门 指南");
   add("draft.md", "Draft", ["draft: true", "heroImage: /shared.png"], "draft fixture");
   add(
     "links.md",
@@ -52,6 +52,9 @@ export function sampleSite(root, framework) {
       "[Absent](./void.md)",
       "[Draft](./draft.md)",
       "[Bad](./anchor.md#错误)",
+      "[Custom](/guide/reference.html#入门-指南)",
+      "[Offline](/other/post.md)",
+      "[Encoded](/guide%2Fpost.md)",
       "[Outside](https://example.invalid/external)",
       "~~~md",
       "[Code](./ignored.md)",

@@ -90,19 +90,21 @@ it.each(["astro", "hugo"] as const)("returns to the exact unsaved %s Markdown li
 it.each(["astro", "hugo"] as const)("uses the opened %s article route when the catalog predates a file change", async framework => {
   setLocale("en");
   const site = sample(framework);
+  site.catalog!["guide/start.md"].customUrl = "/previous.html";
   const invoke = vi.fn(async request => {
     if (request.action === "list") return site;
-    if (request.action === "read") return "---\ntitle: Start\nslug: start\nurlSlug: updated\n---\n# 说明";
+    if (request.action === "read") return "---\ntitle: Start\nslug: start\nurlSlug: updated\nurl: /current.html\n---\n# 说明";
     throw Error("unexpected action");
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
   fireEvent.click(await view.findByRole("button", { name: "Start" }));
   const editor = await view.findByRole("textbox", { name: "Markdown text" });
-  fireEvent.change(editor, { target: { value: "# 说明\n[当前](/updated#说明)\n[旧地址](/intro#说明)" } });
+  fireEvent.change(editor, { target: { value: "# 说明\n[当前](/updated#说明)\n[旧地址](/intro#说明)\n[新网址](/current.html#说明)\n[旧网址](/previous.html#说明)" } });
   fireEvent.click(view.getByRole("button", { name: "Markdown preview" }));
   fireEvent.click(view.getByRole("button", { name: "Check article links" }));
-  const finding = await view.findByRole("button", { name: /Page not found in collection/ });
-  expect(finding.textContent).toContain("/intro#说明");
-  expect(view.getAllByRole("button", { name: /Body line/ })).toHaveLength(1);
+  const findings = await view.findAllByRole("button", { name: /Page not found in collection/ });
+  expect(findings[0].textContent).toContain("/intro#说明");
+  expect(findings[1].textContent).toContain("/previous.html#说明");
+  expect(view.getAllByRole("button", { name: /Body line/ })).toHaveLength(2);
   expect(invoke.mock.calls.map(([request]) => request.action)).toEqual(["list", "read"]);
 });
