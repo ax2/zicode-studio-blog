@@ -217,7 +217,7 @@ export default {
     "Git 会用所选文件的磁盘内容替换这些文件在暂存区中的版本。",
   "Refresh Git status to check whether a local commit is waiting to be pushed.":
     "请刷新 Git 状态，检查是否已有本地提交等待推送。",
-  "Refresh Git status": "刷新 Git 状态",
+  "Refresh blog Git status": "刷新博客 Git 状态",
   "Retry loading sync settings": "重新读取同步设置",
   "The Git operation timed out.": "Git 操作超时。",
   "Git is unavailable for this site.": "此站点的 Git 不可用。",
