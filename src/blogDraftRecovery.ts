@@ -1,4 +1,5 @@
 import type { Article, Framework } from "./article";
+import { formatTerms } from "./articleTerms";
 
 export type BlogEdit = {
   path: string;
@@ -62,6 +63,11 @@ export function readBlogDraft(
       if (!raw) continue;
       const saved = JSON.parse(raw);
       if (typeof saved?.changedAt !== "number" || !validEdit(saved.edit, path)) continue;
+      if (!saved.quotedTerms) {
+        const edit = saved.edit;
+        if (edit.categories === edit.article.category.join(", ")) edit.categories = formatTerms(edit.article.category);
+        if (edit.tags === edit.article.tags.join(", ")) edit.tags = formatTerms(edit.article.tags);
+      }
       if (!latest || saved.changedAt >= latest.changedAt)
         latest = { key, raw, changedAt: saved.changedAt, edit: saved.edit };
     } catch {
@@ -84,6 +90,6 @@ export function writeBlogDraft(
   storage: DraftStorage = localStorage,
 ): string {
   const key = prefix(root, framework, edit.path) + session;
-  storage.setItem(key, JSON.stringify({ changedAt: Date.now(), edit }));
+  storage.setItem(key, JSON.stringify({ changedAt: Date.now(), quotedTerms: true, edit }));
   return key;
 }

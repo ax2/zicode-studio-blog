@@ -13,6 +13,7 @@ import {
   type Framework,
 } from "./article";
 import { BlogLinkCheck } from "./BlogLinkCheck";
+import { formatTerms, parseTerms } from "./articleTerms";
 import { revealSource } from "./reveal-source";
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
@@ -80,19 +81,16 @@ function editor(path: string, original: string | null, framework: Framework): Ed
     article,
     original,
     urlSlug,
-    categories: article.category.join(", "),
-    tags: article.tags.join(", "),
+    categories: formatTerms(article.category),
+    tags: formatTerms(article.tags),
   };
 }
-function terms(s: string) {
-  return [
-    ...new Set(
-      s
-        .split(/[,，]/)
-        .map((x) => x.trim())
-        .filter(Boolean),
-    ),
-  ];
+function editedArticle(edit: Edit): Article {
+  return {
+    ...edit.article,
+    category: parseTerms(edit.categories, edit.article.category),
+    tags: parseTerms(edit.tags, edit.article.tags),
+  };
 }
 function normalizeSearch(value: string) {
   return value.normalize("NFKC").toLocaleLowerCase();
@@ -333,7 +331,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   }
   async function save() {
     if (!edit || !site?.root) return;
-    const article = { ...edit.article, category: terms(edit.categories), tags: terms(edit.tags) };
+    const article = editedArticle(edit);
     if (edit.original === null && !/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(article.slug))
       throw new Error("Use a filename-safe slug");
     const path = edit.original === null ? `${article.slug}.md` : edit.path;
@@ -390,7 +388,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   const previewBuildId = builtSite?.root === root ? builtSite.previewId ?? builtSite.id : null;
   function articleForSitePreview() {
     if (!edit) throw new Error("Choose an article to preview.");
-    const article = { ...edit.article, category: terms(edit.categories), tags: terms(edit.tags), draft: false };
+    const article = { ...editedArticle(edit), draft: false };
     if (edit.original === null && !/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(article.slug))
       throw new Error("Use a filename-safe slug");
     const path = edit.original === null ? `${article.slug}.md` : edit.path;
@@ -607,7 +605,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     ) : undefined}
                   </SiteDetails>
                 )}
-                {root && <ImageUsage key={`images:${root}`} site={root} invoke={invoke} disabled={busy || dirty} />}
+                {root && <ImageUsage key={JSON.stringify([root, revision, dirty])} site={root} invoke={invoke} disabled={busy || dirty} />}
                 {root && site?.gitAvailable && (
                   <button
                     className="ui-button"
@@ -756,6 +754,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     {t("Categories (comma separated)")}
                     <input
                       value={edit.categories}
+                      title={t("Use double quotes around names containing commas.")}
                       onChange={(e) => {
                         setEdit({ ...edit, categories: e.target.value });
                         setDirty(true);
@@ -766,6 +765,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
                     {t("Tags (comma separated)")}
                     <input
                       value={edit.tags}
+                      title={t("Use double quotes around names containing commas.")}
                       onChange={(e) => {
                         setEdit({ ...edit, tags: e.target.value });
                         setDirty(true);
