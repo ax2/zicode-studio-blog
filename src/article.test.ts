@@ -1,5 +1,44 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { blankArticle, homepagePicks, readArticle, writeArticle } from "./article";
+
+it.each([
+  ["Asia/Shanghai", "2026-12-31T16:30:00Z", "2027-01-01"],
+  ["America/Los_Angeles", "2027-01-01T02:00:00Z", "2026-12-31"],
+])("uses the writer's local publication date in %s", (zone, instant, expected) => {
+  vi.stubEnv("TZ", zone);
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(instant));
+    expect(blankArticle("astro").pubDate).toBe(expected);
+    expect(blankArticle("hugo").pubDate).toBe(expected);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  }
+});
+
+it.each(["astro", "hugo"] as const)("checks the entered %s calendar date before applying timezone offsets", framework => {
+  const sample = { ...blankArticle(framework), title: "Test", slug: "test" };
+  const save = (pubDate: string) => writeArticle(null, "test.md", { ...sample, pubDate }, framework);
+  for (const invalid of ["2026-02-29", "2100-02-29", "2026-04-31T23:00:00-08:00", "2026/2/29", "not a date"]) {
+    expect(() => save(invalid)).toThrow("Invalid publication date");
+  }
+  for (const valid of ["2000-02-29", "2028-02-29T00:30:00+08:00", "2026-12-31T23:30:00-08:00"]) {
+    const original = save(valid);
+    const { article } = readArticle(original, "test.md", framework);
+    expect(article.pubDate).toBe(valid);
+    expect(writeArticle(original, "test.md", { ...article, body: "Edited" }, framework)).toBe(original + "Edited");
+  }
+  if (framework === "hugo") expect(save("")).not.toMatch(/^date:/m);
+});
+
+it("preserves a legacy date on body edits and validates any replacement", () => {
+  const original = "---\ntitle: Legacy\npubDate: 2026-02-29 # imported\n---\nBody";
+  const { article } = readArticle(original, "legacy.md");
+  expect(writeArticle(original, "legacy.md", { ...article, body: "Update" })).toBe(original.replace("Body", "Update"));
+  expect(() => writeArticle(original, "legacy.md", { ...article, pubDate: "2026-04-31" })).toThrow("Invalid publication date");
+  expect(writeArticle(original, "legacy.md", { ...article, pubDate: "2026-02-28" })).toContain("2026-02-28 # imported");
+});
 
 const source =
   "---\r\ntitle: '示例' # 保留注释\r\nslug: test\r\nurlSlug: override\r\npubDate: 2024-01-01\r\ncategory: 分类\r\ncustom:\r\n  keep: true\r\n---\r\n正文\r\n---\r\n";
