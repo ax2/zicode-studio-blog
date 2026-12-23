@@ -18,26 +18,28 @@ export function ScheduledSync({
   blocked,
   invoke,
   refresh,
-  notify,
 }: {
   root: string;
   blocked: boolean;
   invoke: Invoke;
   refresh: (site: Site) => unknown;
-  notify: (message: string) => void;
 }) {
-  const [settings, setSettings] = useState<Settings>({ mode: "off", minutes: 30 });
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const temporaryMessage = useRef<string | null>(null);
   const load = async () => {
+    if (saving) return;
     setSaving(true);
+    setSettings(null);
+    setError("");
     try {
       const sites = await invoke<(Settings & { root: string })[]>({ action: "listSchedules" });
       setSettings(sites.find((site) => site.root === root) ?? { mode: "off", minutes: 30 });
       setMessage(temporaryMessage.current ?? readReceiptMessage(root));
     } catch {
-      notify(t("Could not load sync settings."));
+      setError(t("Could not load sync settings."));
     } finally {
       setSaving(false);
     }
@@ -53,7 +55,8 @@ export function ScheduledSync({
       setSettings(next);
       window.dispatchEvent(new Event("studio:blog-schedule-changed"));
     } catch {
-      notify(t("Could not save sync settings."));
+      setSettings(null);
+      setError(t("Could not save sync settings."));
     } finally {
       setSaving(false);
     }
@@ -89,31 +92,44 @@ export function ScheduledSync({
       }}
     >
       <summary>{t("Scheduled GitHub sync")}</summary>
-      <label>
-        {t("Sync mode")}{" "}
-        <select
-          disabled={saving}
-          value={settings.mode}
-          onChange={(e) => void configure({ ...settings, mode: e.target.value as Mode })}
-        >
-          <option value="off">{t("Off")}</option>
-          <option value="check">{t("Check changes")}</option>
-          <option value="pull">{t("Fast-forward clean workspace")}</option>
-          <option value="both">{t("Fast-forward and remind me to review and push manually")}</option>
-        </select>
-      </label>
-      <label>
-        {t("Interval (minutes)")}{" "}
-        <select
-          disabled={saving}
-          value={settings.minutes}
-          onChange={(e) => void configure({ ...settings, minutes: Number(e.target.value) })}
-        >
-          {[5, 15, 30, 60, 240].map((n) => (
-            <option key={n}>{n}</option>
-          ))}
-        </select>
-      </label>
+      {saving && !settings && <p role="status">{t("Loading…")}</p>}
+      {error && (
+        <>
+          <p role="alert">{error}</p>
+          <button type="button" className="ui-button" onClick={() => void load()}>
+            {t("Retry loading sync settings")}
+          </button>
+        </>
+      )}
+      {settings && (
+        <>
+          <label>
+            {t("Sync mode")}{" "}
+            <select
+              disabled={saving}
+              value={settings.mode}
+              onChange={(e) => void configure({ ...settings, mode: e.target.value as Mode })}
+            >
+              <option value="off">{t("Off")}</option>
+              <option value="check">{t("Check changes")}</option>
+              <option value="pull">{t("Fast-forward clean workspace")}</option>
+              <option value="both">{t("Fast-forward and remind me to review and push manually")}</option>
+            </select>
+          </label>
+          <label>
+            {t("Interval (minutes)")}{" "}
+            <select
+              disabled={saving}
+              value={settings.minutes}
+              onChange={(e) => void configure({ ...settings, minutes: Number(e.target.value) })}
+            >
+              {[5, 15, 30, 60, 240].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
       {message && <p role="status">{message}</p>}
     </details>
   );
