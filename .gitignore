@@ -4,3 +4,10 @@ target/
 .cache/
 .env*
 *.local
+
+# Restored from the locked Studio SDK. Only these paths are generated.
+/sdk/ime.ts
+/sdk/index.ts
+/sdk/markdownFormatting.ts
+/sdk/markdownTextarea.ts
+/sdk/package.json
