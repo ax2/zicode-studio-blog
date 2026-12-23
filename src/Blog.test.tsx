@@ -1152,7 +1152,7 @@ it("requires a fresh review after commit and status checks fail, keeping the sav
   expect(saves[1].expected).toBe(saves[0].text);
   expect(saves[1].text).toContain("Latest version");
   offline = false;
-  fireEvent.click(view.getByRole("button", { name: "Refresh Git status" }));
+  fireEvent.click(view.getByRole("button", { name: "Refresh blog Git status" }));
   await view.findByText("Sync articles to GitHub");
   expect(pushes).toHaveLength(1);
   await review();
@@ -1196,7 +1196,7 @@ it("checks the same site before retrying an uncertain push as an existing commit
   fireEvent.click(view.getByText("Review files to sync"));
   fireEvent.click(await view.findByRole("checkbox", approval));
   fireEvent.click(view.getByText("Commit and push selected changes"));
-  const refresh = await view.findByRole("button", { name: "Refresh Git status" });
+  const refresh = await view.findByRole("button", { name: "Refresh blog Git status" });
   fireEvent.click(refresh);
   await view.findByText("The selected site changed. Open the folder again.");
   expect(view.queryByRole("checkbox", approval)).toBeNull();
