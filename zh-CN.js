@@ -241,6 +241,8 @@ export default {
   "This Hugo article requires YAML front matter to edit it in Studio.":
     "此 Hugo 文章需要使用 YAML 元数据，才能在 Studio 中编辑。",
   "The selected site changed. Open the folder again.": "所选站点已更改，请重新打开目录。",
+  "The selected site changed. Your edits are still here. Restore the original article folder before saving.":
+    "所选站点已变化。修改仍在编辑器中，请恢复原来的文章目录后再保存。",
   "Choose a Markdown file in the blog collection.": "请选择博客文章目录中的 Markdown 文件。",
   "The article could not be read.": "无法读取文章。",
   "The file could not be saved. Check its permissions.": "无法保存文件，请检查文件权限。",

@@ -245,10 +245,22 @@ pub(super) fn save(
     new: &str,
     expected: Option<&str>,
 ) -> Result<(), String> {
+    save_in(Layout::at(root)?, root, key, new, expected)
+}
+
+// Resolve through the same layout the caller verified, even if another
+// collection appears between the check and the write.
+pub(super) fn save_in(
+    layout: Layout,
+    root: &Path,
+    key: &str,
+    new: &str,
+    expected: Option<&str>,
+) -> Result<(), String> {
     if new.len() as u64 > MAX_BYTES {
         return Err("blog_file_too_large".into());
     }
-    let path = resolve(root, key, expected.is_none())?;
+    let path = layout.resolve(root, key, expected.is_none())?;
     if let Some(old) = expected {
         if read(&path)? != old {
             return Err("blog_file_changed".into());

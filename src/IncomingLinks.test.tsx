@@ -61,6 +61,20 @@ it.each(["astro", "hugo"] as const)("previews %s incoming references, then updat
   expect(calls.mock.calls.every(([r]) => ["list", "read", "save"].includes(r.action))).toBe(true);
 });
 
+it("refuses reviewed links if the same site starts resolving files in a different collection", async () => {
+  const { site, first, original, files, invoke, calls } = sample("hugo");
+  site.collection = "content/blog";
+  const review = await reviewIncoming(site, first, original, "/next", invoke);
+  const snapshot = { ...files };
+  const switched = (async request => request.action === "list"
+    ? { ...site, collection: "content/posts" }
+    : invoke(request)) as Invoke;
+  const result = await applyIncoming(site, original, review, new Set([0]), switched);
+  expect(result).toEqual({ updated: [], stale: true });
+  expect(files).toEqual(snapshot);
+  expect(calls.mock.calls.some(([r]) => r.action === "save")).toBe(false);
+});
+
 it("checks all selected files before the first conditional write", async () => {
   const { site, first, original, files, invoke, calls } = sample();
   const review = await reviewIncoming(site, first, original, "/next", invoke);

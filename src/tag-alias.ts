@@ -1,5 +1,6 @@
 import { isScalar, isSeq, parseDocument } from "yaml";
 import type { Invoke, Site } from "./index";
+import { currentSite } from "./siteIdentity";
 
 export type TagChange = {
   path: string;
@@ -55,6 +56,7 @@ export async function reviewTags(site: Site, alias: string, target: string, invo
   const changes: TagChange[] = [];
   const skipped: string[] = [];
   if (site.root && validTag(alias, target)) {
+    if (site.collection && !site.collectionGuard) await currentSite(site, invoke);
     for (const path of site.paths) {
       if (!site.catalog?.[path]?.tags.includes(alias)) continue;
       try {
@@ -73,9 +75,12 @@ export async function reviewTags(site: Site, alias: string, target: string, invo
   return { changes, skipped };
 }
 
-export async function applyTags(site: string, changes: TagChange[], invoke: Invoke) {
+export async function applyTags(selected: Site, changes: TagChange[], invoke: Invoke) {
   const updated: TagChange[] = [];
+  const site = selected.root;
+  if (!site) return { updated, failed: true };
   try {
+    if (selected.collection && !selected.collectionGuard) await currentSite(selected, invoke);
     for (const { path, expected } of changes) {
       if (await invoke<string>({ action: "read", site, path }) !== expected) return { updated, failed: true };
     }

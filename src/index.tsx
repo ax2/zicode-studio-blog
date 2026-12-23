@@ -21,12 +21,14 @@ import { messageForError, type PullDivergence, readPullDivergence } from "./mess
 import { ImageUsage } from "./ImageUsage";
 import { type DefaultHomepage, SiteDetails } from "./SiteDetails";
 import { SyncArticles } from "./SyncArticles";
+import { bindCollection, currentSite, sameSite, siteIdentity } from "./siteIdentity";
 
 export type Site = {
   root: string | null;
   paths: string[];
   framework?: Framework;
   collection?: string;
+  collectionGuard?: boolean;
   catalog?: Record<string, ArticleSummary>;
   localCommitPaths?: string[] | null;
   upstreamChangedPaths?: string[] | null;
@@ -52,6 +54,7 @@ type ArticleSummary = {
 type Request = {
   action: string;
   site?: string;
+  collection?: string;
   path?: string;
   text?: string;
   expected?: string | null;
@@ -64,13 +67,6 @@ type Request = {
   deletions?: string[];
 };
 export type Invoke = StudioInvoke<Request>;
-
-function siteIdentity(site: Site | null) {
-  return JSON.stringify([site?.root, site?.framework, site?.collection]);
-}
-function sameSite(current: Site, next: Site) {
-  return siteIdentity(current) === siteIdentity(next);
-}
 
 function normalizeSearch(value: string) {
   return value.normalize("NFKC").toLocaleLowerCase();
@@ -102,7 +98,7 @@ function ArticleStatusIcons({
   </span>;
 }
 
-export function Blog({ invoke, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
+export function Blog({ invoke: host, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
   const [librarySettings, setLibrarySettings] = useState(() => location.hash === "#/blog/publishing/library");
   const [publishing, setPublishing] = useState(() => location.hash === "#/blog/publishing/library");
   function updatePublishingRoute(library: boolean) {
@@ -118,6 +114,9 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     return () => window.removeEventListener("zicode:blog-publishing", open);
   }, []);
   const [site, setSite] = useState<Site | null>(null);
+  const root = site?.root ?? "";
+  const guardedCollection = site?.collectionGuard ? site.collection : undefined;
+  const invoke = useMemo(() => bindCollection(host, root, guardedCollection), [host, root, guardedCollection]);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [preview, setPreview] = useState(false);
   const editorView = useRef<HTMLFormElement>(null);
@@ -252,7 +251,6 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
   }
 
   const framework = site?.framework ?? "astro";
-  const root = site?.root ?? "";
   const siteKey = siteIdentity(site);
   async function refreshAfterWrite() {
     try {
@@ -282,7 +280,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     const session = draftSession.current;
     if (!root || !dirty || !edit || !session) return;
     try {
-      session.key = writeBlogDraft(root, framework, edit, session.id);
+      session.key = writeBlogDraft(root, framework, edit, session.id, localStorage, site?.collection);
       // Only retire the previous copy once the new session has a durable backup.
       if (session.replaced) {
         retireBlogDraft(session.replaced);
@@ -292,7 +290,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     } catch {
       setRecoveryError(true);
     }
-  }, [dirty, edit, framework, root]);
+  }, [dirty, edit, framework, root, site?.collection]);
   function navigate(work: () => Promise<void>) {
     void run(work, undefined, dirty);
   }
@@ -322,7 +320,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
       editPosition.current = null;
       draftSession.current = { id: crypto.randomUUID() };
       try {
-        setRecovery(readBlogDraft(root, framework, path ?? ""));
+        setRecovery(readBlogDraft(root, framework, path ?? "", localStorage, site.collection));
       } catch {
         setRecovery(null);
         setRecoveryError(true);
@@ -342,6 +340,7 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
     const snapshot = articleSnapshot(edit, framework, copySlug === undefined ? "save" : { copySlug });
     const next = editor(snapshot.path, snapshot.text, framework);
     try {
+      if (site.collection && !guardedCollection) await currentSite(site, invoke);
       await invoke<string>({
         action: "save",
         site: site.root,
@@ -349,6 +348,9 @@ export function Blog({ invoke, sceneId = "programming", isolated = false }: { in
       });
     } catch (error) {
       const code = error instanceof Error ? error.message : String(error);
+      if (code === "blog_site_changed") {
+        throw Error("The selected site changed. Your edits are still here. Restore the original article folder before saving.");
+      }
       if (code === "blog_file_changed") {
         if (copySlug !== undefined) throw Error("A file with this name already exists. Choose another draft slug.");
         if (edit.original === null) throw Error("A file with this name already exists. Choose another article slug.");

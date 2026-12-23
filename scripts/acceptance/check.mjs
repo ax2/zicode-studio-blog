@@ -74,6 +74,10 @@ it.each([
       unexpected.push(request.action);
       throw Error(`Unexpected operation: ${request.action}`);
     }
+    if (request.action === "read" || request.action === "save") {
+      const expected = framework === "astro" ? "src/content/blog" : "content/posts";
+      if (request.collection !== expected) unexpected.push("unscoped " + request.action);
+    }
     if (request.action === "save") saves.push(request.path);
     host.stdin.write(`${JSON.stringify(request)}\n`);
     const { data, error } = await next();

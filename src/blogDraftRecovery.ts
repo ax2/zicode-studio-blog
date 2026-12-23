@@ -44,6 +44,7 @@ export function readBlogDraft(
   framework: Framework,
   path: string,
   storage: DraftStorage = localStorage,
+  collection?: string,
 ): Backup | null {
   const scope = prefix(root, framework, path);
   let latest: Backup | null = null;
@@ -55,6 +56,8 @@ export function readBlogDraft(
       if (!raw) continue;
       const saved = JSON.parse(raw);
       if (typeof saved?.changedAt !== "number" || !validEdit(saved.edit, path)) continue;
+      // Older copies predate collection metadata. Keep them recoverable.
+      if (saved.collection !== undefined && saved.collection !== collection) continue;
       if (!saved.quotedTerms) {
         const edit = saved.edit;
         if (edit.categories === edit.article.category.join(", ")) edit.categories = formatTerms(edit.article.category);
@@ -80,8 +83,9 @@ export function writeBlogDraft(
   edit: BlogEdit,
   session: string,
   storage: DraftStorage = localStorage,
+  collection?: string,
 ): string {
   const key = prefix(root, framework, edit.path) + session;
-  storage.setItem(key, JSON.stringify({ changedAt: Date.now(), quotedTerms: true, edit }));
+  storage.setItem(key, JSON.stringify({ changedAt: Date.now(), quotedTerms: true, collection, edit }));
   return key;
 }
