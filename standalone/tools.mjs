@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, join, resolve } from "node:path";
-import { project } from "./worker.mjs";
+import { pinWorker, project } from "./worker.mjs";
 
 // Only the blog process inherits these choices. Installed tools on PATH take precedence.
 export function discover() {
@@ -42,6 +42,7 @@ export function prepare() {
   if (!existsSync(join(project, "node_modules/vite/package.json"))) run("bun", ["install", "--frozen-lockfile"]);
   run(process.execPath, ["scripts/studio-sdk.mjs", "restore"]);
   run("cargo", ["build", "--locked", "--manifest-path", "native/Cargo.toml"]);
+  pinWorker();
 }
 
 export function checkPort(port) {

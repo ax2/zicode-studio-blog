@@ -3,7 +3,8 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs"
 import { basename, join } from "node:path";
 import { builds } from "./builds.mjs";
 import { delivery } from "./delivery.mjs";
-import { bytes, digest, directory, fail, jsonFile, safeName, writeJson } from "./files.mjs";
+import { bytes, directory, fail, jsonFile, safeName, writeJson } from "./files.mjs";
+import { folderId, folderIdentity, folderReviews, inspectSite, savedFolderId, windowsFolder } from "./folders.mjs";
 import { serveSite } from "./http.mjs";
 import { importImage } from "./media.mjs";
 import { publications } from "./publications.mjs";
@@ -49,7 +50,7 @@ async function openSite(home, info, sitePort, engines) {
   const sessions = new Map();
   try {
     const listing = await worker.call({ action: "list" });
-    if (info.framework !== listing.framework) fail("blog_site_changed");
+    if (info.framework !== listing.framework || (info.collection && info.collection !== listing.collection)) fail("blog_site_changed");
     site.framework = listing.framework;
     site.collection = listing.collection;
     site.git = !linked ? localGit(site) : github ? githubGit(site) : null;
@@ -148,6 +149,7 @@ async function openSite(home, info, sitePort, engines) {
     await Promise.all([worker.close(), server.close()]);
   }
   function image(name) {
+    if (info.removable && folderIdentity(dir) !== info.identity) fail("blog_folder_changed");
     if (!/^\/(?:images|heroes|blog|uploads)\/.+\.(?:png|jpg|jpeg|webp|gif|svg|avif)$/i.test(name))
       fail("blog_invalid_path");
     return bytes(dir, (framework === "hugo" ? "static/" : "public/") + safeName(name.slice(1)));
@@ -155,26 +157,22 @@ async function openSite(home, info, sitePort, engines) {
   return { command, close, image };
 }
 
-export async function workspace({ home, sites = [], githubSites = [], sitePort = 0, engines = {} }) {
+export async function workspace({ home, sites = [], githubSites = [], sitePort = 0, engines = {},
+  pickFolder = process.platform === "win32" ? windowsFolder : null }) {
   if (engines.astro && engines.directAstro) fail("blog_build_engine_unverified");
   directory(home);
   const registry = jsonFile(home, "workspace.json", { sites: [] });
+  registry.folders ??= [];
   const save = () => writeJson(home, "workspace.json", registry);
   const linked = new Map();
+  const fromLaunch = dir => [...linked.values()].some(item => item.linked === dir);
   for (const [path, github] of [...sites.map(path => [path, false]), ...githubSites.map(path => [path, true])]) {
-    let dir = realpathSync(path);
-    if (!lstatSync(dir).isDirectory()) fail("blog_invalid_site");
-    if (!existsSync(join(dir, "src/content/blog")) && existsSync(join(dir, "astro-site/src/content/blog")))
-      dir = realpathSync(join(dir, "astro-site"));
-    const worker = fileWorker(dir);
-    try {
-      const { framework } = await worker.call({ action: "list" });
-      if ([...linked.values()].some(item => item.linked === dir)) fail("blog_invalid_site");
-      if (github && (!existsSync(join(dir, ".git")) || !lstatSync(join(dir, ".git")).isDirectory()))
-        fail("blog_git_unavailable");
-      const id = "linked-" + digest((github ? "github:" : "") + dir).slice(0, 32);
-      linked.set(id, { id, name: basename(dir), framework, linked: dir, github });
-    } finally { await worker.close(); }
+    const { dir, framework } = await inspectSite(realpathSync(path));
+    if (fromLaunch(dir)) fail("blog_invalid_site");
+    if (github && (!existsSync(join(dir, ".git")) || !lstatSync(join(dir, ".git")).isDirectory()))
+      fail("blog_git_unavailable");
+    const id = folderId(dir, github);
+    linked.set(id, { id, name: basename(dir), framework, linked: dir, github });
   }
   if (!registry.sites.length && !linked.size) {
     for (const options of starterSites) registry.sites.push(await makeSite(home, options));
@@ -182,22 +180,86 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
     save();
   }
 
-  const available = () => [...registry.sites.map(({ id, name, framework }) => ({ id, name, framework })), ...linked.values()];
-  let selected = linked.keys().next().value || registry.selected || registry.sites[0].id;
-  const primary = selected;
+  // Only command-line sites may enable GitHub. Never restore this capability from disk.
+  const saved = () => registry.folders.filter(item => !fromLaunch(item.folder))
+    .map(({ id, name, framework, folder, identity, collection }) => ({
+      id, name, framework, linked: folder, identity, collection, removable: true,
+    }));
+  const available = () => [
+    ...registry.sites.map(({ id, name, framework }) => ({ id, name, framework })),
+    ...linked.values(), ...saved(),
+  ];
+  const valid = info => !info.removable || (info.identity && info.id === savedFolderId(info.linked, info.identity) &&
+    info.identity === folderIdentity(info.linked));
+  const reviews = folderReviews(home, dir => fromLaunch(dir) || registry.folders.some(item => item.folder === dir));
+  const stored = available().find(item => item.id === registry.selected);
+  let selected = linked.keys().next().value || stored?.id || registry.sites[0].id;
   const opened = new Map();
+  let primary = selected;
   async function open(id) {
     const info = available().find(item => item.id === id);
     if (!info) fail("blog_site_changed");
+    if (!valid(info)) fail("blog_folder_changed");
     if (!opened.has(id)) opened.set(id, await openSite(home, info, id === primary ? sitePort : 0, engines));
     return opened.get(id);
   }
-  await open(selected);
+  try { await open(selected); }
+  catch (error) {
+    if (!saved().some(item => item.id === selected) || !registry.sites.length) throw error;
+    // A disconnected or moved site must not make the whole editor unbootable.
+    selected = primary = registry.sites[0].id;
+    await open(selected);
+  }
+
+  function directoryInfo() {
+    return {
+      selected, canPickFolder: !!pickFolder,
+      sites: available().map(item => ({
+        id: item.id, name: item.name, framework: item.framework, linked: !!item.linked,
+        ...(item.removable && { removable: true, folder: item.linked, unavailable: !valid(item) }),
+      })),
+    };
+  }
 
   async function dispatch(request) {
-    if (request.action === "sites") return {
-      selected, sites: available().map(({ id, name, framework, linked }) => ({ id, name, framework, linked: !!linked })),
-    };
+    if (request.action === "sites") return directoryInfo();
+    if (request.action === "cancelFolder") return reviews.cancel(request.confirmationId);
+    if (request.action === "confirmFolder") {
+      const review = await reviews.take(request.confirmationId);
+      if (registry.folders.length >= 50) fail("blog_site_limit");
+      const { dir, identity } = review;
+      const name = siteName(request.name);
+      let { framework, collection } = review;
+      if (!framework) {
+        framework = request.framework;
+        if (!["astro", "hugo"].includes(framework)) fail("blog_invalid_site");
+        // Empty folders only. The template writer creates files exclusively and never initializes Git.
+        seedSite(dir, { name, framework, starter: request.starter === true });
+        collection = (await inspectSite(dir)).collection;
+      }
+      const id = savedFolderId(dir, identity);
+      const item = { id, name, framework, folder: dir, identity, collection };
+      registry.folders.push(item);
+      try { save(); } catch (error) { registry.folders.pop(); throw error; }
+      return { id, name, framework, linked: true };
+    }
+    if (request.action === "forgetFolder") {
+      const id = request.site;
+      if (id === selected || !saved().some(item => item.id === id)) fail("blog_folder_active");
+      const before = registry.folders;
+      const last = registry.selected;
+      if (last === id) registry.selected = registry.sites[0]?.id;
+      registry.folders = before.filter(item => item.id !== id);
+      try { save(); } catch (error) {
+        registry.folders = before;
+        registry.selected = last;
+        throw error;
+      }
+      const target = opened.get(id);
+      opened.delete(id);
+      await target?.close();
+      return directoryInfo();
+    }
     if (request.action === "createSite") {
       if (registry.sites.length >= 50) fail("blog_site_limit");
       const created = await makeSite(home, {
@@ -220,11 +282,22 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
 
   // Serialise writes, confirmations and pointer changes. Build workers still support polling and cancellation.
   let tail = Promise.resolve();
+  let picking = false;
+  function enqueue(work) {
+    const result = tail.then(work);
+    tail = result.catch(() => {});
+    return result;
+  }
   return {
-    invoke(request) {
-      const result = tail.then(() => dispatch(request));
-      tail = result.catch(() => {});
-      return result;
+    async invoke(request) {
+      // Do not block saves from another tab while the native picker is open.
+      if (request.action !== "pickFolder") return enqueue(() => dispatch(request));
+      if (!pickFolder || picking) fail("blog_folder_picker");
+      picking = true;
+      try {
+        const path = await pickFolder();
+        return await enqueue(() => reviews.prepare(path));
+      } finally { picking = false; }
     },
     ids: () => available().map(site => site.id),
     image: (id, name) => opened.get(id)?.image(name),

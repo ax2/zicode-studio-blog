@@ -323,7 +323,15 @@ dialog.live-page { padding: 0; width: 93vw; height: 92vh; }
 .review-dialog li { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 13px; }
 .review-dialog .approve { margin: 15px 0 20px; }
 .site-item { width: 100%; border: 1px solid var(--rule); padding: 12px 14px; }
-.picker > .btn { width: 100%; min-height: 39px; }
+.site-row, .site-options, .folder-choice > div { display: flex; align-items: center; gap: 8px; }
+.site-row + .site-row { margin-top: 8px; }
+.site-row .site-item { min-width: 0; flex: 1; }
+.site-row .folder-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.site-options .btn { flex: 1; min-height: 39px; }
+.folder-path { display: block; overflow-wrap: anywhere; font-size: 12px; }
+.folder-choice { display: grid; gap: 9px; min-width: 0; background: var(--surface); padding: 13px; border-radius: 9px; }
+.folder-choice > div { justify-content: space-between; }
+.folder-choice strong { color: var(--green); font-size: 13px; }
 .picker form { display: grid; gap: 16px; }
 .picker .actions { justify-content: flex-end; }
 .notice, [role=alert], .blog-draft-copy, .toast {
