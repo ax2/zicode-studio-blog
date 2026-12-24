@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isPrivate } from "../visibility.mjs";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "../../src";
 import { l } from "./api";
@@ -107,6 +108,7 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
           <span className="excerpt">{item?.description || path}</span>
           <span className="entry-foot"><time>{item?.pubDate?.slice(0, 10) || "—"}</time>
             {item?.offline ? <em>{l("已下线", "Offline")}</em> : item?.draft ? <em className="draft-chip">{t("Draft")}</em> :
+              item && site?.framework === "astro" && isPrivate(item) ? <em>{l("私密", "Private")}</em> :
               item?.categories?.[0] && <span>{item.categories[0]}</span>}
             {featured && <span className="featured" title={l("推荐", "Featured")}><Icon name="star" size={13} solid /></span>}
             {selectFilter(model, "changes", path) && <span className="change" title={l("待同步", "Changes")}><Icon name="sync" size={13} /></span>}

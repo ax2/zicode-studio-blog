@@ -14,6 +14,7 @@ type Review = {
   configName: string;
   files: string[];
   previewArticle?: string;
+  missingImages?: string[];
   dependencies?: {
     direct?: boolean;
     root: string;
@@ -31,6 +32,7 @@ type Status = {
   buildId: string | null;
   previewBuildId?: string | null;
   previewOnly?: boolean;
+  missingImages?: string[];
   files: number | null;
 };
 
@@ -56,6 +58,7 @@ export function LocalSiteBuild({
   onBuild,
   revision = 0,
   previewDraft,
+  missingImagesHint,
   localTheme = false,
   fixedTool = false,
 }: {
@@ -68,6 +71,7 @@ export function LocalSiteBuild({
   onBuild: (id: string | null, active: boolean, previewId: string | null) => void;
   revision?: number;
   previewDraft?: BlogEdit;
+  missingImagesHint?: string;
   localTheme?: boolean;
   fixedTool?: boolean;
 }) {
@@ -80,6 +84,7 @@ export function LocalSiteBuild({
   const stale = pending !== null &&
     (pending.revision !== revision || (pending.draft !== undefined && pending.draft !== previewDraft));
   const [status, setStatus] = useState<Status | null>(null);
+  const missing = review ? review.missingImages : status?.missingImages;
   const updates = useRef(0);
   const [refreshError, setRefreshError] = useState(false);
   const active = status?.state === "running" || status?.state === "cancelling";
@@ -168,6 +173,12 @@ export function LocalSiteBuild({
         <PermalinkCheck key={JSON.stringify([site, revision])} site={site} framework={framework} invoke={invoke} disabled={disabled} />
       )}
       {preparing && <p role="status">{t("Checking site files and build tools…")}</p>}
+      {missingImagesHint && !!missing?.length && !preparing && (
+        <div role="alert">
+          <strong>{missingImagesHint}</strong>
+          <ul>{missing.map(path => <li key={path}><code translate="no">{path}</code></li>)}</ul>
+        </div>
+      )}
       {!review && !active && !preparing && (
         <>
           <button
@@ -289,7 +300,7 @@ export function LocalSiteBuild({
               disabled={disabled || stale || (direct && !trusted) || (dirty && !review.previewArticle)}
               onClick={() => finish(true)}
             >
-              {review.previewArticle ? t("Confirm preview build") : t("Confirm local build")}
+              {review.previewArticle || missing?.length ? t("Confirm preview build") : t("Confirm local build")}
             </button>
           </div>
         </>
