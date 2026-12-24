@@ -32,6 +32,7 @@ function sources(site) {
 function renderTheme(input, signal) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./render-worker.mjs", import.meta.url), {
+      execArgv: [],
       workerData: { ...input, renderer }, resourceLimits: { maxOldGenerationSizeMb: 384 },
     });
     const stop = () => {

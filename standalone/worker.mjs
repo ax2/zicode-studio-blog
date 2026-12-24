@@ -1,13 +1,31 @@
 import { execFile, spawn } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { digest, directory } from "./files.mjs";
 
 export const project = fileURLToPath(new URL("../", import.meta.url));
 
+let pinned;
 function executable() {
+  if (pinned) return pinned;
   const target = process.env.CARGO_TARGET_DIR || resolve(project, "native/target");
   return resolve(target, "debug", process.platform === "win32" ? "studio-blog-dev.exe" : "studio-blog-dev");
+}
+
+// Windows locks running executables. Keep this editor on one verified copy so
+// Cargo can rebuild in place for tests, updates or another workspace.
+export function pinWorker() {
+  if (process.platform !== "win32" || pinned) return;
+  const bytes = readFileSync(executable());
+  const dir = directory(resolve(project, ".cache/blog-workers"));
+  const file = resolve(dir, "studio-blog-" + digest(bytes) + ".exe");
+  try { writeFileSync(file, bytes, { flag: "wx" }); }
+  catch (error) {
+    if (error.code !== "EEXIST" || !readFileSync(file).equals(bytes)) throw error;
+  }
+  pinned = file;
 }
 
 export function checkImage(data) {

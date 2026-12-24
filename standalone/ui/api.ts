@@ -2,8 +2,15 @@ import { t } from "@zicode/studio-sdk";
 import type { Request, Site } from "../../src";
 import { messageForError } from "../../src/messages";
 
-export type SiteInfo = { id: string; name: string; framework: "astro" | "hugo"; linked?: boolean };
-export type Directory = { selected: string; sites: SiteInfo[] };
+export type SiteInfo = {
+  id: string; name: string; framework: "astro" | "hugo"; linked?: boolean;
+  folder?: string; removable?: boolean; unavailable?: boolean;
+};
+export type Directory = { selected: string; sites: SiteInfo[]; canPickFolder?: boolean };
+export type FolderReview = {
+  confirmationId: string; folder: string; name: string;
+  framework?: "astro" | "hugo"; collection?: string; count?: number;
+};
 export type Action = Request & { name?: string; framework?: string; starter?: boolean; rollbackId?: string; external?: boolean };
 export const l = (zh: string, en: string) => document.documentElement.lang === "zh-CN" ? zh : en;
 export function asset(site: string, name?: string) {
@@ -17,6 +24,11 @@ export function asset(site: string, name?: string) {
 export function explain(error: unknown) {
   const code = error instanceof Error ? error.message : String(error);
   const labels: Record<string, string> = {
+    blog_folder_picker: l("未能打开文件夹选择器。请关闭其他选择窗口再试。", "Close any other folder picker and try again."),
+    blog_folder_changed: l("目录已移动、内容变化或确认已过期。请重新选择。", "The folder changed or the review expired. Select the folder again."),
+    blog_folder_invalid: l("请选择包含 Astro 或 Hugo 配置和文章的本机目录，或用空目录新建站点。", "Choose a local Astro or Hugo site with its configuration and articles, or an empty folder."),
+    blog_folder_duplicate: l("该目录已在站点列表中。请直接切换，或先移除旧关联。", "This folder is already listed. Switch to it or remove the old link first."),
+    blog_folder_active: l("请先切换到另一个站点，再移除关联。", "Switch sites before removing this link."),
     blog_image_invalid: l("请选择有效的 PNG、JPEG 或 WebP 图片，大小不超过 8 MiB。", "Choose a valid PNG, JPEG or WebP image up to 8 MiB."),
     blog_build_route: l("文章地址有冲突或格式不正确。请先检查永久链接。", "Check duplicate or invalid permalinks."),
     blog_build_metadata: l("文章信息无法解析。请检查 YAML、日期、草稿状态与推荐列表。", "Check frontmatter, draft status and recommendations."),
@@ -47,7 +59,7 @@ export async function invoke<T>(message: Action): Promise<T> {
   if (result.error) {
     // Preserve conflict codes for the shared editor. Translate standalone errors at the host boundary.
     const code = String(result.error);
-    if (/^blog_(?:local_|pull_|worker_|invalid_manifest|site_name|build_metadata|build_route|publish_too_large)/.test(code))
+    if (/^blog_(?:folder_|local_|pull_|worker_|invalid_manifest|site_name|build_metadata|build_route|publish_too_large)/.test(code))
       throw Error(explain(code));
     throw Error(code);
   }

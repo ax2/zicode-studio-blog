@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "../../src";
-import { explain, invoke, l, type Directory, type SiteInfo } from "./api";
+import { l } from "./api";
+import { SitePicker } from "./SitePicker";
 import { Icon, type SymbolName } from "./Icon";
 import mark from "./mark.svg";
 
@@ -11,64 +12,6 @@ export type View = {
   panel: Panel; filter: Filter; show(panel: Panel): void; browse(filter: Filter, search?: string): void;
   create(): void; openArticle(path: string): void; mobile: "list" | "editor" | "nav";
 };
-
-function SitePicker({ model, view, close }: { model: BlogWorkspace; view: View; close(): void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [sites, setSites] = useState<SiteInfo[]>([]);
-  const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("");
-  const [framework, setFramework] = useState("astro");
-  const [starter, setStarter] = useState(false);
-  useEffect(() => {
-    dialog.current?.showModal();
-    void invoke<Directory>({ action: "sites" }).then(value => setSites(value.sites), e => setError(explain(e)));
-  }, []);
-
-  function pick(site?: string) {
-    if (site === model.root) return close();
-    model.choose(async () => {
-      try {
-        const id = site ?? (await invoke<SiteInfo>({ action: "createSite", name, framework, starter })).id;
-        const next = await invoke<Site>({ action: "choose", site: id });
-        close();
-        view.browse("articles");
-        return next;
-      } catch (error) {
-        setError(explain(error));
-        return null;
-      }
-    });
-  }
-  return <dialog ref={dialog} className="picker" onCancel={close} aria-labelledby="sites-title">
-    <header><h2 id="sites-title">{creating ? l("新建站点", "New site") : l("切换站点", "Switch site")}</h2>
-      <button className="icon-btn" onClick={close} aria-label={t("Close")}><Icon name="close" /></button>
-    </header>
-    {error && <p role="alert">{error}</p>}
-    {!creating ? <>
-      {sites.map(item => <button key={item.id} className="site-item" onClick={() => pick(item.id)} disabled={model.busy}>
-        <Icon name="book" /><span><b>{item.name}</b><small>{item.framework === "astro" ? "Astro" : "Hugo"} · {item.linked ? l("本机目录", "Linked folder") : l("工作区站点", "Managed site")}</small></span>
-        {item.id === model.root && <Icon name="check" />}
-      </button>)}
-      <button className="btn primary" onClick={() => setCreating(true)}><Icon name="add" />{l("新建站点", "New site")}</button>
-      <p className="hint">{l("已有站点可在启动时通过 --site 指定目录。", "Start with --site to open an existing site folder.")}</p>
-    </> : <form onSubmit={e => { e.preventDefault(); pick(); }}>
-      <label>{l("站点名称", "Site name")}<input required maxLength={50} value={name} autoFocus
-        placeholder={l("我的写作空间", "My journal")} onChange={e => setName(e.target.value)} /></label>
-      <label>{l("文章结构", "Site structure")}<select value={framework} onChange={e => setFramework(e.target.value)}>
-        <option value="astro">Astro</option><option value="hugo">Hugo</option>
-      </select></label>
-      <label className="inline"><input type="checkbox" checked={starter} onChange={event => setStarter(event.target.checked)} />
-        {l("加入示例文章和插图", "Include sample articles and illustrations")}
-      </label>
-      <p className="hint">{l("站点和 Git 副本仅保存在本机。已有站点保持不变。", "This site and its Git replica stay on this computer. Existing sites are unchanged.")}</p>
-      <div className="actions">
-        <button type="button" className="btn" onClick={() => setCreating(false)}>{t("Cancel")}</button>
-        <button className="btn primary" disabled={!name.trim() || model.busy}>{l("创建站点", "Create site")}</button>
-      </div>
-    </form>}
-  </dialog>;
-}
 
 export function selectFilter(model: BlogWorkspace, filter: Filter, path: string) {
   const item = model.site?.catalog?.[path];

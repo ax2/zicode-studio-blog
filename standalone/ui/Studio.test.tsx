@@ -77,6 +77,47 @@ it("selects a cover, inserts a local image and saves a recovered article in the 
   expect(writes[0]).toMatchObject({ site: site.root, collection: site.collection, path: "lantern.md" });
 });
 
+it("reviews an existing folder before linking, without sending a path or creating a template", async () => {
+  const start = { root: "managed", name: "Journal", framework: "astro", paths: [], catalog: {},
+    collection: "src/content/blog", standalone: true, homepagePicks: false, gitAvailable: false,
+    changedPaths: [], pendingPush: false };
+  const existing = { ...start, root: "linked-test", name: "www.example.test" };
+  const history: Request[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+    const request = JSON.parse(String(init.body));
+    history.push(request);
+    const data = (() => {
+      if (request.action === "list") return start;
+      if (request.action === "sites") return { canPickFolder: true, sites: [{ ...start, id: start.root }] };
+      if (request.action === "pickFolder") return {
+        confirmationId: "single-use", folder: "D:/sample/www.example.test", name: existing.name,
+        framework: "astro", collection: "src/content/blog", count: 12,
+      };
+      if (request.action === "confirmFolder") return { id: existing.root };
+      if (request.action === "choose") return existing;
+      throw Error(request.action);
+    })();
+    return new Response(JSON.stringify({ data }));
+  }));
+  const view = render(<Studio />);
+  const switcher = await view.findByRole("button", { name: /Journal Astro/ });
+  await waitFor(() => expect((switcher as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(switcher);
+  fireEvent.click(await view.findByRole("button", { name: "New site" }));
+  fireEvent.click(view.getByRole("checkbox", { name: /Include sample/ }));
+  fireEvent.click(view.getByRole("button", { name: "Choose folder" }));
+  await view.findByText("D:/sample/www.example.test");
+  expect(view.getByText(/12 articles/)).toBeTruthy();
+  expect(view.queryByRole("checkbox", { name: /Include sample/ })).toBeNull();
+  expect(history.some(r => r.action === "confirmFolder")).toBe(false);
+  fireEvent.click(view.getByRole("button", { name: "Link and open" }));
+  await view.findByRole("button", { name: /www.example.test Astro/ });
+  const confirmation = history.find(r => r.action === "confirmFolder");
+  expect(confirmation).toMatchObject({ confirmationId: "single-use", name: existing.name });
+  for (const field of ["folder", "framework", "starter", "github"]) expect(confirmation).not.toHaveProperty(field);
+  expect(history.some(r => ["createSite", "push", "save"].includes(r.action))).toBe(false);
+});
+
 it("requires fresh trust for each direct Astro build review", async () => {
   const calls = vi.fn(async (request: Request) => {
     if (request.action === "astroBuildStatus") return { state: "idle" };
