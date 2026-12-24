@@ -5,8 +5,9 @@ import { Worker } from "node:worker_threads";
 import { setTimeout as delay } from "node:timers/promises";
 import { renderer } from "./bundle.mjs";
 import { artifact } from "./origin.mjs";
+import { isHidden } from "./visibility.mjs";
 import {
-  atomicWrite, bytes, copySnapshot, directory, fail, fingerprint, inspect, jsonFile, safeName, writeJson, writeNew,
+  bytes, checkFiles, copySnapshot, directory, fail, fingerprint, inspect, jsonFile, mediaType, MiB, safeName, writeJson,
 } from "./files.mjs";
 
 const idle = { state: "idle", buildId: null, previewBuildId: null, error: null, diagnostics: "", files: null };
@@ -14,19 +15,33 @@ const config = /^(?:astro\.config\.[cm]?[tj]s|hugo\.(?:toml|yaml|yml|json))$/;
 const code = error => /^blog_\w+$/.test(error.message) ? error.message : "blog_build_failed";
 const outputName = framework => framework === "hugo" ? "public" : "dist";
 
-function sources(site) {
+function sources(site, assets = []) {
   const { dir, framework } = site;
+  const staticDir = framework === "astro" ? "public" : "static";
+  // The built-in theme only consumes referenced images. A generator, in contrast,
+  // can read or copy the entire public tree and still needs the full review.
+  const selected = new Set();
+  for (const path of assets) {
+    let parent = safeName(path);
+    while (parent && !selected.has(parent)) {
+      selected.add(parent);
+      parent = parent.slice(0, Math.max(0, parent.lastIndexOf("/")));
+    }
+  }
   const inputs = framework === "astro" ? ["src", "public", "tsconfig.json"] :
     ["archetypes", "assets", "content", "data", "i18n", "layouts", "static"];
   const files = inspect(dir, path => {
     const parts = path.split("/");
+    if (!site.tool && parts[0] === staticDir && !selected.has(path)) return true;
     if (!inputs.includes(parts[0]) && !config.test(path)) return true;
     return parts.some(segment => segment.startsWith(".") || segment === "node_modules");
   });
   const configName = files.find(file => file.path.startsWith(framework) && config.test(file.path))?.path;
   if (!configName) fail("blog_build_unsupported_config");
-  const revision = fingerprint({ files, name: site.name, framework, configName, native: !!site.tool, direct: site.direct });
-  return { files, revision, configName };
+  const known = new Set(files.map(file => file.path));
+  const missing = assets.filter(path => !known.has(path));
+  const revision = fingerprint({ files, missing, name: site.name, framework, configName, native: !!site.tool, direct: site.direct });
+  return { files, revision, configName, missing };
 }
 
 function renderTheme(input, signal) {
@@ -41,7 +56,7 @@ function renderTheme(input, signal) {
     };
     if (signal.aborted) return stop();
     signal.addEventListener("abort", stop, { once: true });
-    worker.once("message", result => result.error ? reject(Error(result.error)) : resolve(result.posts));
+    worker.once("message", result => result.error ? reject(Error(result.error)) : resolve(result));
     worker.once("error", reject);
     worker.once("exit", () => {
       signal.removeEventListener("abort", stop);
@@ -50,15 +65,28 @@ function renderTheme(input, signal) {
   });
 }
 
+function articleRoute(list, path, post) {
+  const section = list.framework === "astro" ? "blog" : list.collection.split("/").at(-1);
+  const slug = post.urlSlug || path.replace(/\.mdx?$/i, "").replace(/\/index$/, "");
+  const url = post.customUrl || "/" + section + "/" + slug + "/";
+  if (!url.startsWith("/") || url.startsWith("//")) return;
+  return { url, file: url.slice(1) + (url.endsWith("/") ? "index.html" : "") };
+}
+
 // A static generator can copy all public files, including images that are
 // referenced exclusively by a private article. Do not serve those assets or
 // unused imports. Keep shared files if any public article or template uses them.
 export function publicFiles(list, usage) {
   const prefix = list.framework === "astro" ? "public/" : "static/";
-  const hidden = new Set(Object.entries(list.catalog ?? {})
-    .filter(([, item]) => item.draft || item.offline)
-    .map(([path]) => list.collection + "/" + path));
+  const hidden = new Set();
   const exclude = new Set();
+  for (const [path, item] of Object.entries(list.catalog ?? {})) {
+    if (!isHidden(item, list.framework)) continue;
+    hidden.add(list.collection + "/" + path);
+    // Older static output may still contain a page that is now private.
+    const route = articleRoute(list, path, item);
+    if (route) exclude.add(route.file);
+  }
   for (const [source, locations] of Object.entries(usage.used)) {
     if (source.startsWith(prefix) && locations.length &&
         locations.every(location => hidden.has(location.replace(/:\d+$/, "")))) {
@@ -74,14 +102,10 @@ export function publicFiles(list, usage) {
 
 function nativePosts(list, files) {
   const known = new Set(files.map(file => file.path));
-  const section = list.framework === "astro" ? "blog" : list.collection.split("/").at(-1);
   return Object.entries(list.catalog ?? {}).flatMap(([path, post]) => {
-    if (post.draft || post.offline) return [];
-    const slug = post.urlSlug || path.replace(/\.mdx?$/i, "").replace(/\/index$/, "");
-    const url = post.customUrl || "/" + section + "/" + slug + "/";
-    if (!url.startsWith("/") || url.startsWith("//")) return [];
-    const file = url.slice(1) + (url.endsWith("/") ? "index.html" : "");
-    return known.has(file) ? [{ path, title: post.title, url }] : [];
+    if (isHidden(post, list.framework)) return [];
+    const route = articleRoute(list, path, post);
+    return route && known.has(route.file) ? [{ path, title: post.title, url: route.url }] : [];
   });
 }
 
@@ -115,14 +139,22 @@ export function builds(site) {
   let active;
 
   function summary(record) {
-    return { files: record.files, posts: record.posts, revision: record.revision, createdAt: record.createdAt };
+    return { files: record.files, posts: record.posts, revision: record.revision, createdAt: record.createdAt,
+      missingImages: record.missingImages };
+  }
+
+  function themeInput(source, list, overlay) {
+    const paths = [...list.paths];
+    if (overlay && !overlay.found) paths.push(overlay.path);
+    const picks = list.homepagePicks ? bytes(source, "src/lib/homepagePicks.ts").toString() : undefined;
+    return { paths, collection: list.collection, picks, overlay, dir: source, framework, name };
   }
 
   async function prepare(message) {
     if (active) fail("blog_build_busy");
     const list = await worker.call({ action: "list" });
     if (list.framework !== framework) fail("blog_site_changed");
-    const { files, revision, configName } = sources(site);
+    const base = sources(site);
     let overlay;
     if (message.previewDraft) {
       const { path, expected, text } = message;
@@ -133,40 +165,32 @@ export function builds(site) {
       if (original !== expected) fail("blog_file_changed");
       overlay = { path, text, found };
     }
+    const assets = site.tool ? [] :
+      (await renderTheme(themeInput(dir, list, overlay), AbortSignal.timeout(120000))).assets;
+    const { files, revision, configName, missing } = assets.length ? sources(site, assets) : base;
     const engine = site.tool ? await worker.call({ ...message, action: "enginePrepare" }) : null;
     const key = engine?.id ?? randomUUID();
     if (reviews.size >= 4) reviews.delete(reviews.keys().next().value);
-    reviews.set(key, { list, files, revision, overlay, expires: Date.now() + 900000 });
+    reviews.set(key, { list, files, revision, overlay, assets, missing, expires: Date.now() + 900000 });
     return engine || {
       id: key, engine: "Studio Journal", executable: "Markdown", source: dir, configName,
-      files: files.map(file => file.path), revision, previewArticle: overlay?.path,
+      files: files.map(file => file.path), revision, previewArticle: overlay?.path, missingImages: missing,
     };
   }
 
   function take(key) {
     const review = reviews.get(key);
     reviews.delete(key);
-    if (!review || review.expires < Date.now() || review.revision !== sources(site).revision)
+    if (!review || review.expires < Date.now() || review.revision !== sources(site, review.assets).revision)
       fail("blog_build_review_changed");
     return review;
   }
 
-  async function builtinBuild({ list, files, overlay }, out, signal) {
+  async function builtinBuild({ list, files, overlay, missing }, out, signal) {
     const work = mkdtempSync(join(staged, "source-"));
     try {
       copySnapshot(dir, files, work);
-      const paths = [...list.paths];
-      const collection = list.collection;
-      if (overlay) {
-        const path = collection + "/" + overlay.path;
-        if (overlay.found) atomicWrite(join(work, path), overlay.text);
-        else {
-          writeNew(work, path, overlay.text);
-          paths.push(overlay.path);
-        }
-      }
-      const picks = list.homepagePicks ? bytes(work, "src/lib/homepagePicks.ts").toString() : undefined;
-      const posts = await renderTheme({ paths, collection, picks, dir: work, framework, out, name }, signal);
+      const { posts } = await renderTheme({ ...themeInput(work, list, overlay), out, missing }, signal);
       return { posts, diagnostics: "" };
     } finally {
       rmSync(work, { force: true, recursive: true, maxRetries: 3 });
@@ -174,16 +198,18 @@ export function builds(site) {
   }
 
   async function execute(key, review, signal) {
-    const { revision, overlay } = review;
+    const { revision, overlay, assets, missing } = review;
+    const previewOnly = !!overlay || missing.length > 0;
     const out = join(root, key);
     try {
       const { posts, diagnostics } = site.tool ? await nativeBuild(worker, key, review, out, signal)
         : await builtinBuild(review, out, signal);
       if (signal.aborted) fail("blog_build_cancelled");
-      if (sources(site).revision !== revision) fail("blog_build_review_changed");
+      if (sources(site, assets).revision !== revision) fail("blog_build_review_changed");
       const snapshot = artifact(out, id, revision);
-      const record = { key, revision, posts, digest: snapshot.id, files: snapshot.files.length, createdAt: new Date().toISOString() };
-      if (overlay) {
+      const record = { key, revision, posts, assets, missingImages: missing,
+        digest: snapshot.id, files: snapshot.files.length, createdAt: new Date().toISOString() };
+      if (previewOnly) {
         draft = record;
       } else {
         writeJson(root, "build.json", record);
@@ -191,7 +217,7 @@ export function builds(site) {
         draft = null;
       }
       status = { ...idle, state: "completed", buildId: current?.key ?? null, previewBuildId: draft?.key ?? null,
-        previewOnly: Boolean(overlay), diagnostics, ...summary(record) };
+        previewOnly, diagnostics, ...summary(record) };
     } catch (error) {
       rmSync(out, { force: true, recursive: true });
       const message = code(error);
@@ -206,7 +232,7 @@ export function builds(site) {
     if (active) fail("blog_build_busy");
     const review = take(key);
     const controller = new AbortController();
-    status = { ...idle, state: "running", id: key, previewOnly: Boolean(review.overlay) };
+    status = { ...idle, state: "running", id: key, previewOnly: !!review.overlay || review.missing.length > 0 };
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(site.tool ? 420000 : 120000)]);
     active = { controller, task: Promise.resolve().then(() => execute(key, review, signal)) };
     return status;
@@ -219,10 +245,18 @@ export function builds(site) {
       const list = await worker.call({ action: "list" });
       if (list.framework !== framework || list.collection !== site.collection) fail("blog_site_changed");
       const keep = publicFiles(list, await worker.call({ action: "imageUsage" }));
+      if (preview) {
+        // The viewer reads only allowlisted static files in place. This larger
+        // local index is never an export, upload manifest or publishable build.
+        const max = 512 * MiB;
+        const files = inspect(folder, undefined, max).filter(file => mediaType(file.path) && keep(file));
+        checkFiles(files, max);
+        return { dir: folder, files, id: fingerprint(files) };
+      }
       return artifact(folder, id, "external", keep);
     }
     const record = preview && draft?.key === key ? draft : current;
-    if (!record || record.key !== key || !/^[a-f0-9-]{36}$/.test(key) || record.revision !== sources(site).revision)
+    if (!record || record.key !== key || !/^[a-f0-9-]{36}$/.test(key) || record.revision !== sources(site, record.assets).revision)
       fail("blog_build_review_changed");
     const result = artifact(join(root, key), id, record.revision);
     if (result.id !== record.digest) fail("blog_publish_changed");
@@ -230,7 +264,7 @@ export function builds(site) {
   }
 
   function state() {
-    if (status.state === "completed" && status.revision !== sources(site).revision) {
+    if (status.state === "completed" && status.revision !== sources(site, (draft ?? current).assets).revision) {
       return { ...idle, stale: true };
     }
     return status;

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:https";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { checkFiles, digest, directory, jsonFile, safeName, writeNew } from "../files.mjs";
+import { checkFiles, digest, directory, jsonFile, MiB, safeName, writeNew } from "../files.mjs";
 import { listen, serveSite } from "../http.mjs";
 import { artifact, localCertificate, openOrigin } from "../origin.mjs";
 import { activeSite, pull, readBack, rollback } from "../receiver.mjs";
@@ -116,6 +116,9 @@ test("manifest cannot address other folders, ambiguous names, duplicates or priv
   for (const name of ["../file", "C:/site", "foo/./bar", "foo//bar", "content\\x", ".env", "AUX.txt", "x:stream", "/root", "dot.", "trail "])
     assert.throws(() => safeName(name), /blog_invalid_path/);
   const entry = { path: "index.html", bytes: 2, sha256: digest("hi") };
+  const large = [entry, ...[1, 2, 3].map(i => ({ ...entry, path: i + ".png", bytes: 90 * MiB }))];
+  assert.doesNotThrow(() => checkFiles(large, 512 * MiB));
+  assert.throws(() => checkFiles(large), /blog_invalid_manifest/);
   assert.throws(() => checkFiles([entry, { ...entry, path: "INDEX.html" }]), /blog_invalid_manifest/);
   assert.throws(() => checkFiles([{ ...entry, bytes: -1 }]), /blog_invalid_manifest/);
   assert.throws(() => checkFiles([{ ...entry, sha256: [entry.sha256] }]), /blog_invalid_manifest/);

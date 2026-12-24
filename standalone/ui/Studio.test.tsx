@@ -118,6 +118,31 @@ it("reviews an existing folder before linking, without sending a path or creatin
   expect(history.some(r => ["createSite", "push", "save"].includes(r.action))).toBe(false);
 });
 
+it("identifies missing files before confirmation and after a preview-only build", async () => {
+  const missingImages = ["public/images/absent.png"];
+  const calls = vi.fn(async (request: Request) => {
+    if (request.action === "astroBuildStatus") return { state: "idle" };
+    if (request.action === "prepareAstroBuild") return {
+      id: "review", engine: "Studio Journal", configName: "astro.config.mjs", files: [], missingImages,
+    };
+    if (request.action === "startAstroBuild") return {
+      state: "completed", buildId: null, previewOnly: true, previewBuildId: "preview", missingImages,
+    };
+    throw Error("Unexpected " + request.action);
+  });
+  const onBuild = vi.fn();
+  const view = render(<LocalSiteBuild site="sample" framework="astro" dirty={false} disabled={false}
+    localTheme missingImagesHint="Preview only" invoke={calls as Invoke} onBuild={onBuild}
+    run={async work => { await work(); }} />);
+  fireEvent.click(await view.findByText("Review and build site"));
+  expect((await view.findByRole("alert")).textContent).toContain(missingImages[0]);
+  expect(view.queryByText("Confirm local build")).toBeNull();
+  fireEvent.click(view.getByText("Confirm preview build"));
+  await view.findByText("Site preview build is ready");
+  expect(view.getByRole("alert").textContent).toContain("Preview only");
+  expect(onBuild).toHaveBeenCalledWith(null, false, "preview");
+});
+
 it("requires fresh trust for each direct Astro build review", async () => {
   const calls = vi.fn(async (request: Request) => {
     if (request.action === "astroBuildStatus") return { state: "idle" };

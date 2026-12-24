@@ -1,10 +1,12 @@
 import { Marked } from "marked";
 import { articleMetadata, homepagePicks, readArticle, type Framework } from "../src/article";
 import { articleTarget } from "../src/permalinks";
+import { isHidden } from "./visibility.mjs";
 
 type Input = {
   name: string; framework: Framework; collection: string; picks?: string;
   articles: { path: string; text: string }[];
+  missing?: Set<string>;
 };
 type Article = {
   path: string; url: string; title: string; description: string; body: string;
@@ -19,7 +21,7 @@ function safeRoute(value: string) {
 
 // This theme deliberately does not evaluate MDX, user configuration, scripts, or raw HTML.
 // Reuse the editor's parser, route rules and homepage picks. Only referenced local images are included.
-export function render({ name, framework, collection, picks, articles }: Input) {
+export function render({ name, framework, collection, picks, articles, missing }: Input) {
   const selected = picks ? homepagePicks(picks).slugs : [];
   const images = new Map<string, string>();
   const pages = new Map<string, string>();
@@ -32,6 +34,7 @@ export function render({ name, framework, collection, picks, articles }: Input) 
     if (meta.draft != null && typeof meta.draft !== "boolean") throw Error("blog_build_metadata");
     if (meta.offline != null && typeof meta.offline !== "boolean") throw Error("blog_build_metadata");
     const { article, urlSlug } = readArticle(text, path, framework);
+    if (isHidden(article, framework)) continue;
     const route = (target.language ? "/" + target.language : "") + target.url;
     if (!safeRoute(route) || route === "/") throw Error("blog_build_route");
     const url = encode(route) + (/\.html$/.test(route) ? "" : "/");
@@ -45,6 +48,7 @@ export function render({ name, framework, collection, picks, articles }: Input) 
       const name = absolute ? raw.slice(1) : route.slice(1) + "/" + raw;
       const source = absolute ? (framework === "hugo" ? "static" : "public") + raw
         : collection + "/" + path.slice(0, path.lastIndexOf("/") + 1) + raw;
+      if (missing?.has(source)) return "";
       if (images.has(name) && images.get(name) !== source) throw Error("blog_build_route");
       images.set(name, source);
       return "/" + encode(name);

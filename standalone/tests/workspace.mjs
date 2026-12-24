@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { installDirectory, writeNew } from "../files.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { workspace } from "../workspace.mjs";
@@ -96,6 +96,81 @@ for (const framework of ["astro", "hugo"]) {
     assert.equal((await call(framework + "BuildStatus")).buildId, second.buildId);
   });
 }
+
+test("built-in preview skips unrelated public assets and missing images cannot enter a release", async t => {
+  const host = await fixture(t)();
+  const list = await host.invoke({ action: "list" });
+  const call = (action, args) => host.invoke({ action, site: list.root, ...args });
+  const root = list.folder;
+  const path = "missing.md";
+  const missing = "public/images/not-yet.png";
+  const text = "---\ntitle: Missing\nslug: missing\npubDate: 2026-01-02\n---\n![alt text](/images/not-yet.png)";
+  writeNew(root, "public/unused.png", "not an input");
+  linkSync(join(root, "public/unused.png"), join(root, "public/duplicate.png"));
+  await call("save", { path, text });
+  const review = await call("prepareAstroBuild");
+  assert.deepEqual(review.missingImages, [missing]);
+  assert.ok(!review.files.includes("public/unused.png"));
+  await call("discardAstroBuild", { confirmationId: review.id });
+  const state = await build(call, "astro");
+  assert.deepEqual(state.missingImages, [missing]);
+  assert.equal(state.previewOnly, true);
+  assert.equal(state.buildId, null);
+  const buildId = state.previewBuildId;
+  assert.ok(buildId);
+  const url = await call("openBlogSitePreview", { buildId });
+  const html = await (await fetch(url + "blog/missing/")).text();
+  assert.match(html, /alt text/);
+  assert.doesNotMatch(html, /not-yet.png/);
+  assert.equal((await fetch(url + "unused.png")).status, 404);
+  await assert.rejects(call("preparePull", { buildId }), /blog_build_review_changed/);
+  await assert.rejects(call("prepareLocalPublish", { buildId }), /blog_build_review_changed/);
+  writeNew(root, missing, "now present");
+  assert.equal((await call("astroBuildStatus")).stale, true);
+  const updated = await call("prepareAstroBuild");
+  assert.ok(updated.files.includes(missing));
+  writeFileSync(join(root, missing), "changed");
+  await assert.rejects(call("startAstroBuild", { confirmationId: updated.id }), /blog_build_review_changed/);
+  const ready = await build(call, "astro");
+  assert.ok(ready.buildId && !ready.previewOnly);
+  linkSync(join(root, missing), join(root, "public/another.png"));
+  await assert.rejects(call("prepareAstroBuild"), /blog_invalid_path/);
+});
+
+test("the Astro archive, routes and image review exclude private and future posts", async t => {
+  const host = await fixture(t)();
+  const list = await host.invoke({ action: "list" });
+  const call = (action, args) => host.invoke({ action, site: list.root, ...args });
+  for (const [slug, fields] of [["private", "tags: [私密]\npubDate: 2024-01-01"], ["later", "pubDate: 2999-01-01"]]) {
+    const text = `---\ntitle: Restricted ${slug}\nslug: ${slug}\n${fields}\n---\n![image](/images/restricted.png)`;
+    await call("save", { path: slug + ".md", text });
+  }
+  writeNew(list.folder, "public/images/restricted.png", "hidden");
+  const review = await call("prepareAstroBuild");
+  assert.ok(!review.files.includes("public/images/restricted.png"));
+  await call("discardAstroBuild", { confirmationId: review.id });
+  const state = await build(call, "astro");
+  const url = await call("openBlogSitePreview", { buildId: state.buildId });
+  assert.doesNotMatch(await (await fetch(url)).text(), /Restricted/);
+  assert.ok(!state.posts.some(post => post.title.startsWith("Restricted")));
+  for (const path of ["blog/private/", "blog/later/", "images/restricted.png"])
+    assert.equal((await fetch(url + path)).status, 404);
+});
+
+test("prebuilt preview ignores non-web files without relaxing export validation", async t => {
+  const host = await fixture(t)();
+  const list = await host.invoke({ action: "list" });
+  const call = (action, args) => host.invoke({ action, site: list.root, ...args });
+  writeNew(list.folder, "dist/index.html", "old template");
+  writeNew(list.folder, "dist/private.md", "do not serve");
+  writeNew(list.folder, "dist/blog/hidden/index.html", "old article");
+  await call("save", { path: "old.md", text: "---\ntitle: Old\nslug: hidden\ntags: [私密]\n---\nNote" });
+  const url = await call("openBlogSitePreview");
+  assert.equal(await (await fetch(url)).text(), "old template");
+  assert.equal((await fetch(url + "private.md")).status, 404);
+  assert.equal((await fetch(url + "blog/hidden/")).status, 404);
+  await assert.rejects(call("prepareLocalPublish"), /blog_invalid_manifest/);
+});
 
 test("verified directory export, relocated baseline, re-publication, changed output and empty new site", async t => {
   const restart = fixture(t);

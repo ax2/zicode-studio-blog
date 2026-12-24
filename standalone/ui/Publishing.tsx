@@ -137,12 +137,13 @@ export function Publishing({ model }: { model: BlogWorkspace }) {
         l("使用内置主题生成静态页面，跳过草稿和已下线文章。草稿预览与发布文件分开保存。", "The built-in theme excludes draft and offline articles. Draft previews stay separate.")}</p>
       <LocalSiteBuild site={root} framework={framework} run={run} dirty={dirty} disabled={busy} invoke={model.invoke}
         revision={revision} onBuild={model.registerBuild} previewDraft={edit && !edit.path.endsWith(".mdx") ? edit : undefined}
+        missingImagesHint={l("以下图片缺失，本次仅可预览。补齐图片或更正引用后请重新构建。", "Preview only. Restore these missing images or correct their paths, then rebuild.")}
         fixedTool={site?.nativeBuilder} localTheme={!site?.nativeBuilder} />
       {(previewBuildId || output) && <BlogSitePreview publishing key={previewBuildId} site={root} buildId={previewBuildId} invoke={model.invoke} />}
     </section>
     <section className="phase">
       <h2><span>2</span>{l("核对文件并发布", "Review and publish")}</h2>
-      <p className="hint">{build?.previewId ? l("当前为草稿预览。请重新构建正式版本后再发布。", "This is a private draft. Build a release first.") :
+      <p className="hint">{build?.previewId ? l("当前版本仅供预览。请重新构建完整版本后再发布。", "Preview only. Build a complete release first.") :
         l("核对后由模拟服务器主动下载。文件不匹配时保留当前版本。", "The local server downloads the approved files. Mismatches leave the current version in place.")}</p>
       <div className="actions"><button className="btn primary" disabled={blocked || !build?.id || !!build?.previewId || !live}
         onClick={() => prepare({ buildId: build?.id ?? undefined })}><Icon name="send" size={16} />{l("核对本次构建", "Review this build")}</button>

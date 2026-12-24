@@ -60,7 +60,7 @@ export function writeJson(root, name, data) {
   atomicWrite(join(root, safeName(name)), JSON.stringify(data, null, 2) + "\n");
 }
 
-export function inspect(root, ignore = () => false) {
+export function inspect(root, ignore = () => false, maxTotal = limits.total) {
   const files = [];
   let total = 0;
   function walk(prefix) {
@@ -76,7 +76,7 @@ export function inspect(root, ignore = () => false) {
       } else {
         if (!info.isFile() || info.nlink !== 1) fail("blog_invalid_path");
         total += info.size;
-        if (files.length >= limits.files || info.size > limits.file || total > limits.total)
+        if (files.length >= limits.files || info.size > limits.file || total > maxTotal)
           fail("blog_publish_too_large");
         const data = readFileSync(file);
         files.push({ path, bytes: data.length, sha256: digest(data) });
@@ -102,7 +102,7 @@ export function mediaType(path) {
   return types[extname(path).toLowerCase()];
 }
 
-export function checkFiles(files) {
+export function checkFiles(files, maxTotal = limits.total) {
   if (!Array.isArray(files) || !files.length || files.length > limits.files) fail("blog_invalid_manifest");
   let total = 0;
   const seen = new Set();
@@ -111,7 +111,7 @@ export function checkFiles(files) {
     if (!mediaType(entry.path) || typeof entry.sha256 !== "string") fail("blog_invalid_manifest");
     total += entry.bytes;
     if (seen.has(path) || !Number.isSafeInteger(entry.bytes) || entry.bytes < 0 ||
-        entry.bytes > limits.file || total > limits.total || !/^[a-f0-9]{64}$/.test(entry.sha256))
+        entry.bytes > limits.file || total > maxTotal || !/^[a-f0-9]{64}$/.test(entry.sha256))
       fail("blog_invalid_manifest");
     seen.add(path);
   }
