@@ -34,6 +34,7 @@ export function SyncArticles({
   const [deletions, setDeletions] = useState<string[]>([]);
   const choices = [...new Set([...site.changedPaths, ...(activeArticle ? [activeArticle] : [])])];
   const root = site.root ?? "";
+  const title = t(site.localReplica ? "Sync with local replica" : "Sync articles to GitHub");
   if (!root || !site.gitAvailable || (!choices.length && !site.pendingPush)) return null;
 
   function select(owner: string, enabled: boolean) {
@@ -80,13 +81,13 @@ export function SyncArticles({
         disabled={disabled}
         onChange={(e) => setApproved(e.target.checked)}
       />
-      {t("I approve this push and any deployment it triggers.")}
+      {t(site.localReplica ? "I approve syncing these files to the local replica." : "I approve this push and any deployment it triggers.")}
     </label>
   );
   if (site.pendingPush) {
     const retry = site.pendingReview;
     return (
-      <section className="ui-panel blog-sync-recovery" aria-label={t("Sync articles to GitHub")}>
+      <section className="ui-panel blog-sync-recovery" aria-label={title}>
         <strong>{t("Local commit saved · waiting to push")}</strong>
         <p>{t("Retry sends the existing commit.")}</p>
         {retry?.reviewId && retry.repository ? (
@@ -113,7 +114,7 @@ export function SyncArticles({
   }
   return (
     <details className="blog-sync">
-      <summary>{t("Sync articles to GitHub")}</summary>
+      <summary>{title}</summary>
       <fieldset disabled={disabled}>
         {choices.map((owner) => (
           <label key={owner}>
@@ -161,7 +162,8 @@ export function SyncArticles({
             </ul>
             {!review.paths.length && <p>{t("No changes to sync for these articles")}</p>}
             {!!review.paths.length && (
-              <p>{t("Git will stage the files on disk, replacing any staged versions of the selected files.")}</p>
+              <p>{t(site.standalone ? "Finish any staged changes first. Only reviewed files will be committed." :
+                "Git will stage the files on disk, replacing any staged versions of the selected files.")}</p>
             )}
             {authorization}
             <button
@@ -173,7 +175,7 @@ export function SyncArticles({
               }
               onClick={() => void run(push)}
             >
-              {t("Commit and push selected changes")}
+              {t(site.localReplica ? "Commit and sync locally" : "Commit and push selected changes")}
             </button>
           </section>
         )}

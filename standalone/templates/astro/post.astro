@@ -1,0 +1,29 @@
+---
+import { getCollection, render } from "astro:content";
+import { siteName, entries, publicationDate, slug } from "../../lib/site";
+export async function getStaticPaths() {
+  return entries(await getCollection("blog")).map(post => ({ params: { slug: slug(post) }, props: { post } }));
+}
+const { post } = Astro.props;
+const { Content } = await render(post);
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{post.data.title} · {siteName}</title>
+    <link rel="stylesheet" href="/journal.css" is:inline>
+  </head>
+  <body>
+    <header><a href="/"><i></i>{siteName}</a><a href="/">文章归档</a></header>
+    <main><article>
+      <div class="byline">{publicationDate(post)}</div>
+      <h1>{post.data.title}</h1>
+      {post.data.heroImage && !post.body?.includes(post.data.heroImage) &&
+        <img alt="" src={post.data.heroImage} />}
+      <Content />
+      <p class="tags">{post.data.tags?.map(tag => "#" + tag).join("　")}</p>
+    </article></main>
+    <footer>{siteName}<a href="/">返回首页 ↑</a></footer>
+  </body>
+</html>

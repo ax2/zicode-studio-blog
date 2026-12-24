@@ -25,6 +25,20 @@ import { bindCollection, currentSite, sameSite, siteIdentity } from "./siteIdent
 
 export type Site = {
   root: string | null;
+  name?: string;
+  folder?: string;
+  standalone?: boolean;
+  nativeBuilder?: boolean;
+  directAstro?: boolean;
+  imageImport?: boolean;
+  localReplica?: boolean;
+  github?: boolean;
+  repository?: string | null;
+  branch?: string;
+  direction?: "same" | "ahead" | "behind" | "diverged";
+  head?: string;
+  replicaHead?: string;
+  staged?: boolean;
   paths: string[];
   framework?: Framework;
   collection?: string;
@@ -42,6 +56,9 @@ export type Site = {
 };
 type ArticleSummary = {
   title: string;
+  description?: string;
+  heroImage?: string;
+  pubDate?: string;
   categories: string[];
   tags: string[];
   urlSlug?: string | null;
@@ -52,7 +69,7 @@ type ArticleSummary = {
   offline?: boolean;
 };
 
-type Request = {
+export type Request = {
   action: string;
   site?: string;
   collection?: string;
@@ -62,6 +79,7 @@ type Request = {
   confirmationId?: string;
   buildId?: string;
   previewDraft?: boolean;
+  confirmDirect?: boolean;
   publicationId?: number;
   paths?: string[];
   owners?: string[];
@@ -99,7 +117,8 @@ function ArticleStatusIcons({
   </span>;
 }
 
-export function Blog({ invoke: host, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
+// Both hosts use the same edit sessions, conflict checks, recovery copies and build identities.
+export function useBlogWorkspace(host: Invoke) {
   const [librarySettings, setLibrarySettings] = useState(() => location.hash === "#/blog/publishing/library");
   const [publishing, setPublishing] = useState(() => location.hash === "#/blog/publishing/library");
   function updatePublishingRoute(library: boolean) {
@@ -316,6 +335,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
       const text =
         path === null ? null : await invoke<string>({ action: "read", site: root, path });
       const next = editor(path ?? "", text, framework);
+      if (path === null && site.standalone) next.article.draft = true;
       // Keep the old recovery session until the next article is readable and valid.
       finishDraft();
       editPosition.current = null;
@@ -379,7 +399,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
     const tokens = search.split(/\s+/u);
     return site.paths.filter((path) => {
       const info = site.catalog?.[path];
-      const fields = [path, info?.title ?? "", ...(info?.categories ?? []), ...(info?.tags ?? [])].map(normalizeSearch);
+      const fields = [path, info?.title ?? "", info?.description ?? "", ...(info?.categories ?? []), ...(info?.tags ?? [])].map(normalizeSearch);
       return tokens.every((token) => fields.some((field) => field.includes(token)));
     });
   }, [site, query]);
@@ -393,6 +413,73 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
   const localCommits = useMemo(() => new Set(site?.localCommitPaths), [site?.localCommitPaths]);
   const upstreamChanges = useMemo(() => new Set(site?.upstreamChangedPaths), [site?.upstreamChangedPaths]);
   const recommended = !!(edit && homes.has(edit.urlSlug));
+
+  function choose(select: () => Promise<Site | null> = () => invoke<Site | null>({ action: "choose" })) {
+    navigate(async () => {
+      const next = await select();
+      if (!next?.root) return;
+      if (!site || !sameSite(site, next)) {
+        finishDraft();
+        setBuiltSite(null);
+        setQuery("");
+        setLimit(100);
+        setShowArticleList(true);
+        articleListScroll.current = 0;
+        if (articleList.current) articleList.current.scrollTop = 0;
+        setLibrarySettings(false);
+        updatePublishingRoute(false);
+        editPosition.current = null;
+        setPreview(false);
+        setEdit(null);
+      }
+      await loadSite(next, "choose");
+    });
+  }
+
+  function restore() {
+    const session = draftSession.current;
+    if (!session || !edit || !recovery) return;
+    session.replaced = recovery;
+    if (recovery.edit.original !== edit.original) {
+      setConflict(true);
+      setStatus(t("The file changed since this copy. Save a draft copy to keep both versions."));
+    }
+    setEdit(recovery.edit);
+    setRecovery(null);
+    setDirty(true);
+  }
+
+  async function toggleHome() {
+    if (!edit || picks === null) return;
+    const next = homepagePicks(picks).toggle(edit.urlSlug);
+    await invoke({ action: "save", site: root, path: "@homepagePicks", expected: picks, text: next });
+    await refreshAfterWrite();
+    setStatus(t("Homepage recommendations updated"));
+  }
+
+  return {
+    librarySettings, setLibrarySettings, publishing, setPublishing, updatePublishingRoute,
+    site, root, invoke, edit, setEdit, article, editorView, markdown, editPosition, preview, setPreview, onLocate, togglePreview,
+    dirty, setDirty, conflict, recovery, recoveryError, restore, query, setQuery, showArticleList, setShowArticleList,
+    articleListId, directoryHelpId, siteOperationsId, articleList, articleListScroll, limit, setLimit,
+    revision, syncNeedsRefresh, picks, status, setStatus, pullDivergence, setPullDivergence, busy, run, loadSite,
+    framework, siteKey, refreshAfterWrite, reloadSync, pushed, open, field, save, paths, choose, toggleHome,
+    registerBuild, currentBuild, previewBuildId, homes, workingChanges, localCommits, upstreamChanges, recommended,
+  };
+}
+
+export type BlogWorkspace = ReturnType<typeof useBlogWorkspace>;
+
+export function Blog({ invoke: host, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
+  const {
+    librarySettings, setLibrarySettings, publishing, setPublishing, updatePublishingRoute,
+    site, root, invoke, edit, setEdit, article, editorView, markdown, editPosition, preview, setPreview, onLocate, togglePreview,
+    dirty, setDirty, conflict, recovery, recoveryError, restore, query, setQuery, showArticleList, setShowArticleList,
+    articleListId, directoryHelpId, siteOperationsId, articleList, articleListScroll, limit, setLimit,
+    revision, syncNeedsRefresh, picks, status, setStatus, pullDivergence, setPullDivergence, busy, run, loadSite,
+    framework, siteKey, refreshAfterWrite, reloadSync, pushed, open, field, save, paths, choose, toggleHome,
+    registerBuild, currentBuild, previewBuildId, homes, workingChanges, localCommits, upstreamChanges, recommended,
+  } = useBlogWorkspace(host);
   return (
     <section className="blog-workspace" aria-label={t("Blog")}>
       <header>
@@ -409,25 +496,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
           className="ui-button"
           aria-describedby={directoryHelpId}
           disabled={busy || currentBuild?.active}
-          onClick={() => navigate(async () => {
-            const next = await invoke<Site | null>({ action: "choose" });
-            if (!next?.root) return;
-            if (!site || !sameSite(site, next)) {
-              finishDraft();
-              setBuiltSite(null);
-              setQuery("");
-              setLimit(100);
-              setShowArticleList(true);
-              articleListScroll.current = 0;
-              if (articleList.current) articleList.current.scrollTop = 0;
-              setLibrarySettings(false);
-              updatePublishingRoute(false);
-              editPosition.current = null;
-              setPreview(false);
-              setEdit(null);
-            }
-            await loadSite(next, "choose");
-          })}
+          onClick={() => choose()}
         >
           {t("Choose blog folder")}
         </button>}
@@ -704,18 +773,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
                     className="ui-button"
                     type="button"
                     disabled={busy}
-                    onClick={() => {
-                      const session = draftSession.current;
-                      if (!session) return;
-                      session.replaced = recovery;
-                      if (recovery.edit.original !== edit.original) {
-                        setConflict(true);
-                        setStatus(t("The file changed since this copy. Save a draft copy to keep both versions."));
-                      }
-                      setEdit(recovery.edit);
-                      setRecovery(null);
-                      setDirty(true);
-                    }}
+                    onClick={restore}
                   >
                     {t("Restore local copy")}
                   </button>
@@ -805,20 +863,7 @@ export function Blog({ invoke: host, sceneId = "programming", isolated = false }
                       className="ui-button"
                       type="button"
                       disabled={dirty || (!recommended && article.draft)}
-                      onClick={() =>
-                        void run(async () => {
-                          const next = homepagePicks(picks).toggle(edit.urlSlug);
-                          await invoke({
-                            action: "save",
-                            site: root,
-                            path: "@homepagePicks",
-                            expected: picks,
-                            text: next,
-                          });
-                          await refreshAfterWrite();
-                          setStatus(t("Homepage recommendations updated"));
-                        })
-                      }
+                      onClick={() => void run(toggleHome)}
                     >
                       {t(recommended ? "Remove homepage recommendation" : "Feature on homepage")}
                     </button>

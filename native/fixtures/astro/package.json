@@ -1,0 +1,8 @@
+{
+  "name": "zicode-owned-astro-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "astro": "file:tool/astro-5.16.6.tgz"
+  }
+}

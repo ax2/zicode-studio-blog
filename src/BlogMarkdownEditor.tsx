@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type RefObject, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useRef } from "react";
 import { t } from "@zicode/studio-sdk";
 import { isImeComposing } from "@zicode/studio-sdk";
 import {
@@ -67,10 +67,16 @@ export function BlogMarkdownEditor({
   textarea,
   value,
   onChange,
+  formatIcon,
+  extraTools,
+  insertImage,
 }: {
   textarea: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (value: string) => void;
+  formatIcon?: (action: FormatAction) => ReactNode;
+  extraTools?: ReactNode;
+  insertImage?: () => void;
 }) {
   const composing = useRef(false);
 
@@ -109,11 +115,12 @@ export function BlogMarkdownEditor({
             aria-label={t(button.label)}
             aria-keyshortcuts={"shortcut" in button ? button.shortcut : undefined}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => apply(button.action)}
+            onClick={() => button.action === "image" && insertImage ? insertImage() : apply(button.action)}
           >
-            {button.text}
+            {formatIcon ? formatIcon(button.action) : button.text}
           </button>
         ))}
+        {extraTools}
       </fieldset>
       <textarea
         ref={textarea}

@@ -35,6 +35,7 @@ function validEdit(value: unknown, path: string): value is BlogEdit {
       (field) => typeof field === "string",
     ) &&
     typeof article.draft === "boolean" &&
+    (article.heroImage === undefined || typeof article.heroImage === "string") &&
     stringList(article.category) &&
     stringList(article.tags)
   );

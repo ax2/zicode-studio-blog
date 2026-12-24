@@ -1,6 +1,16 @@
 import { expect, it, vi } from "vitest";
 import { blankArticle, homepagePicks, readArticle, writeArticle } from "./article";
 
+it("edits a cover without rewriting unrelated fields or an untouched structured cover", () => {
+  const source = "---\ntitle: Tree\npubDate: 2026-03-01\nheroImage: {src: forest.png}\ncustom: keep\n---\nBody";
+  const { article } = readArticle(source, "tree.md");
+  expect(writeArticle(source, "tree.md", article)).toBe(source);
+  const updated = writeArticle(source, "tree.md", { ...article, heroImage: "/uploads/new.png" });
+  expect(updated).toContain("custom: keep");
+  expect(readArticle(updated, "tree.md").article.heroImage).toBe("/uploads/new.png");
+  expect(writeArticle(updated, "tree.md", { ...article, heroImage: "" })).not.toContain("heroImage:");
+});
+
 it.each([
   ["Asia/Shanghai", "2026-12-31T16:30:00Z", "2027-01-01"],
   ["America/Los_Angeles", "2027-01-01T02:00:00Z", "2026-12-31"],

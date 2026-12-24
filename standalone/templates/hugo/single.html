@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }} · {{ .Site.Title }}</title>
+  <link rel="stylesheet" href="/journal.css">
+</head>
+<body>
+  <header><a href="/"><i></i>{{ .Site.Title }}</a><a href="/">文章归档</a></header>
+  <main><article>
+    {{ if not (or .Params.offline (in (slice "offline" "unpublished") .Params.status)) }}
+      <div class="byline">{{ .Date.Format "2006-01-02" }}</div>
+      <h1>{{ .Title }}</h1>
+      {{ with .Params.heroimage }}{{ if not (in $.RawContent .) }}<img alt="" src="{{ . }}">{{ end }}{{ end }}
+      {{ .Content }}
+      {{ with .Params.tags }}<p class="tags">{{ range . }}#{{ . }}　{{ end }}</p>{{ end }}
+    {{ end }}
+  </article></main>
+  <footer>{{ .Site.Title }}<a href="/">返回首页 ↑</a></footer>
+</body>
+</html>

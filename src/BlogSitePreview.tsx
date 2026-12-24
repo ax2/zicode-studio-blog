@@ -10,27 +10,37 @@ function previewUrl(value: unknown): string {
   return value;
 }
 
-export function BlogSitePreview({ site, buildId, invoke }: {
+export function BlogSitePreview({ site, buildId, invoke, publishing = false }: {
   site: string;
   buildId: string | null;
   invoke: Invoke;
+  publishing?: boolean;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const active = useRef(false);
   const session = useRef<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (url && publishing) dialog.current?.showModal();
+  }, [url, publishing]);
+
+  function end(text: string) {
+    void invoke({ action: "closeBlogSitePreview", text, ...(publishing && { site }) }).catch(() => {});
+  }
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
-      if (session.current) void invoke({ action: "closeBlogSitePreview", text: session.current }).catch(() => {});
+      if (session.current) end(session.current);
     };
-  }, [invoke]);
+  }, [invoke, publishing, site]);
 
   const close = () => {
+    dialog.current?.close();
     setUrl(null);
-    if (session.current) void invoke({ action: "closeBlogSitePreview", text: session.current }).catch(() => {});
+    if (session.current) end(session.current);
     session.current = null;
   };
 
@@ -44,7 +54,7 @@ export function BlogSitePreview({ site, buildId, invoke }: {
         session.current = next;
         setUrl(next);
       } else {
-        void invoke({ action: "closeBlogSitePreview", text: next }).catch(() => {});
+        end(next);
       }
     } catch (cause) {
       if (active.current) setError(messageForError(cause));
@@ -65,7 +75,17 @@ export function BlogSitePreview({ site, buildId, invoke }: {
         {t(url ? "Close site preview" : "Site preview")}
       </button>
       {error && <p role="alert">{t(error)}</p>}
-      {url && (
+      {url && publishing && (
+        <dialog ref={dialog} className="live-page" aria-label={t("Site preview")} onCancel={close}>
+          <header>
+            <strong>{t("Site preview")}</strong>
+            <code>{url}</code>
+            <button type="button" className="ui-button" onClick={close}>{t("Close site preview")}</button>
+          </header>
+          <iframe title={t("Site preview")} src={url} sandbox="allow-same-origin" referrerPolicy="no-referrer" />
+        </dialog>
+      )}
+      {url && !publishing && (
         <section className="blog-site-preview-page" aria-label={t("Site preview")}>
           <div>
             <button type="button" className="ui-button" onClick={close}>

@@ -15,6 +15,7 @@ type Review = {
   files: string[];
   previewArticle?: string;
   dependencies?: {
+    direct?: boolean;
     root: string;
     files: number;
     lockSha256: string;
@@ -55,6 +56,8 @@ export function LocalSiteBuild({
   onBuild,
   revision = 0,
   previewDraft,
+  localTheme = false,
+  fixedTool = false,
 }: {
   site: string;
   framework: Framework;
@@ -65,9 +68,14 @@ export function LocalSiteBuild({
   onBuild: (id: string | null, active: boolean, previewId: string | null) => void;
   revision?: number;
   previewDraft?: BlogEdit;
+  localTheme?: boolean;
+  fixedTool?: boolean;
 }) {
   const [pending, setPending] = useState<{ review: Review; draft?: BlogEdit; revision: number } | null>(null);
   const review = pending?.review;
+  const direct = !!review?.dependencies?.direct;
+  const [trusted, setTrusted] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   // Every edit creates a new BlogEdit, including when a dirty draft stays dirty.
   const stale = pending !== null &&
     (pending.revision !== revision || (pending.draft !== undefined && pending.draft !== previewDraft));
@@ -76,6 +84,7 @@ export function LocalSiteBuild({
   const [refreshError, setRefreshError] = useState(false);
   const active = status?.state === "running" || status?.state === "cancelling";
   const engine = framework === "astro" ? "Astro" : "Hugo";
+  const localRevision = localTheme || fixedTool ? revision : 0;
   const files = review
     ? review.files.includes(review.configName)
       ? review.files
@@ -113,7 +122,7 @@ export function LocalSiteBuild({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [active, framework, invoke, onBuild, site]);
+  }, [active, framework, invoke, onBuild, site, localRevision]);
 
   function applyStatus(next: Status) {
     updates.current++;
@@ -122,12 +131,13 @@ export function LocalSiteBuild({
     onBuild(next.buildId, next.state === "running" || next.state === "cancelling", next.previewBuildId ?? null);
   }
   function finish(confirm: boolean) {
-    if (!review || (confirm && stale)) return;
+    if (!review || (confirm && (stale || (direct && !trusted)))) return;
     const confirmationId = review.id;
     void run(async () => {
       setPending(null);
       if (confirm) {
-        applyStatus(await invoke<Status>({ action: `start${engine}Build`, site, confirmationId }));
+        applyStatus(await invoke<Status>({ action: `start${engine}Build`, site, confirmationId,
+          ...(direct && { confirmDirect: true }) }));
       } else {
         await invoke({ action: `discard${engine}Build`, site, confirmationId });
       }
@@ -135,14 +145,20 @@ export function LocalSiteBuild({
   }
 
   function prepare(draft?: typeof previewDraft) {
+    setTrusted(false);
     void run(async () => {
-      const snapshot = draft && articleSnapshot(draft, framework, "preview");
-      const review = await invoke<Review | null>({
-        action: `prepare${engine}Build`,
-        site,
-        ...(snapshot && { ...snapshot, previewDraft: true }),
-      });
-      if (review) setPending({ review, draft, revision });
+      setPreparing(true);
+      try {
+        const snapshot = draft && articleSnapshot(draft, framework, "preview");
+        const review = await invoke<Review | null>({
+          action: `prepare${engine}Build`,
+          site,
+          ...(snapshot && { ...snapshot, previewDraft: true }),
+        });
+        if (review) setPending({ review, draft, revision });
+      } finally {
+        setPreparing(false);
+      }
     }, framework);
   }
 
@@ -151,7 +167,8 @@ export function LocalSiteBuild({
       {!dirty && !review && !active && (
         <PermalinkCheck key={JSON.stringify([site, revision])} site={site} framework={framework} invoke={invoke} disabled={disabled} />
       )}
-      {!review && !active && (
+      {preparing && <p role="status">{t("Checking site files and build tools…")}</p>}
+      {!review && !active && !preparing && (
         <>
           <button
             type="button"
@@ -159,7 +176,7 @@ export function LocalSiteBuild({
             disabled={disabled || dirty}
             onClick={() => prepare()}
           >
-            {framework === "astro"
+            {localTheme || fixedTool ? t("Review and build site") : framework === "astro"
               ? t("Choose Astro toolchain and review build")
               : t("Choose Hugo and review build")}
           </button>
@@ -168,7 +185,7 @@ export function LocalSiteBuild({
               {t("Review current article for site preview")}
             </button>
           )}
-          {framework === "astro" && (
+          {!localTheme && !fixedTool && framework === "astro" && (
             <>
               <p>
                 {t(
@@ -208,7 +225,8 @@ export function LocalSiteBuild({
             </p>
           )}
           <p>
-            {framework === "astro"
+            {direct ? t("Direct Astro builds run site code as your Windows user. It can access files and the network.") :
+            localTheme ? t("The local theme uses Markdown and local images. Site scripts are not executed.") : framework === "astro"
               ? t("Astro runs offline with read-only dependencies.")
               : t("Hugo HTTP requests and external commands are disabled.")}
           </p>
@@ -251,6 +269,11 @@ export function LocalSiteBuild({
             </ul>
           </details>
           {stale && <p role="alert">{t("The article or site changed. Cancel this review and review the build again.")}</p>}
+          {direct && <label className="inline approve">
+            <input type="checkbox" checked={trusted} disabled={disabled || stale}
+              onChange={event => setTrusted(event.target.checked)} />
+            {t("I trust this site and approve running Astro directly for this build.")}
+          </label>}
           <div className="blog-publish-actions">
             <button
               type="button"
@@ -263,7 +286,7 @@ export function LocalSiteBuild({
             <button
               type="button"
               className="ui-button ui-button--primary"
-              disabled={disabled || stale || (dirty && !review.previewArticle)}
+              disabled={disabled || stale || (direct && !trusted) || (dirty && !review.previewArticle)}
               onClick={() => finish(true)}
             >
               {review.previewArticle ? t("Confirm preview build") : t("Confirm local build")}
@@ -271,11 +294,13 @@ export function LocalSiteBuild({
           </div>
         </>
       )}
-      {status && status.state !== "idle" && (
+      {!preparing && !review && status && status.state !== "idle" && (
         <p role="status">
           {t(status.error
             ? messageForError(status.error, framework)
-            : status.state === "completed" && status.previewOnly
+            : status.state === "running" && (localTheme || fixedTool)
+              ? "Building a local copy of the site…"
+              : status.state === "completed" && status.previewOnly
               ? "Site preview build is ready"
               : messages[status.state])}
         </p>

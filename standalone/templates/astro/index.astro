@@ -1,0 +1,35 @@
+---
+import { getCollection } from "astro:content";
+import { HOME_PICKS } from "../lib/homepagePicks";
+import { siteName, entries, publicationDate, slug } from "../lib/site";
+const posts = entries(await getCollection("blog"));
+posts.sort((a, b) => Number(HOME_PICKS.includes(slug(b))) - Number(HOME_PICKS.includes(slug(a))) ||
+  publicationDate(b).localeCompare(publicationDate(a)) || a.id.localeCompare(b.id));
+const first = posts[0];
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{siteName}</title>
+    <link rel="stylesheet" href="/journal.css" is:inline>
+  </head>
+  <body>
+    <header><a href="/"><i></i>{siteName}</a><small>Astro</small></header>
+    <main>
+    {first ? <section class="lead"><a href={"/blog/" + slug(first) + "/"}>
+      {first.data.heroImage && <img alt="" src={first.data.heroImage} />}
+      <div><div class="byline">{publicationDate(first)}</div>
+        <h1>{first.data.title}</h1><p>{first.data.description}</p><strong>阅读全文 →</strong>
+      </div>
+    </a></section> : <h1>尚无公开文章</h1>}
+    <section id="archive">
+      <h2>文章归档</h2>
+      {posts.map(post => <a href={"/blog/" + slug(post) + "/"}>
+        <time>{publicationDate(post)}</time><span>{post.data.title}</span>
+        <small>{post.data.tags?.join(" · ")}</small>
+      </a>)}
+    </section></main>
+    <footer>{siteName}<a href="/">返回首页 ↑</a></footer>
+  </body>
+</html>

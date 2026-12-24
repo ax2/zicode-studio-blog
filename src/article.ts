@@ -10,6 +10,7 @@ export type Article = {
   category: string[];
   tags: string[];
   draft: boolean;
+  heroImage?: string;
   body: string;
 };
 
@@ -86,6 +87,7 @@ export function readArticle(text: string, path: string, framework: Framework = "
     category: strings(meta[fields.category]),
     tags: strings(meta.tags),
     draft: meta.draft === true,
+    ...(typeof meta.heroImage === "string" && { heroImage: meta.heroImage }),
     body: parts[4],
   };
   const custom = customAddress(meta, framework);
@@ -118,6 +120,12 @@ export function writeArticle(
     for (const key of ["urlSlug", "url", "permalink", "aliases"]) doc.delete(key);
   }
   let changed = copy;
+  // Keep non-string cover metadata and original YAML formatting until the author edits the cover.
+  if (next.heroImage !== undefined && next.heroImage !== (before?.heroImage ?? "")) {
+    if (next.heroImage) doc.set("heroImage", next.heroImage);
+    else doc.delete("heroImage");
+    changed = true;
+  }
   for (const key of [
     "title",
     "description",
