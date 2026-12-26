@@ -5,6 +5,7 @@ import { EditorialPosts } from "./EditorialPosts";
 import { EditorialPromotion } from "./EditorialPromotion";
 import { EditorialTerms, TermLimit } from "./EditorialTerms";
 import { EditorialTopics } from "./EditorialTopics";
+import { WeeklyPreview, type WeeklyInput } from "./WeeklyPreview";
 import type { PanelProps, Placement } from "./types";
 import "./editorial.css";
 
@@ -34,14 +35,14 @@ function edit(placement: Placement, area: Area, slugs: string[]) {
   return next;
 }
 
-function Placements({ value, posts, update }: PanelProps) {
+function Placements({ value, posts, update, weekly, loadWeekly, loadingWeekly }: PanelProps & WeeklyInput) {
   const [area, choose] = useState<Area | "promotion">("hero");
   const placement = value.placements;
   const names: Record<Area, string> = {
     hero: l("首页大卡", "Hero"), featured: l("更多推荐", "Featured"), pinned: l("首页列表置顶", "Pinned on homepage"),
     hidden: l("首页排除", "Homepage exclusions"), archive: l("归档置顶", "Archive pins"),
     related: l("文章页推荐", "Related articles"),
-    popular: l("热门文章", "Popular articles"), popularHidden: l("热门排除", "Popular exclusions"),
+    popular: l("热门优先", "Popular articles"), popularHidden: l("热门排除", "Popular exclusions"),
   };
   const notes: Record<Area, string> = {
     hero: l("选择一篇文章作为首页主推，重新选择会替换当前文章。", "Pick a single lead article. Selecting another replaces it."),
@@ -51,8 +52,8 @@ function Placements({ value, posts, update }: PanelProps) {
     archive: l("在文章归档顶部按顺序展示，最多 18 篇。可选所有公开文章，首页置顶和排除设置不影响归档。",
       "Pin up to 18 public articles at the top of the archive. Homepage pins and exclusions do not affect this list."),
     related: l("在文章详情中优先推荐，跳过正在阅读的文章。", "Prioritize these suggestions on article pages, skipping the current article."),
-    popular: l("手动安排热门榜的优先顺序。", "Prioritize articles in the popular list."),
-    popularHidden: l("这些文章不参与热门排行，不影响阅读数。", "Exclude posts from the popular list without changing view counts."),
+    popular: l("手选文章优先，剩余位置按线上周榜补齐。", "Manual picks come first. The weekly list fills remaining spots."),
+    popularHidden: l("从热门榜移除文章，不影响阅读数。首页排除不影响热门榜。", "Exclude posts from this list without changing views. Homepage exclusions do not apply."),
   };
   const slugs = area === "promotion" ? [] : selected(placement, area);
   const archiveFull = area === "archive" && slugs.length >= archiveLimit;
@@ -93,6 +94,8 @@ function Placements({ value, posts, update }: PanelProps) {
           {l("当前仅展示前 ", "Only the first ") + placement.popularLimit + l(" 篇，可调高热门文章数。", " are shown. Increase the popular count to show more.")}
         </p>}
       </div>
+      {(area === "popular" || area === "popularHidden") &&
+        <WeeklyPreview placement={placement} posts={posts} weekly={weekly} loadWeekly={loadWeekly} loadingWeekly={loadingWeekly} />}
       <EditorialPosts key={area} posts={archiveFull ? posts.filter(post => slugs.includes(post.slug)) : posts}
         selected={slugs} single={area === "hero"}
         empty={area === "hidden" || area === "popularHidden" ? l("没有排除文章", "No excluded articles") :
@@ -110,7 +113,7 @@ function Placements({ value, posts, update }: PanelProps) {
   </div>;
 }
 
-export function Editorial(props: PanelProps) {
+export function Editorial(props: PanelProps & WeeklyInput) {
   const { section, disabled } = props;
   return <fieldset className="ed-root" disabled={disabled} key={section}>
     {section === "placements" && <Placements {...props} />}
