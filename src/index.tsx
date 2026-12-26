@@ -56,6 +56,7 @@ export type Site = {
 };
 type ArticleSummary = {
   title: string;
+  lang?: string;
   description?: string;
   heroImage?: string;
   pubDate?: string;

@@ -3,7 +3,8 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { checkFiles, digest, fail, limits, mediaType, MiB, resolveFile, safeName } from "../files.mjs";
-import { inspectArticles, nonPublic, privateArticleOutputs } from "./articles.mjs";
+import { inspectArticles } from "./articles.mjs";
+import { hiddenPaths } from "./article-scope.mjs";
 
 // The relay handles complete static sites, independently of the small loopback demo.
 export const maxManifest = 12 * MiB;
@@ -48,76 +49,6 @@ export function validateManifest(manifest, channel, prefixes) {
     names.add(name);
     last = name;
   }
-}
-
-// Exclude stale generated pages, their dedicated assets and derived thumbnails before reading bytes.
-function hiddenPaths(list, usage) {
-  const hidden = new Set(), articles = new Set(), folders = [];
-  const routes = new Set(["/private/", "/blog/tag/私密/"]);
-  const prefix = list.framework === "astro" ? "public/" : "static/";
-  const section = list.framework === "astro" ? "blog" : list.collection.split("/").at(-1);
-  function asset(path) {
-    if (!path) return;
-    const name = fold(path.replace(/^\/+/, "").split(/[?#]/, 1)[0]);
-    hidden.add(name);
-    const { dir, name: stem } = posix.parse(name);
-    for (const ext of ["jpg", "jpeg", "png", "webp", "avif"]) hidden.add(posix.join(dir, stem + "." + ext));
-    hidden.add(posix.join(dir, "thumbs", stem + "-480.webp"));
-    hidden.add(posix.join(dir, "featured", stem + "-960.webp"));
-  }
-  for (const path of list.paths) {
-    const item = list.catalog?.[path];
-    if (!item) fail("blog_build_metadata");
-    if (!nonPublic(item, list.framework)) continue;
-    for (const output of privateArticleOutputs(list, path, item)) hidden.add(output);
-    articles.add(list.collection + "/" + path);
-    const stem = path.replace(/\.mdx?$/i, "").replace(/\/index$/, "");
-    for (const slug of new Set([stem, item.urlSlug].filter(Boolean))) {
-      const key = fold(slug.replace(/^\/+|\/+$/g, ""));
-      folders.push(section + "/" + key + "/", "images/" + key + "/", "heroes/" + key + "-hero");
-      routes.add("/" + section + "/" + key + "/");
-      hidden.add(section + "/" + key + ".html");
-    }
-    if (item.customUrl) {
-      const route = fold(item.customUrl.replace(/^\/+|\/+$/g, ""));
-      if (route) routes.add("/" + route + "/");
-      hidden.add(route);
-      hidden.add(route + ".html");
-      folders.push(route + "/");
-    }
-    asset(item.heroImage);
-  }
-  for (const [path, refs] of Object.entries(usage.used)) {
-    if (path.startsWith(prefix) && refs.length && refs.every(ref => articles.has(ref.replace(/:\d+$/, ""))))
-      asset(path.slice(prefix.length));
-  }
-  for (const path of usage.unused) {
-    if (path.startsWith(prefix + "uploads/")) asset(path.slice(prefix.length));
-  }
-  // A stale public feed, search index or listing can still contain the body of
-  // an excluded article. Flag explicit references without rewriting the output.
-  const needles = new Set();
-  for (const route of routes) {
-    for (const name of [route, encodeURI(route).toLowerCase()]) {
-      needles.add(name);
-      needles.add(name.slice(0, -1) + ".html");
-      for (const end of ['"', "'", "<", "?", "#"]) needles.add(name.slice(0, -1) + end);
-    }
-  }
-  const overlap = [...needles].reduce((n, value) => Math.max(n, value.length), 0);
-  return {
-    hidden: path => hidden.has(path) || folders.some(dir => path.startsWith(dir)),
-    check(path) {
-      if (!/\.(?:html?|xml|atom|rss|json)$/i.test(path)) return;
-      let tail = "";
-      return text => {
-        const value = tail + fold(text.replaceAll("\\/", "/"));
-        for (const needle of needles) if (value.includes(needle)) return true;
-        tail = value.slice(-overlap);
-        return false;
-      };
-    },
-  };
 }
 
 async function hashFile(file, size, signal, check, onMatch) {
@@ -180,7 +111,7 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
   const reason = path => {
     const name = fold(path);
     if (blocked(name) || name.split("/").some(part => part.startsWith("."))) return "protected";
-    if (hidden(name)) return "hidden";
+    if (hidden(path, name)) return "hidden";
     return null;
   };
   let dir, files, source, publicRoot;

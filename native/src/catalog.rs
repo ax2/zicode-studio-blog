@@ -18,6 +18,8 @@ pub(super) struct Summary {
     description: Option<String>,
     #[serde(rename = "heroImage", skip_serializing_if = "Option::is_none")]
     hero_image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lang: Option<String>,
     categories: Vec<String>,
     tags: Vec<String>,
     #[serde(rename = "urlSlug")]
@@ -95,6 +97,7 @@ fn summary(file: File, layout: site::Layout) -> Option<Summary> {
             .as_str().map(str::to_owned),
         description: doc["description"].as_str().map(str::to_owned),
         hero_image: doc["heroImage"].as_str().map(str::to_owned),
+        lang: doc["lang"].as_str().map(str::to_owned),
         categories: strings(&doc[layout.category_field()]),
         tags: strings(&doc["tags"]),
         url_slug: doc["urlSlug"]
@@ -146,6 +149,17 @@ mod tests {
             assert_eq!(found.custom_url.as_deref(), Some(url));
             assert_eq!(found.url_slug.as_deref(), Some("page"));
         }
+    }
+
+    #[test]
+    fn keeps_translation_language_separate_from_its_shared_slug() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"---\ntitle: Page\nlang: en\nslug: page-en\nurlSlug: page\ndraft: true\n---\n").unwrap();
+        file.rewind().unwrap();
+        let found = summary(file, site::Layout::Astro).unwrap();
+        assert_eq!(found.lang.as_deref(), Some("en"));
+        assert_eq!(found.url_slug.as_deref(), Some("page"));
+        assert!(found.draft);
     }
 
     #[test]

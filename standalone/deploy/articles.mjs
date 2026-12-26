@@ -7,14 +7,29 @@ export function nonPublic(item, framework) {
   return !!(isHidden(item, framework) || isPrivate(item) || Date.parse(item.pubDate) > Date.now());
 }
 
+// A language field alone does not tell us the site's default language. Infer
+// a prefix only for an Astro translation in the matching locale directory.
+export function articleLocation(list, path, item) {
+  const section = list.framework === "astro" ? "blog" : list.collection.split("/").at(-1);
+  const source = path.replace(/\.mdx?$/i, "").replace(/\/index$/, "");
+  const lang = item.lang?.trim().replaceAll("_", "-").toLowerCase();
+  const locale = list.framework === "astro" && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(lang) ? lang : "";
+  const prefix = locale && source.toLowerCase().startsWith(locale + "/") ? locale + "/" : "";
+  let stem = source.slice(prefix.length);
+  if (prefix && stem.toLowerCase().endsWith("." + lang)) stem = stem.slice(0, -lang.length - 1);
+  // Old workers may lack lang. Protect stale outputs under the locale too,
+  // but never infer a shared primary page from a filename alone.
+  const alias = list.framework === "astro" && /^([a-z]{2,3}(?:-[a-z0-9]{2,8})*)\/.+\.\1$/i.exec(source);
+  return { section, prefix, source, stem, locale: locale || (alias ? alias[1].toLowerCase() : "") };
+}
+
 // Only match an unambiguous local route. A Hugo site can use either pretty or
 // flat URLs. Do not infer a custom theme's routes by matching just the basename.
 function routes(list, path, item) {
   const custom = item.customUrl;
   if (custom && (!custom.startsWith("/") || custom.startsWith("//"))) return [];
-  const section = list.framework === "astro" ? "blog" : list.collection.split("/").at(-1);
-  const stem = path.replace(/\.mdx?$/i, "").replace(/\/index$/, "");
-  const base = custom ? custom.slice(1) : section + "/" + (item.urlSlug || stem);
+  const { section, prefix, stem } = articleLocation(list, path, item);
+  const base = custom ? custom.slice(1) : prefix + section + "/" + (item.urlSlug || stem);
   const route = base.replace(/\/$/, "");
   try {
     if (!route || /[%#]/u.test(route)) return [];

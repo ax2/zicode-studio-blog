@@ -176,6 +176,17 @@ export function publisher(site, config) {
   }
   return {
     info, prepare, confirm, cancel, progress: () => progress,
+    async settled() {
+      await task?.done;
+      return progress;
+    },
+    // Bind a separate CLI invocation to the exact base *and* source evidence,
+    // even when two commits generate byte-identical files.
+    reviewDigest() {
+      if (!review) fail("blog_publish_changed");
+      const { base, options, target, rollbackId } = review;
+      return digest(JSON.stringify([base.sequence, base.id, base.etag, base.current, target, rollbackId, options.input]));
+    },
     leave() {
       if (progress.phase === "scanning" || progress.phase === "review") cancel();
     },

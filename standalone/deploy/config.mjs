@@ -2,10 +2,11 @@ import { createPrivateKey, createPublicKey } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fail } from "../files.mjs";
+import { digest, fail, fingerprint } from "../files.mjs";
 import { policy } from "./manifest.mjs";
 import { httpsBase, storage } from "./storage.mjs";
 import { githubStorage } from "./github.mjs";
+import { githubRepository } from "./github-api.mjs";
 import { probePaths } from "./probe.mjs";
 import { pageProtection } from "./articles.mjs";
 import { sourceGuard } from "./source-guard.mjs";
@@ -17,9 +18,24 @@ function inside(parent, path) {
   return !rel || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep));
 }
 
+// A profile cannot opt into a shared login. Only the author command supplies
+// the callback, and only for two pinned personal repositories on GitHub.
+function loginOwner(options, role) {
+  const { sourceGuard, repositoryId } = options;
+  if (role !== "publisher" || options.offline || (options.provider ?? "github") !== "github" ||
+      options.protectArticles !== true || !sourceGuard || "credentials" in options ||
+      "credentials" in sourceGuard || !Number.isSafeInteger(repositoryId) || repositoryId < 1 ||
+      "endpoint" in options || "region" in options || "ca" in options) invalid();
+  const delivery = githubRepository(options.repository).toLowerCase();
+  const source = githubRepository(sourceGuard.repository).toLowerCase();
+  const owner = delivery.split("/")[0];
+  if (source === delivery || !source.startsWith(owner + "/")) invalid();
+  return owner;
+}
+
 // Secrets are read only by the configured process. No credentials in command lines,
 // website files, inherited child environments, editor preferences or browser RPC.
-export function configuration(path, role) {
+export function configuration(path, role, login) {
   try {
     const excluded = [project];
     function read(file, secret = false) {
@@ -29,9 +45,12 @@ export function configuration(path, role) {
           (secret && process.platform !== "win32" && (info.mode & 0o077))) invalid();
       return readFileSync(file);
     }
-    const options = JSON.parse(read(resolve(path)));
+    const profile = read(resolve(path));
+    const options = JSON.parse(profile);
     if (options.role !== role || !["receiver", "publisher"].includes(role)) invalid();
     if ("offline" in options && (typeof options.offline !== "boolean" || role !== "publisher")) invalid();
+    const owner = login === undefined ? null : loginOwner(options, role);
+    let shared;
     const { channel, exclude, region, endpoint } = options;
     if (typeof channel !== "string" || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(channel)) invalid();
     policy(exclude);
@@ -49,6 +68,11 @@ export function configuration(path, role) {
       if (options.sourceGuard !== undefined) {
         if (options.offline !== true && options.sourceGuard?.repositoryId === options.repositoryId) invalid();
         config.sourceGuard = sourceGuard(options.sourceGuard, config.sourceDir, options.offline, (file, root) => {
+          if (owner) {
+            if (inside(root, realpathSync(path))) invalid();
+            shared = login(owner);
+            return shared;
+          }
           if (!isAbsolute(file) || inside(root, realpathSync(file)) ||
               realpathSync.native(file) === realpathSync.native(options.credentials)) invalid();
           return JSON.parse(read(file, true));
@@ -88,12 +112,16 @@ export function configuration(path, role) {
     if (signingKey.asymmetricKeyType !== "ed25519" || !publishers.length ||
         publishers.some(key => key.equals(receiver)) ||
         !(role === "publisher" ? publishers.some(key => key.equals(identity)) : receiver.equals(identity))) invalid();
-    const credentials = JSON.parse(read(options.credentials, true));
+    const credentials = shared ?? JSON.parse(read(options.credentials, true));
     const provider = options.provider ?? "github";
     if (provider === "github") {
       if (endpoint || region || options.ca) invalid();
       const { repository, repositoryId } = options;
       const store = githubStorage({ channel, role, repository, repositoryId, credentials, exclude });
+      if (owner) {
+        const keys = [identity, receiver, ...publishers].map(key => key.export({ type: "spki", format: "pem" }));
+        config.authorProfile = fingerprint([digest(profile), config.sourceGuard.root, config.sourceDir, keys]);
+      }
       return { ...config, store, endpoint: "https://github.com/" + repository + "/", signingKey, publishers, receiver };
     }
     if (provider !== "s3" || options.repository || options.repositoryId) invalid();
