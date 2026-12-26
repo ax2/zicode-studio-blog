@@ -73,6 +73,8 @@
 .content-settings .cs-pick > button { color: var(--green); padding-inline: var(--cs-1); }
 .content-settings .cs-pick > button[aria-expanded=true] svg:last-child, .cs-up svg { transform: rotate(180deg); }
 .content-settings .cs-picker, .content-settings .cs-note { padding: var(--cs-3); border-radius: var(--radius); background: var(--surface); gap: var(--cs-2); }
+.content-settings .cs-picker input { flex: 1 1 10rem; }
+.content-settings .cs-picker select { flex: 1 0 6rem; width: auto; }
 .cs-picker .cs-scroll { max-height: 16rem; padding: var(--cs-1); }
 .content-settings .cs-note { font-size: 13px; color: var(--sub); }
 .content-settings .cs-panel { padding: var(--cs-4); border: 1px solid var(--rule); border-radius: var(--radius); gap: var(--cs-2); }
@@ -96,13 +98,20 @@
 .cs-plain { white-space: pre-wrap; }
 .cs-snippet { color: var(--green); font-size: 17px; }
 .content-settings .cs-map > div { border-bottom: 1px solid var(--rule); padding-block: var(--cs-2); justify-content: space-between; }
-.cs-map code { overflow-wrap: anywhere; }
+.cs-map .cs-map-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--cs-1) var(--cs-2); flex: 1; min-width: 0; }
+.cs-map-line b { color: var(--green); font-size: .9rem; }
+.cs-map code { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+.cs-map .text-btn { min-height: 2.5rem; padding-inline: var(--cs-2); }
+.cs-map .cs-unmatched { max-width: 40%; text-align: end; }
 @container content-settings (max-width: 43rem) {
   .cs-split, .cs-columns { grid-template-columns: minmax(0, 1fr); gap: var(--cs-4); }
   .content-settings .cs-list { max-height: 13rem; border-block: 1px solid var(--rule); }
 }
 @container content-settings (max-width: 26rem) {
   .content-settings .cs-search { flex-basis: 100%; }
+  .content-settings .cs-sources { width: 100%; }
+  .content-settings .cs-sources button { flex: auto; padding-inline: var(--cs-2); }
+  .cs-map .cs-unmatched { flex-basis: 100%; max-width: none; text-align: start; }
   .content-settings .cs-choice { padding-inline: var(--cs-2); }
   .content-settings .cs-bar { column-gap: var(--cs-2); }
 }

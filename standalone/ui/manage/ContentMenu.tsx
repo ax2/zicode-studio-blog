@@ -2,6 +2,7 @@ import { useState } from "react";
 import { l } from "../api";
 import { Icon } from "../Icon";
 import { destinations, localRoute, TargetPicker, validLink } from "./ContentTargets";
+import { MapRefresh } from "./SitemapPanel";
 import type { MenuItem, PanelProps } from "./types";
 
 type Location = "header" | "footer";
@@ -101,6 +102,7 @@ export function ContentMenu(props: PanelProps) {
         {offline && !item.hidden && <small className="cs-error" role="alert">
           {l("这个页面已下线。请修改地址或隐藏此项。", "This page is offline. Change the destination or hide this item.")}
         </small>}
+        <MapRefresh panel={props} />
         <TargetPicker key={location + index} targets={targets} onPick={target => {
           const previous = targets.find(entry => entry.href === item.href);
           const autoLabel = !item.label.trim() || item.label === previous?.title.slice(0, 60);

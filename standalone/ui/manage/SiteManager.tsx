@@ -171,6 +171,9 @@ export function SiteManager({ model, view, lock }: Props) {
         if (listing.current !== request) return;
         setOnline(next);
         if (next.stats) setLive(next.stats);
+      } catch (error) {
+        if (listing.current === request) setOnline(undefined);
+        throw error;
       } finally { setChecking(false); }
     });
   }
@@ -192,7 +195,8 @@ export function SiteManager({ model, view, lock }: Props) {
   });
   const health = checked ?? data?.health;
   const panel = value && data && { value, section, posts, builtins: data.builtins, origin: data.origin,
-    tagAliases: data.tagAliases, builtRoutes: health?.output.routes, update, disabled: readonly };
+    tagAliases: data.tagAliases, builtRoutes: health?.output.routes, builtCount: health?.output.sitemap,
+    liveMap: online, checkMap: data.canReadLive ? checkLive : undefined, checkingMap: checking, update, disabled: readonly };
   const summary = data && health && value && stats && { data, value, stats, live: !!live, health, go, busy, refresh };
   const found = (health?.errors.length ?? 0) + (health?.warnings.length ?? 0);
   return <section className="tool-page sm-shell" aria-label={l("站点管理", "Site manager")}>

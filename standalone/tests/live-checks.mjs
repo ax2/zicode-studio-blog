@@ -43,6 +43,7 @@ test("live scope compares by public URL, counts real zero and sends only fixed G
   const result = await liveChecks(site, posts, reader({}, log));
   assert.equal(result.articles, 2);
   assert.equal(result.sitemap, 3);
+  assert.deepEqual(result.routes, ["/", "/blog/first/", "/blog/second/"]);
   assert.equal(result.stats.views.first, 0);
   assert.equal(result.stats.extra, 1);
   assert.deepEqual(result.localOnly, { count: 1, slugs: ["new"] });
@@ -113,10 +114,27 @@ test("a mixed rollout shows incomplete coverage separately from local catalog dr
     "sitemap-0.xml": docs["sitemap-0.xml"].replace(two, origin + "/topics/"),
   }));
   assert.equal(result.mixed, true);
+  assert.equal(result.routes, undefined);
   assert.deepEqual(result.coverage.guide, { measured: 1, missing: ["first"] });
   assert.deepEqual(result.coverage.views, { measured: 1, missing: ["first"] });
   assert.deepEqual(result.coverage.sitemap, { measured: 1, missing: ["second"] });
   assert.equal(result.coverage.rss.measured, 2);
+});
+
+test("sitemap choices are bounded, preserve encoded paths and require a verified index", async t => {
+  const site = fixture(t);
+  const records = ["/blog/tag/Case/", "/blog/category/%E4%B9%A6/", ...Array.from({ length: 5000 }, (_, i) => "/article-" + i + "/")];
+  const xml = paths => "<urlset>" + paths.map(path => "<url><loc>" + origin + path + "</loc></url>").join("") + "</urlset>";
+  const log = [];
+  const result = await liveChecks(site, posts, reader({ "sitemap-0.xml": xml(records) }, log));
+  assert.equal(log.length, 7);
+  assert.equal(result.sitemap, 5002);
+  assert.equal(result.routes.length, 5000);
+  assert.deepEqual(result.routes.slice(0, 2), records.slice(0, 2));
+  for (const changes of [{ "sitemap-index.xml": "<broken>" }, { "sitemap-0.xml": xml(["/private/"]) },
+    { "sitemap-0.xml": xml(["/blog/tag/foo%2fbar/"]) }]) {
+    assert.equal((await liveChecks(site, posts, reader(changes))).routes, undefined);
+  }
 });
 
 const week = (changes = {}) => JSON.stringify({

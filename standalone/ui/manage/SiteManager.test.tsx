@@ -36,7 +36,7 @@ afterEach(() => {
   document.documentElement.lang = "";
 });
 
-function mount({ conflict = false, stale = false } = {}) {
+function mount({ conflict = false, stale = false, mixed = true } = {}) {
   const lock = vi.fn();
   const remote = { ...initial, seo: { ...initial.seo, siteTitle: "Remote copy" } };
   let proposed: SiteConfig;
@@ -56,7 +56,8 @@ function mount({ conflict = false, stale = false } = {}) {
       case "siteRevision": return remote;
       case "siteStatistics": return { views: {}, updated: null, extra: 1, otherSlugs: ["second"] };
       case "siteLiveChecks": return {
-        checked: "2023-01-01T12:00:00.000Z", sitemap: 6, articles: 2, mixed: true,
+        checked: "2023-01-01T12:00:00.000Z", sitemap: 6, articles: 2, mixed,
+        routes: mixed ? undefined : ["/", "/blog/", "/blog/first/", "/blog/second/", "/software/", "/blog/column/Daily/"],
         states: { search: "ok", sitemap: "ok", robots: "ok", index: "ok", views: "ok", rss: "unavailable", guide: "absent" },
         coverage: { sitemap: { measured: 1, missing: ["third"] }, views: { measured: 2, missing: [] } },
         stats: { views: { first: 0 }, updated: null }, onlineOnly: { count: 1, slugs: ["second"] },
@@ -170,6 +171,22 @@ it("shows unmatched statistics, existing columns and real sitemap entries", asyn
   click("View last build");
   expect(screen.getByText("Last sitemap build")).toBeTruthy();
   expect(screen.getByText("https://journal.example/blog/first/")).toBeTruthy();
+});
+
+it("shares one explicit live check between sitemap comparison and menu selection without writing", async () => {
+  const { actions } = mount({ mixed: false });
+  await ready();
+  click("SEO / GEO");
+  expect(actions.map(a => a.action)).toEqual(["siteSettings"]);
+  click("Check live sitemap");
+  await screen.findByText(/Live 6 ·/);
+  click("Differences");
+  expect(screen.getAllByText("Live only")).toHaveLength(4);
+  click("Menus");
+  click("Add item");
+  click("Choose a destination");
+  expect(screen.getByRole("button", { name: /Daily Column · Live/ })).toBeTruthy();
+  expect(actions.map(a => a.action)).toEqual(["siteSettings", "siteLiveChecks"]);
 });
 
 it("checks online coverage on demand, independently of the last build or live counts for local posts", async () => {

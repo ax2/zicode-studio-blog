@@ -120,17 +120,17 @@ it("renders a Markdown subset without executing HTML, loading resources or embed
 it("chooses known destinations by public URL, retains custom labels and filters hidden content", () => {
   render(switchTo("menu"));
   click("Add item");
-  click("Choose a page, article or topic");
+  click("Choose a destination");
   expect(screen.queryByText("Secret")).toBeNull();
   expect(screen.queryByText("Draft")).toBeNull();
   change("Search destinations", "first");
   click(/First post/);
   expect(draft().menu.header[1]).toEqual({ label: "First post", href: "/blog/first-post/", hidden: false });
   change("Label", "Selected");
-  click("Choose a page, article or topic");
+  click("Choose a destination");
   click(/Writing/);
   expect(draft().menu.header[1]).toMatchObject({ label: "Selected", href: "/topics/writing/" });
-  click("Choose a page, article or topic");
+  click("Choose a destination");
   click(/About me/);
   expect(draft().menu.header[1].href).toBe("/about/");
   expect(document.body.textContent).not.toContain("private/path.md");
@@ -188,7 +188,7 @@ it("previews author, structured summary, SEO metadata and noindex exclusions", (
   fireEvent.click(field("Generate llms.txt"));
   expect(draft().seo).toMatchObject({ siteTitle: "Journal", description: "Our research", author: "Authors", summary: "Technical reviews", llms: true });
   click("Add rule");
-  click("Choose a page, article or topic");
+  click("Choose a destination");
   click(/First post/);
   expect(field("Page path").value).toBe("/blog/first-post/");
   change("Title override", "First edition");

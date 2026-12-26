@@ -38,6 +38,10 @@ export type SiteSection = "overview" | "placements" | "topics" | "columns" | "ca
 export type PanelProps = {
   tagAliases?: TagAlias[];
   builtRoutes?: string[];
+  builtCount?: number;
+  liveMap?: LiveCheck;
+  checkMap?: () => void;
+  checkingMap?: boolean;
   value: SiteConfig; update(patch: Partial<SiteConfig>): void; posts: Post[];
   builtins: StaticPage[]; section: SiteSection; origin: string; disabled: boolean;
 };
@@ -48,6 +52,7 @@ export type Health = { errors: Finding[]; warnings: Finding[]; output: {
 } };
 export type Statistics = { views: Record<string, number>; updated: string | null; extra?: number; otherSlugs?: string[] };
 export type LiveCheck = {
+  routes?: string[];
   checked: string; mixed: boolean; sitemap?: number; articles?: number; stats?: Statistics;
   states: Record<"search" | "index" | "sitemap" | "rss" | "guide" | "robots" | "views", "ok" | "absent" | "invalid" | "unavailable">;
   coverage: Partial<Record<"sitemap" | "rss" | "guide" | "views", { measured: number; missing: string[] }>>;

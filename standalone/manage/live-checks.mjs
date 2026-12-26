@@ -50,7 +50,7 @@ async function read(origin, id, request) {
 
 function paths(text, field, origin) {
   const parser = new SaxesParser();
-  const stack = [], result = new Set();
+  const stack = [], result = new Map();
   const expected = field.split("/");
   let content = null, count = 0;
   parser.on("doctype", () => requireValid(false));
@@ -73,7 +73,7 @@ function paths(text, field, origin) {
       const url = content.trim();
       const entry = destination(url, origin);
       requireValid(url.startsWith(origin + "/") && !/[?#]/.test(url) && entry?.local && !result.has(entry.path));
-      result.add(entry.path);
+      result.set(entry.path, new URL(url).pathname);
       content = null;
     }
     stack.pop();
@@ -221,9 +221,13 @@ export async function liveChecks(site, posts, request = fetch) {
   const localOnly = catalog && [...local].filter(slug => !catalog.has(slug));
   const onlineOnly = slugs?.filter(slug => !local.has(slug));
   const difference = list => list && { count: list.length, slugs: list.slice(0, 100) };
+  // Keep the site's exact encoded path. Never fetch a URL found in the XML.
+  const sitemap = result.sitemap.value;
+  const routes = sitemap && result.index.state === "ok" && versions.size <= 1
+    ? [...sitemap.values()].slice(0, 5000) : undefined;
   return {
     checked: new Date().toISOString(), states, coverage, mixed: versions.size > 1,
-    articles: catalog?.size, sitemap: result.sitemap.value?.size, stats: counts && applyStats(posts, counts),
+    articles: catalog?.size, sitemap: sitemap?.size, routes, stats: counts && applyStats(posts, counts),
     localOnly: difference(localOnly), onlineOnly: difference(onlineOnly),
   };
 }

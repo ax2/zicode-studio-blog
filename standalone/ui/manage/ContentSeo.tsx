@@ -1,13 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { l } from "../api";
 import { Icon } from "../Icon";
 import { destinations, TargetPicker, validLink } from "./ContentTargets";
+import { pathKey, type Target } from "./map-targets";
+import { SitemapPanel } from "./SitemapPanel";
 import type { PanelProps, SeoRule, SeoSettings } from "./types";
-
-function pathKey(path: string) {
-  try { return decodeURIComponent(path).normalize("NFC").replace(/\/+$/, "") || "/"; }
-  catch { return path; }
-}
 
 function alternate(origin: string, href: string, rule?: SeoRule) {
   if (!rule?.canonical) return false;
@@ -28,13 +25,16 @@ export function ContentSeo(props: PanelProps) {
   const { seo } = value;
   const { rules } = seo;
   const [cursor, select] = useState(0);
-  const [filter, setFilter] = useState("");
-  const [built, showBuilt] = useState(false);
-  const [limit, setLimit] = useState(12);
+  const pathInput = useRef<HTMLInputElement>(null);
   const index = rules[cursor] ? cursor : 0;
   const active = rules[index];
-  const targets = destinations(props).filter(entry => localPath(entry.href));
-  const lookup = new Map(targets.map(target => [pathKey(target.href), target]));
+  const lookup = new Map<string, Target>();
+  for (const target of destinations(props)) {
+    if (!localPath(target.href)) continue;
+    const key = pathKey(target.href);
+    if (!lookup.has(key) || lookup.get(key)?.direct) lookup.set(key, target);
+  }
+  const targets = [...lookup.values()];
   const overrides = new Map(rules.filter(entry => localPath(entry.path)).map(entry => [pathKey(entry.path), entry]));
   const chosen = active && lookup.get(pathKey(active.path));
   const duplicate = active && rules.some((entry, i) => i !== index && pathKey(entry.path) === pathKey(active.path));
@@ -46,12 +46,6 @@ export function ContentSeo(props: PanelProps) {
   const excluded = chosen?.noindex || active?.noindex;
   const sitemap = Array.from(lookup.entries()).filter(([key, entry]) =>
     !entry.noindex && !overrides.get(key)?.noindex && !alternate(origin, entry.href, overrides.get(key)));
-  const pages = built ? (props.builtRoutes ?? []).map(href => {
-    const key = pathKey(href);
-    return [key, { title: lookup.get(key)?.title || key, href }] as const;
-  }) : sitemap;
-  const matches = pages.filter(([key, entry]) =>
-    ((!built && overrides.get(key)?.title || entry.title) + " " + entry.href + " " + key).toLowerCase().includes(filter.trim().toLowerCase()));
 
   function write(patch: Partial<SeoSettings>) {
     update({ seo: { ...seo, ...patch } });
@@ -59,10 +53,18 @@ export function ContentSeo(props: PanelProps) {
   function change(patch: Partial<SeoRule>) {
     write({ rules: rules.map((entry, i) => i === index ? { ...entry, ...patch } : entry) });
   }
-  function add() {
-    const path = targets.find(target => !overrides.has(pathKey(target.href)))?.href || "";
+  function add(path = targets.find(target => !overrides.has(pathKey(target.href)))?.href || "") {
     write({ rules: [...rules, { path, title: "", description: "", canonical: "", noindex: false }] });
     select(rules.length);
+  }
+  function edit(path: string) {
+    const existing = rules.findIndex(rule => pathKey(rule.path) === pathKey(path));
+    if (existing === -1) add(path);
+    else select(existing);
+    requestAnimationFrame(() => {
+      pathInput.current?.focus({ preventScroll: true });
+      pathInput.current?.scrollIntoView?.({ block: "center" });
+    });
   }
   function remove() {
     write({ rules: rules.filter((_, i) => i !== index) });
@@ -104,7 +106,7 @@ export function ContentSeo(props: PanelProps) {
 
     <div className="cs-bar cs-divider">
       <h3>{l("单页 SEO", "Page overrides")} · {rules.length}</h3>
-      <button type="button" className="btn cs-last" onClick={add}><Icon name="add" size={16} />{l("添加规则", "Add rule")}</button>
+      <button type="button" className="btn cs-last" onClick={() => add()}><Icon name="add" size={16} />{l("添加规则", "Add rule")}</button>
     </div>
     <div className="cs-columns">
       {active && <div className="cs-stack">
@@ -114,7 +116,7 @@ export function ContentSeo(props: PanelProps) {
           </select>
         </label>
         <label className="cs-field">{l("站内路径", "Page path")}
-          <input required maxLength={1024} spellCheck={false} value={active.path} aria-invalid={pathError}
+          <input ref={pathInput} required maxLength={1024} spellCheck={false} value={active.path} aria-invalid={pathError}
             onChange={event => change({ path: event.target.value })} placeholder="/about/" />
         </label>
         {pathError && <small role="alert" className="cs-error">{duplicate
@@ -154,27 +156,6 @@ export function ContentSeo(props: PanelProps) {
       </div>
     </div>
 
-    <div className="cs-bar cs-divider">
-      <h3>{built ? l("上次构建的站点地图", "Last sitemap build") : l("站点地图预览", "Sitemap preview")}</h3>
-      <small>{built ? pages.length : l("可索引", "Indexable") + " " + sitemap.length + " / " + lookup.size}</small>
-      {!!props.builtRoutes?.length && <button type="button" className="text-btn" onClick={() => { showBuilt(!built); setLimit(12); }}>
-        {built ? l("查看草稿预览", "View draft preview") : l("查看构建结果", "View last build")}</button>}
-      <label className="cs-search"><Icon name="search" size={16} />
-        <input type="search" value={filter} aria-label={l("筛选站点地图", "Filter sitemap")} placeholder={l("搜索标题或路径", "Search title or path")}
-          onChange={event => { setFilter(event.target.value); setLimit(12); }} />
-      </label>
-    </div>
-    <small>{built ? l("来自上次本机构建的 sitemap-0.xml，最多显示 5,000 条。修改草稿不会更改这些地址。",
-      "From the last local sitemap-0.xml, up to 5,000 entries. Draft changes do not affect these URLs.") :
-      l("仅预览已知的首页、公开页面、文章和站内专题，最终收录范围请核对构建后的 sitemap。",
-      "Shows known home, public pages, articles and local topics. Check the generated sitemap for full coverage.")}</small>
-    <div className="cs-map cs-scroll" role="group" aria-label={l("可索引地址", "Indexable URLs")}>
-      {matches.slice(0, limit).map(([key, entry]) =>
-        <div key={key}><span>{!built && overrides.get(key)?.title || entry.title}</span><code>{url(origin, entry.href)}</code></div>)}
-      {!matches.length && <small>{l("没有匹配的可索引地址", "No indexable matches")}</small>}
-      {matches.length > limit && <button type="button" className="text-btn" onClick={() => setLimit(limit + 30)}>
-        {l("显示更多", "Show more")} · {matches.length - limit}
-      </button>}
-    </div>
+    <SitemapPanel panel={props} draft={sitemap} lookup={lookup} overrides={overrides} edit={edit} />
   </div>;
 }
