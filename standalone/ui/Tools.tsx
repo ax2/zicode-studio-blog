@@ -226,7 +226,7 @@ export function Tools({ model, view, locale }: Props & { locale(language: string
       {view.panel === "images" && <Images model={model} view={view} />}
       {view.panel === "sync" && <Sync model={model} />}
       {view.panel === "settings" && <Settings model={model} locale={locale} />}
-      {view.panel === "publish" && <Publishing model={model} />}
+      {view.panel === "publish" && <Publishing model={model} openArticle={view.openArticle} />}
     </div></div>
   </section>;
 }

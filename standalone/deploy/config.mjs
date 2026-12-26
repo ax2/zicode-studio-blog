@@ -7,6 +7,8 @@ import { policy } from "./manifest.mjs";
 import { httpsBase, storage } from "./storage.mjs";
 import { githubStorage } from "./github.mjs";
 import { probePaths } from "./probe.mjs";
+import { pageProtection } from "./articles.mjs";
+import { sourceGuard } from "./source-guard.mjs";
 
 const invalid = () => fail("blog_deploy_config");
 const project = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
@@ -34,14 +36,31 @@ export function configuration(path, role) {
     if (typeof channel !== "string" || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(channel)) invalid();
     policy(exclude);
     const config = { channel, exclude };
+    if (options.protectArticles !== undefined) {
+      pageProtection(options.protectArticles);
+      config.protectArticles = options.protectArticles;
+    }
     if (role === "publisher") {
       if ("probePaths" in options || "publicUrl" in options || "probeCA" in options) invalid();
       if (!isAbsolute(options.sourceDir)) invalid();
       config.sourceDir = realpathSync(options.sourceDir);
       excluded.push(config.sourceDir);
       if (inside(config.sourceDir, realpathSync(path))) invalid();
+      if (options.sourceGuard !== undefined) {
+        if (options.offline !== true && options.sourceGuard?.repositoryId === options.repositoryId) invalid();
+        config.sourceGuard = sourceGuard(options.sourceGuard, config.sourceDir, options.offline, (file, root) => {
+          if (!isAbsolute(file) || inside(root, realpathSync(file)) ||
+              realpathSync(file) === realpathSync(options.credentials)) invalid();
+          return JSON.parse(read(file, true));
+        });
+        // For a nested site, keep the profile and all delivery secrets out of
+        // the parent source repository too.
+        if (inside(config.sourceGuard.root, realpathSync(path))) invalid();
+        excluded.push(config.sourceGuard.root);
+      }
       if (options.offline === true) return config;
     } else {
+      if (options.sourceGuard !== undefined) invalid();
       if (!isAbsolute(options.root) || !Number.isInteger(options.port) || options.port < 1024 || options.port > 65535)
         invalid();
       config.root = realpathSync(options.root);

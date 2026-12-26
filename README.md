@@ -93,6 +93,8 @@ bun run dev --astro $tools
 
 如需在 Windows 上启用已有站点的真实 GitHub 同步，先确认该站点仓库的推送是否会触发部署。**只有明确允许连接该仓库时才使用** `bun run dev --github-site D:\sites\trusted-blog`。站点根目录须包含自己的 `.git` 目录，已配置相同的 GitHub HTTPS 拉取和推送地址及对应上游分支。工作台不创建远端，不采集 Git 密码。可查看差异、审核、确认推送、重试、核对已推送提交并查看已有 Actions 运行链接。核对提交不会手动触发工作流。仓库已有的推送触发器仍可能上线。
 
+在“服务器拉取”中可以离线查找漏建、重复或早于源文件的文章页面，按标题和路径搜索后直接定位到编辑器。按需启用[源码版本核对和已发布页面保护](docs/https-delivery.md#核对文章和源码)，站点位于 Git 仓库的一级子目录时也可使用。
+
 文章源码同步、确认交付和桌面集成分开授权。私有仓库中转不会修改源码仓库、推送工作区改动或调用 SSH。凭据只从启动配置引用的外部文件读取。仅有服务器本机回读时不表示公网已验收。真实站点和两机验收继续由 [#2](https://github.com/ax2/zicode-studio-blog/issues/2) 与 [#3](https://github.com/ax2/zicode-studio-blog/issues/3) 跟踪。
 
 ## 独立开发和测试

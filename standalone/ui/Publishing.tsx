@@ -60,7 +60,7 @@ function LivePage({ url, close }: { url: string; close(): void }) {
   </dialog>;
 }
 
-export function Publishing({ model }: { model: BlogWorkspace }) {
+export function Publishing({ model, openArticle }: { model: BlogWorkspace; openArticle?: (path: string) => void }) {
   const { root, site, busy, dirty, run, revision, currentBuild: build, edit, previewBuildId, framework } = model;
   const [live, setLive] = useState<Live>();
   const [local, setLocal] = useState(false);
@@ -115,7 +115,7 @@ export function Publishing({ model }: { model: BlogWorkspace }) {
       <button aria-pressed={!local} onClick={() => setLocal(false)}>{l("服务器拉取", "Server pull")}</button>
       <button aria-pressed={local} onClick={() => setLocal(true)}>{l("本机模拟", "Local simulation")}</button>
     </div>}
-    {!simulation && live?.deployment && <Deployment site={root} channel={live.deployment} blocked={!!blocked}
+    {!simulation && live?.deployment && <Deployment site={root} channel={live.deployment} blocked={!!blocked} openArticle={openArticle}
       buildId={build?.previewId ? undefined : build?.id ?? undefined} output={output} />}
     {simulation && <section className="live-card">
       <div className="live-heading"><Icon name="globe" size={22} /><h2>{l("本机模拟站点", "Local live site")}</h2>

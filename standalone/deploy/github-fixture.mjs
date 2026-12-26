@@ -50,7 +50,7 @@ export async function githubFixture(root, tls = localCertificate(root), channel 
       calls.push({ role, path, method });
       if (behavior.redirect) return res.writeHead(302, { location: "https://unreachable.invalid/" }).end();
       if (behavior.limited) return finish(429);
-      if (write && (role === "receiver") !== path.startsWith("/deployments")) return finish(403);
+      if (write && (role === "source" || (role === "receiver") !== path.startsWith("/deployments"))) return finish(403);
       if (path === "" && !write) return finish(200, metadata);
       if (path === "/git/ref/heads/main" && !write) {
         if (behavior.missingDefault) return finish(404);
@@ -135,8 +135,11 @@ export async function githubFixture(root, tls = localCertificate(root), channel 
     return { channel, endpoint: api.url + repository + "/", store, signingKey: pair.privateKey,
       receiver: site.publicKey, publishers: authors.map(item => item.publicKey) };
   };
+  const sourceToken = randomBytes(32).toString("hex");
+  identities.set("Bearer " + sourceToken, "source");
   return {
     gitRoot, close: api.close, calls, deployments, behavior, metadata,
+    source: { read: () => ({ token: sourceToken }), transport: { base: api.url.slice(0, -1), ca: tls.cert } },
     authors: authors.map(pair => client("publisher", pair)),
     server: { ...client("receiver", site), root: join(root, "live"), port: 0 },
   };

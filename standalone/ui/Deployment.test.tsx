@@ -37,7 +37,8 @@ function fixture(online = true, overrides: object = {}) {
   }));
   return {
     calls,
-    render: () => render(<Deployment site="test" channel={{ ...channel, online }} output blocked={false} />),
+    render: (openArticle?: (path: string) => void) =>
+      render(<Deployment site="test" channel={{ ...channel, online }} output blocked={false} openArticle={openArticle} />),
     remote: (value: object) => { status = value; },
   };
 }
@@ -64,6 +65,61 @@ it("keeps unconfigured review local, shows exclusions and never offers submissio
   fireEvent.click(page.getByText("Done"));
   await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
   expect(test.calls.map(c => c.action)).toEqual(["deploymentProgress", "prepareDeployment", "cancelDeployment"]);
+});
+
+it("filters and pages the local article report and cancels review before opening an article", async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    path: i + ".md", title: "Note " + i, output: "blog/" + i + "/index.html", state: "included",
+  }));
+  const test = fixture(true, {
+    blocked: true, coverageBlocked: true,
+    articles: { counts: { included: 12, missing: 1, review: 1, hidden: 1 }, rows: [
+      ...rows, { path: "away.md", title: "Away", state: "missing", output: "blog/coast/index.html" },
+      { path: "map.md", title: "Map", state: "review", reason: "stale" },
+      { path: "draft.md", title: "Draft", state: "hidden" },
+    ] },
+  });
+  const open = vi.fn();
+  const page = test.render(open);
+  await page.findByText("No release yet");
+  fireEvent.click(page.getByText("Review prebuilt files"));
+  expect((await page.findByRole("alert")).textContent).toMatch(/Resolve missing/);
+  expect(page.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(page.getByText("View all"));
+  expect(page.getByText("1–12 / 15")).toBeTruthy();
+  fireEvent.click(page.getByRole("button", { name: "Next" }));
+  expect(page.getByText("13–15 / 15")).toBeTruthy();
+  expect(page.getByText("Source is newer")).toBeTruthy();
+  fireEvent.click(page.getByRole("button", { name: /1 Missing/ }));
+  const input = page.getByLabelText("Filter articles");
+  fireEvent.change(input, { target: { value: "Draft" } });
+  expect(page.getByText("No matching articles")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "COAST" } });
+  expect(page.getByText("1–1 / 1")).toBeTruthy();
+  fireEvent.click(page.getByText("All"));
+  expect(page.getByText("1–12 / 15")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "away.md" } });
+  fireEvent.click(page.getByRole("button", { name: "Open article Away" }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith("away.md"));
+  expect(page.queryByRole("dialog")).toBeNull();
+  expect(test.calls.map(c => c.action).filter(a => /cancel|confirm/i.test(a))).toEqual(["cancelDeployment"]);
+});
+
+it("shows the reason for blocking a dirty source and protected page removal", async () => {
+  const test = fixture(true, {
+    blocked: true, protectedPages: ["blog/old/index.html"],
+    sourceCheck: { state: "dirty", head: version, expected: "main", branch: "main", remote: "github",
+      changes: { articles: 2, assets: 0, site: 0, other: 1 }, untracked: 1, changed: 3, blocked: true },
+  });
+  const page = test.render();
+  await page.findByText("No release yet");
+  fireEvent.click(page.getByText("Review prebuilt files"));
+  await page.findByText("Uncommitted source changes");
+  expect(page.getByText(/Untracked articles 1/)).toBeTruthy();
+  expect(page.getByText(/Protected page removal blocked/)).toBeTruthy();
+  expect(page.getByText(/Check the source branch/)).toBeTruthy();
+  expect(page.queryByRole("checkbox")).toBeNull();
+  expect(page.queryByText("Submit release")).toBeNull();
 });
 
 it("submits only a checked review tied to the current site and distinguishes pending from public verification", async () => {

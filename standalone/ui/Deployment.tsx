@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { explain, invoke, l, readableTime, type Action } from "./api";
 import { Icon } from "./Icon";
+import { ArticleChecklist, SourceSummary, type ArticleAudit, type SourceCheck } from "./ArticleChecklist";
 
 export type Channel = { channel: string; online: boolean; host?: string };
 type Status = {
@@ -14,6 +15,8 @@ type Review = {
   target: string; source: string; sourcePath?: string; rollback: boolean; totalBytes: number; uploadBytes: number;
   skipped?: { protected: number; hidden: number; unsupported: number };
   flagged?: string[];
+  articles?: ArticleAudit; sourceCheck?: SourceCheck; blocked?: boolean; coverageBlocked?: boolean;
+  protectedPages?: string[];
   files: { path: string; change: "added" | "changed" | "same"; bytes: number; sha256: string }[];
   removed: string[];
 };
@@ -21,7 +24,8 @@ type Job = Review | {
   phase: "idle" | "scanning" | "uploading" | "submitting" | "submitted" | "error";
   completed?: number; total?: number; error?: string;
 };
-type Props = { site: string; channel: Channel; blocked: boolean; buildId?: string; output: boolean };
+type Props = { site: string; channel: Channel; blocked: boolean; buildId?: string; output: boolean;
+  openArticle?: (path: string) => void };
 const short = (id?: string) => id?.slice(0, 12) || "—";
 const size = (bytes: number) => bytes < 1024 ? bytes + " B" :
   bytes < 1048576 ? (bytes / 1024).toFixed(1) + " KiB" : (bytes / 1048576).toFixed(1) + " MiB";
@@ -62,8 +66,8 @@ function FileList({ files, removed }: { files?: Review["files"]; removed?: strin
   </>;
 }
 
-function ReviewSheet({ channel, review, disabled, dismiss, submit }: {
-  channel: Channel; review: Review; disabled: boolean; dismiss(): void; submit(): void;
+function ReviewSheet({ channel, review, disabled, dismiss, submit, edit }: {
+  channel: Channel; review: Review; disabled: boolean; dismiss(): void; submit(): void; edit?: (path: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [approved, approve] = useState(false);
@@ -75,7 +79,7 @@ function ReviewSheet({ channel, review, disabled, dismiss, submit }: {
   }, [review.expires]);
   const { files, removed, source, skipped, current, target, rollback } = review;
   const changes = files.filter(file => file.change !== "same").length;
-  const canSend = channel.online && current !== target && !review.flagged?.length;
+  const canSend = channel.online && current !== target && !review.flagged?.length && !review.blocked;
   return <dialog className="review-dialog release-sheet" ref={ref} aria-labelledby="release-title"
     onCancel={event => { event.preventDefault(); dismiss(); }}>
     <header><h2 id="release-title">{rollback ? l("核对回退版本", "Review rollback") : l("核对交付清单", "Review delivery")}</h2>
@@ -85,6 +89,18 @@ function ReviewSheet({ channel, review, disabled, dismiss, submit }: {
       <div><b>{size(review.totalBytes)}</b><small>{l("完整版本", "Release size")}</small></div>
       {channel.online && <div><b>{size(review.uploadBytes)}</b><small>{l("预计上传", "New data")}</small></div>}
     </div>
+    {!!review.articles?.rows.length && <ArticleChecklist audit={review.articles} disabled={disabled} edit={edit} />}
+    {review.coverageBlocked && <p className="notice" role="alert">
+      {l("请先核对缺失或待复查的文章，重新构建后再交付。", "Resolve missing or uncertain articles and rebuild before delivery.")}
+    </p>}
+    {review.sourceCheck && <SourceSummary source={review.sourceCheck} />}
+    {channel.online && review.sourceCheck?.blocked && <p className="notice" role="alert">
+      {l("请在源码仓库核对分支、提交和上游版本后重新检查。", "Check the source branch, commits and upstream revision, then review again.")}
+    </p>}
+    {!!review.protectedPages?.length && <div role="alert">
+      {l("已阻止移除受保护的页面", "Protected page removal blocked")} · {review.protectedPages.length}
+      <FileList removed={review.protectedPages} />
+    </div>}
     <dl>
       <dt>{l("交付目标", "Destination")}</dt><dd>{channel.online ? channel.host + " / " + channel.channel : l("仅在本机预检", "Local check only")}</dd>
       <dt>{l("来源", "Source")}</dt><dd>{rollback ? l("上一份已核验版本", "Previous verified release") :
@@ -104,7 +120,7 @@ function ReviewSheet({ channel, review, disabled, dismiss, submit }: {
       <summary>{l("查看文件", "Inspect files")} · {changes} {l("项新增或更新", "new or changed")}</summary>
       <FileList files={files} />
     </details>
-    {removed.length > 0 && <details open><summary>{l("切换后将移除", "Removed after activation")} · {removed.length}</summary>
+    {removed.length > 0 && <details open={!review.protectedPages?.length}><summary>{l("切换后将移除", "Removed after activation")} · {removed.length}</summary>
       <FileList removed={removed} /></details>}
     {!channel.online && <p className="hint">{l("本次没有连接中转服务，没有上传文件。", "Local check only. Nothing was uploaded.")}</p>}
     {current === target && <p className="verified">{l("与当前版本相同，无需交付。", "Already active. No delivery needed.")}</p>}
@@ -118,7 +134,7 @@ function ReviewSheet({ channel, review, disabled, dismiss, submit }: {
   </dialog>;
 }
 
-export function Deployment({ site, channel, blocked, buildId, output }: Props) {
+export function Deployment({ site, channel, blocked, buildId, output, openArticle }: Props) {
   const [status, setStatus] = useState<Status>();
   const [job, setJob] = useState<Job>({ phase: "idle" });
   const [requesting, setRequesting] = useState(false);
@@ -143,6 +159,7 @@ export function Deployment({ site, channel, blocked, buildId, output }: Props) {
         const value = await invoke<Status>({ action: "deploymentStatus", site });
         if (generation.current === id) setStatus(value);
       }
+      return generation.current === id;
     } catch (reason) {
       if (id === generation.current) {
         setError(reason instanceof Error ? reason.message : l("读取失败", "Read failed"));
@@ -212,6 +229,9 @@ export function Deployment({ site, channel, blocked, buildId, output }: Props) {
     {!online && <details><summary>{l("如何连接中转存储", "Connect a relay")}</summary>
       <p>{l("建议使用独立的私有 GitHub 仓库。通过 --delivery 为本站加载配置，服务器会主动拉取，无需从本机登录。配置步骤见 docs/https-delivery.md。", "Use a private GitHub repository and load the site profile with --delivery. The server pulls independently. See docs/https-delivery.md.")}</p></details>}
     {review && <ReviewSheet key={review.confirmationId} review={review} channel={channel} disabled={disabled}
+      edit={openArticle && (async path => {
+        if (await request("cancelDeployment")) openArticle(path);
+      })}
       dismiss={() => void request("cancelDeployment")} submit={() => void request("confirmDeployment",
         { confirmationId: review.confirmationId, approved: true })} />}
   </section>;

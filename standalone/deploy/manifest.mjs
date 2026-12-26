@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { checkFiles, digest, fail, limits, mediaType, MiB, resolveFile, safeName } from "../files.mjs";
-import { isHidden } from "../visibility.mjs";
+import { inspectArticles, nonPublic, privateArticleOutputs } from "./articles.mjs";
 
 // The relay handles complete static sites, independently of the small loopback demo.
 export const maxManifest = 12 * MiB;
@@ -68,8 +68,8 @@ function hiddenPaths(list, usage) {
   for (const path of list.paths) {
     const item = list.catalog?.[path];
     if (!item) fail("blog_build_metadata");
-    if (!isHidden(item, list.framework) && !(Date.parse(item.pubDate) > Date.now()) &&
-        !item.tags?.some(tag => tag.trim() === "私密")) continue;
+    if (!nonPublic(item, list.framework)) continue;
+    for (const output of privateArticleOutputs(list, path, item)) hidden.add(output);
     articles.add(list.collection + "/" + path);
     const stem = path.replace(/\.mdx?$/i, "").replace(/\/index$/, "");
     for (const slug of new Set([stem, item.urlSlug].filter(Boolean))) {
@@ -212,5 +212,6 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
   validateManifest(manifest, channel, exclude);
   const raw = Buffer.from(JSON.stringify(manifest));
   if (raw.length > maxManifest) fail("blog_publish_too_large");
-  return { dir, publicRoot, manifest, raw, id: digest(raw), skipped, flagged, input: digest(JSON.stringify(list.catalog)) };
+  const { articles, input } = await inspectArticles(site, list, files, dir, source === "external", signal);
+  return { dir, publicRoot, manifest, raw, id: digest(raw), skipped, flagged, articles, input };
 }

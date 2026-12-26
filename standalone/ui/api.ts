@@ -44,6 +44,7 @@ export function explain(error: unknown) {
     blog_publish_too_large: l("站点超出 5,000 个文件或 256 MiB 的模拟发布上限。", "Site exceeds 5,000 files or 256 MiB."),
     blog_build_review_changed: l("文件已变化，请重新构建后再核对。", "The files changed. Build again before reviewing."),
     blog_deploy_config: l("请检查启动时指定的中转配置和站点目录。", "Check the delivery profile and site folder."),
+    blog_deploy_articles: l("此版本会移除受保护的文章页。线上仍保留上一版，请补齐后重新构建。", "Protected article pages would be removed. The previous site is unchanged. Restore the pages and rebuild."),
     blog_deploy_too_large: l("请缩小交付范围。最多 25,000 个文件、总计 4 GiB，单个文件 100 MiB，清单 12 MiB。", "Reduce the release to 25,000 files, 4 GiB total, 100 MiB per file and a 12 MiB manifest."),
     blog_deploy_busy: l("已有交付任务在运行，请稍后刷新。", "A delivery is in progress. Refresh shortly."),
     blog_deploy_cancelled: l("已取消，未提交发布指令。", "Cancelled before submitting a release."),

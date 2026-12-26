@@ -4,6 +4,8 @@ import { compareFiles, digest, fail, jsonFile, resolveFile, writeJson } from "..
 import { isDigest, releaseSnapshot } from "./manifest.mjs";
 import { command, envelope, parallel, publicStatus, readManifest, remoteStatus, validity } from "./protocol.mjs";
 import { writeOnce } from "./storage.mjs";
+import { removedArticles } from "./articles.mjs";
+import { approvalInput, inspectSource } from "./source-guard.mjs";
 
 function errorCode(reason) {
   if (reason?.name === "TimeoutError") return "blog_deploy_timeout";
@@ -83,23 +85,28 @@ export function publisher(site, config) {
       const base = online ? await status(signal) : { current: null };
       if (base.state === "pending") fail("blog_deploy_pending");
       const previous = base.current ? (await readManifest(config, base.current, signal)).files : [];
-      let manifest, target, skipped, sourcePath, flagged;
+      let manifest, target, skipped, sourcePath, flagged, articles, sourceCheck, protectedPages;
       if (rollbackId != null) {
         if (!online || !isDigest(rollbackId) || rollbackId !== base.previous) fail("blog_publish_changed");
         manifest = await readManifest(config, rollbackId, signal);
         target = rollbackId;
       } else {
         const snapshot = await releaseSnapshot(site, options, config, signal);
-        ({ manifest, skipped, flagged, dir: sourcePath, id: target } = snapshot);
-        options.input = snapshot.input;
+        ({ manifest, skipped, flagged, articles, dir: sourcePath, id: target } = snapshot);
+        sourceCheck = await inspectSource(site, articles.rows, config.sourceGuard, signal);
+        options.input = approvalInput(snapshot.input, sourceCheck);
+        protectedPages = removedArticles(previous.map(file => file.path), manifest.files, config.protectArticles);
       }
       signal.throwIfAborted();
       const { pending, ...diff } = changes(previous, manifest.files);
       const confirmationId = randomUUID();
       const expires = Date.now() + 15 * 60 * 1000;
-      if (online && base.current !== target && !flagged?.length)
+      const coverageBlocked = !!(config.protectArticles && articles && (articles.counts.missing || articles.counts.review));
+      const blocked = !!(flagged?.length || sourceCheck?.blocked || protectedPages?.length || coverageBlocked);
+      if (online && base.current !== target && !blocked)
         review = { confirmationId, expires, base, options, target, rollbackId, pending, manifest };
       return { phase: "review", confirmationId, expires, current: base.current, target,
+        articles, sourceCheck, protectedPages, blocked, coverageBlocked,
         rollback: !!rollbackId, source: manifest.source, sourcePath, skipped, flagged, ...diff,
         uploadBytes: rollbackId ? 0 : pending.reduce((sum, file) => sum + file.bytes, 0) };
     });
@@ -116,7 +123,9 @@ export function publisher(site, config) {
       if ((latest?.id ?? null) !== base.id || latest?.etag !== base.etag) fail("blog_publish_changed");
       const recheck = async () => {
         const snapshot = await releaseSnapshot(site, options, config, signal);
-        if (snapshot.id !== target || snapshot.input !== options.input || snapshot.flagged.length)
+        const source = await inspectSource(site, snapshot.articles.rows, config.sourceGuard, signal);
+        if (snapshot.id !== target || approvalInput(snapshot.input, source) !== options.input || source?.blocked ||
+            snapshot.flagged.length || (config.protectArticles && (snapshot.articles.counts.missing || snapshot.articles.counts.review)))
           fail("blog_publish_changed");
         return snapshot;
       };

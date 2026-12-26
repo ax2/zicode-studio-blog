@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,9 @@ import { listen } from "../http.mjs";
 import { localCertificate } from "../origin.mjs";
 import { seedSite, starterSites } from "../sites.mjs";
 import { workspace } from "../workspace.mjs";
+import { git } from "../sync.mjs";
+import { inspectArticles, pageProtection } from "../deploy/articles.mjs";
+import { inspectSource, sourceGuard } from "../deploy/source-guard.mjs";
 import { configuration } from "../deploy/config.mjs";
 import { releaseSnapshot, validateManifest } from "../deploy/manifest.mjs";
 import { fixture } from "../deploy/fixture.mjs";
@@ -71,6 +74,159 @@ async function submit(writer, options = { external: true }) {
   await wait(writer, "submitted");
   return review;
 }
+
+test("article inventory is local, flags duplicate routes and recognizes custom, flat and non-public output", async () => {
+  const site = siteFixture(mkdtempSync(join(scratch, "articles-")));
+  const append = (path, entry) => { site.paths.push(path); site.catalog[path] = entry; };
+  append("two.md", { title: "Two", urlSlug: "二" });
+  append("guide.md", { title: "Guide", customUrl: "/guides/one/" });
+  append("not-built.md", { title: "Missing" });
+  append("unsafe.md", { title: "Unexpected", customUrl: "https://example.org" });
+  append("later.md", { title: "Later", pubDate: "2999-12-31" });
+  append("archived.md", { title: "Archived", offline: true });
+  writeNew(site.output, "guides/one/index.html", "guide");
+  writeNew(site.output, "blog/later.html", "not public");
+  const result = await releaseSnapshot(site, { external: true }, { channel: "articles" });
+  assert.deepEqual(result.articles.counts, { included: 2, hidden: 4, missing: 1, review: 1 });
+  assert.equal(result.articles.rows.find(row => row.path === "unsafe.md").reason, "route");
+  assert.doesNotMatch(result.raw.toString(), /secret|draft|Missing|Unexpected|archived|later|\.md"/);
+  append("also.md", { urlSlug: "二" });
+  const conflict = await releaseSnapshot(site, { external: true }, { channel: "articles" });
+  assert.equal(conflict.articles.rows.filter(row => row.reason === "collision").length, 2);
+  const hugo = { framework: "hugo", collection: "content/posts", paths: ["page/index.md", "page2.md", "hidden.md"],
+    catalog: { "page/index.md": {}, "page2.md": { customUrl: "/docs/guide.html" }, "hidden.md": { tags: ["私密"] } } };
+  const { articles } = await inspectArticles({}, hugo, [{ path: "posts/page.html" }, { path: "docs/guide.html" }]);
+  assert.deepEqual(articles.counts, { included: 2, hidden: 1, missing: 0, review: 0 });
+});
+
+test("preflight detects stale external pages and binds approval to article bodies without sending them", async t => {
+  const { site, writer, calls } = await setup(t);
+  const source = join(site.dir, site.collection, "two.md");
+  writeNew(site.dir, site.collection + "/two.md", "First text");
+  const list = await site.worker.call({ action: "list" });
+  list.collectionGuard = true;
+  list.paths.push("two.md");
+  list.catalog["two.md"] = { title: "Two", urlSlug: "二" };
+  utimesSync(source, 1990000000, 1990000000);
+  const stale = await releaseSnapshot(site, { external: true }, { channel: "articles" });
+  assert.equal(stale.articles.rows.at(-1).reason, "stale");
+  const protectedClient = publisher(site, { protectArticles: true, channel: "articles" });
+  protectedClient.prepare({ external: true });
+  assert.equal((await wait(protectedClient, "review")).coverageBlocked, true);
+  utimesSync(source, 100, 100);
+  writer.prepare({ external: true });
+  const review = await wait(writer, "review");
+  assert.equal(review.articles.counts.included, 1);
+  writeFileSync(source, "Other text");
+  utimesSync(source, 100, 100);
+  writer.confirm({ ...review, approved: true });
+  assert.equal((await wait(writer, "error")).error, "blog_publish_changed");
+  assert.equal(calls.some(call => call.method === "PUT"), false);
+});
+
+test("source review reads a parent checkout without fetching or trusting cached refs for a release", async t => {
+  const { site, authors, calls, root } = await setup(t);
+  const list = await site.worker.call({ action: "list" });
+  for (const name of list.paths) writeNew(site.dir, site.collection + "/" + name, "draft content");
+  writeFileSync(join(root, ".gitignore"), "source/dist/\nlive/\n");
+  await git(root, ["init", "--initial-branch=main"]);
+  const commit = async text => {
+    await git(root, ["add", ".gitignore", "source"]);
+    await git(root, ["commit", "-m", text]);
+    return git(root, ["rev-parse", "HEAD"]);
+  };
+  const head = await commit("source");
+  await git(root, ["update-ref", "refs/remotes/origin/main", head]);
+  const guard = sourceGuard({ root, branch: "main" }, site.dir, true);
+  const cached = await inspectSource(site, list.paths.map(path => ({ path })), guard);
+  assert.equal(cached.state, "cached");
+  assert.equal(cached.blocked, true);
+  const article = "source/" + site.collection + "/" + list.paths[0];
+  await git(root, ["update-index", "--assume-unchanged", article]);
+  assert.equal((await inspectSource(site, [], guard)).state, "unreadable");
+  await git(root, ["update-index", "--no-assume-unchanged", article]);
+  assert.throws(() => sourceGuard({ root: scratch, branch: "main" }, site.dir, true), /deploy_config/);
+  for (const branch of ["../main", "a..b", "x/.hidden", "main.lock", "main?"]) {
+    assert.throws(() => sourceGuard({ root, branch }, site.dir, true), /deploy_config/);
+  }
+  assert.throws(() => sourceGuard({ root, branch: "main", credentials: "foreign" }, site.dir, true), /deploy_config/);
+  const online = { ...guard, upstream: async () => head };
+  const client = publisher(site, { ...authors[0], sourceGuard: online });
+  client.prepare({ external: true });
+  const initial = await wait(client, "review");
+  assert.equal(initial.sourceCheck.state, "synced");
+  assert.equal(initial.blocked, false);
+  writeNew(site.dir, "public/images/changed.png", "image");
+  writeFileSync(join(site.dir, site.collection, list.paths[0]), "changed article");
+  client.confirm({ ...initial, approved: true });
+  assert.equal((await wait(client, "error")).error, "blog_publish_changed");
+  client.prepare({ external: true });
+  const dirty = await wait(client, "review");
+  assert.equal(dirty.blocked, true);
+  assert.deepEqual(dirty.sourceCheck.changes, { articles: 1, assets: 1, site: 0, other: 0 });
+  assert.throws(() => client.confirm({ ...dirty, approved: true }), /publish_changed/);
+  const newHead = await commit("next");
+  client.prepare({ external: true });
+  assert.equal((await wait(client, "review")).sourceCheck.state, "diverged");
+  online.upstream = async () => newHead;
+  client.prepare({ external: true });
+  const repeat = await wait(client, "review");
+  assert.equal(repeat.blocked, false);
+  online.upstream = async () => { throw Error("not available"); };
+  client.confirm({ ...repeat, approved: true });
+  assert.equal((await wait(client, "error")).error, "blog_publish_changed");
+  assert.equal(calls.some(call => call.method === "PUT"), false);
+  assert.equal(await git(root, ["rev-parse", "refs/remotes/origin/main"]), head);
+  let checks = 0;
+  online.upstream = async () => ++checks === 3 ? head : newHead;
+  client.prepare({ external: true });
+  const approved = await wait(client, "review");
+  client.confirm({ ...approved, approved: true });
+  assert.equal((await wait(client, "error")).error, "blog_publish_changed");
+  assert.equal(checks, 3);
+  assert.equal((await client.status()).state, "empty");
+  assert.ok(calls.some(call => call.method === "PUT" && call.key.startsWith("blobs/")));
+  assert.equal(calls.some(call => call.method === "PUT" && call.key === "channel.json"), false);
+});
+
+test("source comparison pins the repository identity and branch using read-only API requests", async t => {
+  const { site, root, metadata, source, calls, behavior } = await setup(t, githubFixture);
+  const guard = sourceGuard({ root, branch: "main", repository: metadata.full_name, repositoryId: metadata.id },
+    site.dir, false, source.read, source.transport);
+  assert.equal(await guard.upstream(), "1".repeat(40));
+  assert.deepEqual(calls.filter(c => c.role === "source").map(c => c.path), ["", "/git/ref/heads/main"]);
+  metadata.id++;
+  await assert.rejects(guard.upstream(), /deploy_config/);
+  metadata.id--;
+  behavior.missingDefault = true;
+  await assert.rejects(guard.upstream());
+  assert.ok(calls.every(c => c.method === "GET"));
+});
+
+test("protected paths survive old clients, normal releases and a separately approved rollback", async t => {
+  const { site, server, origin, writer, authors } = await setup(t);
+  server.protectArticles = ["blog/"];
+  const guarded = publisher(site, { ...authors[1], protectArticles: server.protectArticles });
+  const initial = await submit(guarded);
+  assert.equal((await origin.poll()).current, initial.target);
+  writeNew(site.output, "blog/third/index.html", "third");
+  const second = await submit(guarded);
+  assert.equal((await origin.poll()).current, second.target);
+  rmSync(join(site.output, "blog/third/index.html"));
+  guarded.prepare({ external: true });
+  const blocked = await wait(guarded, "review");
+  assert.deepEqual(blocked.protectedPages, ["blog/third/index.html"]);
+  assert.throws(() => guarded.confirm({ ...blocked, approved: true }), /publish_changed/);
+  await submit(writer);
+  const denied = await origin.poll();
+  assert.equal(denied.error, "blog_deploy_articles");
+  assert.equal(denied.current, second.target);
+  assert.equal(await (await fetch(origin.url + "blog/third/")).text(), "third");
+  await submit(guarded, { rollbackId: initial.target });
+  assert.equal((await origin.poll()).current, initial.target);
+  for (const invalid of [[], "blog/", ["../bad/"], ["blog"], ["/posts/"], [""]])
+    assert.throws(() => pageProtection(invalid), /deploy_config/);
+});
 
 test("offline scope excludes private variants, non-static files, reserved folders and aliases before hashing", async () => {
   const site = siteFixture(mkdtempSync(join(scratch, "scope-")));
@@ -370,7 +526,13 @@ test("configuration is role-specific, outside source trees, and a receiver will 
   const leaked = join(site.dir, "inside.json");
   writeFileSync(leaked, JSON.stringify(profile));
   assert.throws(() => configuration(leaked, "publisher"), /deploy_config/);
-  for (const patch of [{ channel: "../channel" }, { exclude: ["../secrets"] }, { sourceDir: "relative" }]) {
+  const guarded = { ...profile, protectArticles: true, sourceGuard: { root, branch: "main" } };
+  const external = join(mkdtempSync(join(scratch, "other-")), "guarded.json");
+  writeFileSync(external, JSON.stringify(guarded));
+  const config = configuration(external, "publisher");
+  assert.equal(config.sourceGuard.root, realpathSync(root));
+  assert.equal(config.protectArticles, true);
+  for (const patch of [guarded, { channel: "../channel" }, { exclude: ["../secrets"] }, { sourceDir: "relative" }]) {
     writeFileSync(file, JSON.stringify({ ...profile, ...patch }));
     assert.throws(() => configuration(file, "publisher"), /deploy_config/);
   }

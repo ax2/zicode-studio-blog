@@ -1,0 +1,102 @@
+import { lstat, readFile } from "node:fs/promises";
+import { digest, fail, limits, resolveFile, safeName } from "../files.mjs";
+import { isHidden, isPrivate } from "../visibility.mjs";
+
+const key = name => name.normalize("NFC").toLowerCase();
+export function nonPublic(item, framework) {
+  return !!(isHidden(item, framework) || isPrivate(item) || Date.parse(item.pubDate) > Date.now());
+}
+
+// Only match an unambiguous local route. A Hugo site can use either pretty or
+// flat URLs. Do not infer a custom theme's routes by matching just the basename.
+function routes(list, path, item) {
+  const custom = item.customUrl;
+  if (custom && (!custom.startsWith("/") || custom.startsWith("//"))) return [];
+  const section = list.framework === "astro" ? "blog" : list.collection.split("/").at(-1);
+  const stem = path.replace(/\.mdx?$/i, "").replace(/\/index$/, "");
+  const base = custom ? custom.slice(1) : section + "/" + (item.urlSlug || stem);
+  const route = base.replace(/\/$/, "");
+  try {
+    if (!route || /[%#]/u.test(route)) return [];
+    safeName(route);
+  } catch { return []; }
+  if (custom && /\.html?$/i.test(route)) return [route];
+  if (custom?.endsWith("/")) return [route + "/index.html"];
+  return [route + "/index.html", route + ".html"];
+}
+
+export function privateArticleOutputs(list, path, item) {
+  return routes(list, path, item).map(key);
+}
+
+// Review information is local. Never put source names, titles or Git status in
+// a delivery manifest, receipt or log.
+export async function inspectArticles(site, list, files, output, external, signal) {
+  const emitted = new Set(files.map(f => f.path));
+  const claims = new Map();
+  const rows = [];
+  const evidence = [];
+  const counts = { included: 0, hidden: 0, missing: 0, review: 0 };
+  for (const path of list.paths) {
+    signal?.throwIfAborted();
+    const item = list.catalog[path];
+    if (!item) fail("blog_build_metadata");
+    const title = item.title || path;
+    if (nonPublic(item, list.framework)) {
+      rows.push({ path, title, state: "hidden" });
+      continue;
+    }
+    const options = routes(list, path, item);
+    const hits = options.filter(candidate => emitted.has(candidate));
+    const dest = hits[0] || options[0];
+    const row = { path, title, ...(dest && { output: dest }),
+      state: !dest || hits.length > 1 ? "review" : hits.length ? "included" : "missing" };
+    if (!dest) row.reason = "route";
+    if (hits.length > 1) row.reason = "multiple";
+    if (dest) {
+      const owner = claims.get(key(dest));
+      if (owner) {
+        owner.state = row.state = "review";
+        owner.reason = row.reason = "collision";
+      } else claims.set(key(dest), row);
+    }
+    // Native lists carry collectionGuard. In addition to the front matter
+    // fingerprint, bind approval to the actual bodies, even for external builds.
+    if (list.collectionGuard) {
+      const file = resolveFile(site.dir, list.collection + "/" + path);
+      const info = await lstat(file);
+      if (info.size > limits.file) fail("blog_publish_too_large");
+      evidence.push([path, digest(await readFile(file, { signal }))]);
+      if (external && row.state === "included" && info.mtimeMs > (await lstat(resolveFile(output, dest))).mtimeMs) {
+        row.state = "review";
+        row.reason = "stale";
+      }
+    }
+    rows.push(row);
+  }
+  for (const row of rows) counts[row.state]++;
+  const input = digest(JSON.stringify([list.catalog, evidence, rows.map(row => [row.state, row.reason])]));
+  return { articles: { rows, counts }, input };
+}
+
+// Author and receiver independently choose which public page paths to retain.
+// This also works with old clients whose manifests do not carry article metadata.
+export function pageProtection(value) {
+  if (value === undefined || value === false) return [];
+  if (value === true) return ["blog/", "posts/", "post/", "en/blog/", "en/posts/", "en/post/"];
+  if (!Array.isArray(value) || !value.length || value.length > 64) fail("blog_deploy_config");
+  try {
+    return value.map(prefix => {
+      if (typeof prefix !== "string" || !prefix.endsWith("/") || /[%#]/.test(prefix)) fail("blog_deploy_config");
+      return key(safeName(prefix.slice(0, -1))) + "/";
+    });
+  } catch { fail("blog_deploy_config"); }
+}
+
+export function removedArticles(earlier, next, protection) {
+  const sections = pageProtection(protection);
+  if (!sections.length) return [];
+  const present = new Set(next.map(file => file.path));
+  return [...earlier].filter(path => !present.has(path) && /\.html?$/i.test(path) &&
+    sections.some(section => key(path).startsWith(section) && key(path) !== section + "index.html"));
+}
