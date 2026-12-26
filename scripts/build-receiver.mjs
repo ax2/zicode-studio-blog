@@ -14,7 +14,10 @@ mkdirSync(join(target, "standalone/deploy"), { recursive: true });
 writeFileSync(join(target, entry), new Uint8Array(await result.outputs[0].arrayBuffer()));
 copyFileSync(join(root, "LICENSE"), join(target, "LICENSE"));
 copyFileSync(join(root, "node_modules/aws4fetch/LICENSE"), join(target, "LICENSE.aws4fetch"));
-const sums = [entry, "LICENSE", "LICENSE.aws4fetch"].map(name =>
+const examples = ["examples/staging.nginx.conf", "examples/studio-blog-receiver.service"];
+mkdirSync(join(target, "examples"), { recursive: true });
+for (const path of examples) copyFileSync(join(root, "standalone/deploy", path), join(target, path));
+const sums = [entry, ...examples, "LICENSE", "LICENSE.aws4fetch"].map(name =>
   createHash("sha256").update(readFileSync(join(target, name))).digest("hex") + "  " + name);
 writeFileSync(join(target, "SHA256SUMS"), sums.join("\n") + "\n");
 console.log(target, sums[0]);

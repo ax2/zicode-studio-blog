@@ -152,7 +152,8 @@ test("RustFS SigV4, concurrent writes and an independent receiver package", asyn
     const authors = writers.map(({ signingKey }, i) =>
       configuration(write(root, i + ".json", { ...profile, signingKey, sourceDir, role: "publisher" }), "publisher"));
     const receiverFile = write(root, "agent.json", { ...profile, signingKey: server.signingKey,
-      root: directory(join(root, "live")), role: "receiver", publicUrl: web.url, probeCA: ca, port: originPort });
+      root: directory(join(root, "live")), role: "receiver", publicUrl: web.url, probeCA: ca,
+      probePaths: ["blog/二/", "images.jpg"], port: originPort });
     const local = "http://127.0.0.1:" + originPort + "/";
     const installed = join(root, "receiver");
     cpSync(resolve(".cache/blog-receiver"), installed, { recursive: true });
@@ -171,11 +172,16 @@ test("RustFS SigV4, concurrent writes and an independent receiver package", asyn
       try {
         const reader = publisher(site, authors[1]);
         for (let i = 0; i < 200 && child.exitCode === null; i++) {
+          // A previous --once may have already written the signed receipt.
+          // Wait for this process to load the verified state before checking it.
+          const live = await fetch(local, { method: "HEAD", signal: AbortSignal.timeout(1000) }).catch(() => null);
+          if (live?.headers.get("x-blog-version") !== target) { await delay(100); continue; }
           const status = await reader.status();
           if (status.state === "rejected") assert.fail(status.error);
           if (status.state === "verified") {
             assert.equal(status.current, target);
             assert.equal(status.probe, "https");
+            assert.equal(status.checks, 3);
             assert.equal(status.files, 3);
             assert.equal((await fetch(local + "private/data.txt")).status, 404);
             assert.equal((await fetch(local)).headers.get("x-blog-version"), target);
@@ -195,6 +201,12 @@ test("RustFS SigV4, concurrent writes and an independent receiver package", asyn
     writeFileSync(join(output, "index.html"), "version 2");
     const second = await commit(publisher(site, authors[1]));
     assert.equal(second.uploadBytes, 9);
+    const { stdout } = await promisify(execFile)(process.execPath, [agent, "--once", receiverFile],
+      { windowsHide: true, cwd: root, env, timeout: 15000 });
+    const oneShot = JSON.parse(stdout.trim().split("\n").at(-1));
+    assert.equal(oneShot.state, "verified");
+    assert.equal(oneShot.checks, 3);
+    assert.equal(oneShot.current, second.target);
     assert.equal(await activate(second.target), "version 2");
     const back = await commit(publisher(site, authors[0]), { rollbackId: first.target });
     assert.equal(back.uploadBytes, 0);

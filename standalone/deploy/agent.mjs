@@ -15,8 +15,9 @@ async function main() {
     console.log(JSON.stringify({ role, channel: config.channel, state, sequence, readOnly: true }));
     return;
   }
-  if (process.argv.length !== 3) throw Error("blog_deploy_config");
-  const config = configuration(process.argv[2], "receiver");
+  const once = process.argv[2] === "--once";
+  if (process.argv.length !== (once ? 4 : 3)) throw Error("blog_deploy_config");
+  const config = configuration(process.argv[once ? 3 : 2], "receiver");
   const server = await receiver(config);
   const stop = new AbortController();
   process.once("SIGINT", () => stop.abort());
@@ -26,8 +27,14 @@ async function main() {
     while (!stop.signal.aborted) {
       try {
         const result = await server.poll(AbortSignal.any([stop.signal, AbortSignal.timeout(30 * 60 * 1000)]));
+        if (once) {
+          console.log(JSON.stringify(result));
+          if (result.state === "rejected") process.exitCode = 2;
+          return;
+        }
         if (["verified", "rejected"].includes(result.state)) console.log(JSON.stringify(result));
       } catch (error) {
+        if (once) throw error;
         if (!stop.signal.aborted) console.error(code(error));
       }
       await delay(60000, undefined, { signal: stop.signal }).catch(() => {});

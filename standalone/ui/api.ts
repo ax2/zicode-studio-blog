@@ -59,6 +59,7 @@ export function explain(error: unknown) {
     blog_deploy_expired: l("发布指令已过期。请重新核对文件并提交。", "Release expired. Review and submit again."),
     blog_deploy_pending: l("已有待处理的发布指令，请先刷新服务器回执。", "A release is pending. Refresh the server receipt."),
     blog_deploy_readback: l("服务器回读不符，已恢复切换前的状态。", "Readback failed. The previous state was restored."),
+    blog_deploy_probe_missing: l("发布清单缺少服务器要求核对的页面或资源，未切换。请检查构建和回读路径。", "A required page or asset is missing. Check the build and verification paths. The site was not switched."),
     blog_publish_changed: l("文件或目标版本已变化，或确认已过期。请重新核对。", "Content, release or approval changed. Review again."),
   };
   return labels[code] ?? t(messageForError(error));

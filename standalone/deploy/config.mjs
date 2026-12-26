@@ -6,6 +6,7 @@ import { fail } from "../files.mjs";
 import { policy } from "./manifest.mjs";
 import { httpsBase, storage } from "./storage.mjs";
 import { githubStorage } from "./github.mjs";
+import { probePaths } from "./probe.mjs";
 
 const invalid = () => fail("blog_deploy_config");
 const project = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
@@ -34,6 +35,7 @@ export function configuration(path, role) {
     policy(exclude);
     const config = { channel, exclude };
     if (role === "publisher") {
+      if ("probePaths" in options || "publicUrl" in options || "probeCA" in options) invalid();
       if (!isAbsolute(options.sourceDir)) invalid();
       config.sourceDir = realpathSync(options.sourceDir);
       excluded.push(config.sourceDir);
@@ -47,6 +49,10 @@ export function configuration(path, role) {
       excluded.push(config.root);
       config.port = options.port;
       if (options.publicUrl) config.publicUrl = httpsBase(options.publicUrl);
+      if ("publicUrl" in options && !config.publicUrl) invalid();
+      if (options.probeCA && !config.publicUrl) invalid();
+      probePaths(options.probePaths);
+      config.probePaths = options.probePaths;
       if (options.probeCA) config.probeCA = read(options.probeCA);
     }
     const signingKey = createPrivateKey(read(options.signingKey, true));

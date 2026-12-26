@@ -18,6 +18,7 @@ import { githubFixture } from "../deploy/github-fixture.mjs";
 import { command, envelope, remoteStatus, validity } from "../deploy/protocol.mjs";
 import { publisher } from "../deploy/publisher.mjs";
 import { receiver } from "../deploy/receiver.mjs";
+import { probePaths } from "../deploy/probe.mjs";
 import { httpsBase } from "../deploy/storage.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "blog-channel-"));
@@ -486,6 +487,65 @@ for (const starter of starterSites) {
     assert.match(await page.text(), starter.framework === "astro" ? /winter-ferry/ : /posts\/coast/);
   });
 }
+
+test("readback paths are relative, bounded and cannot leave the configured HTTPS prefix", () => {
+  assert.deepEqual(probePaths(["blog/二/", "logo.png"]).map(item => item.route), ["", "blog/%E4%BA%8C/", "logo.png"]);
+  for (const path of ["", "/", "/other", "https://example.org/", "//host/", "page?key", "a/%2e%2e/b", "a/#x",
+    "a/../b", "a//b", "a\\b", "index.html", "a/.file", "c:/files"]) assert.throws(() => probePaths([path]));
+  for (const values of [null, true, {}, ["a/", "a/index.html"], new Array(13).fill("a")])
+    assert.throws(() => probePaths(values));
+});
+
+test("server verifies home, article and asset over a prefixed HTTPS route, rejects a stale asset and restores", async t => {
+  const { writer, server, origin, site } = await setup(t);
+  let stale = false, redirect = false;
+  const requests = [];
+  const web = await listen(createServer(tls, async (req, res) => {
+    requests.push(req.url);
+    if (!req.url.startsWith("/check/")) return res.writeHead(404).end();
+    if (redirect && req.url.includes("/blog/")) return res.writeHead(302, { location: "/unexpected" }).end();
+    const reply = await fetch(origin.url + req.url.slice("/check/".length));
+    res.setHeader("x-blog-version", reply.headers.get("x-blog-version"));
+    res.end(stale && req.url.endsWith("logo.png") ? "oops" : Buffer.from(await reply.arrayBuffer()));
+  }), 0, "https");
+  t.after(() => web.close());
+  server.publicUrl = new URL("check/", web.url);
+  server.probeCA = tls.cert;
+  server.probePaths = ["blog/二/", "logo.png"];
+  const first = await submit(writer);
+  const ok = await origin.poll();
+  assert.equal(ok.probe, "https");
+  assert.equal((await writer.status()).checks, 3);
+  assert.deepEqual(requests, ["/check/", "/check/blog/%E4%BA%8C/", "/check/logo.png"]);
+  writeFileSync(join(site.output, "index.html"), "home v2");
+  stale = true;
+  await submit(writer);
+  assert.equal((await origin.poll()).state, "rejected");
+  const bad = await writer.status();
+  assert.equal(bad.failedCheck, 3);
+  assert.equal(bad.current, first.target);
+  assert.equal(await (await fetch(origin.url)).text(), "home v1");
+  stale = false;
+  redirect = true;
+  await submit(writer);
+  assert.equal((await origin.poll()).failedCheck, 2);
+  assert.equal(requests.includes("/unexpected"), false);
+  server.probePaths = ["not-built/"];
+  const previousLength = requests.length;
+  await submit(writer);
+  assert.equal((await origin.poll()).error, "blog_deploy_probe_missing");
+  assert.equal(requests.length, previousLength);
+  assert.equal((await writer.status()).current, first.target);
+  server.probePaths = ["blog/二/", "logo.png"];
+  redirect = false;
+  await submit(writer);
+  assert.equal((await origin.poll()).state, "verified");
+  assert.equal(await (await fetch(origin.url)).text(), "home v2");
+  await origin.close();
+  const restarted = await receiver(server);
+  t.after(() => restarted.close());
+  assert.equal(await (await fetch(restarted.url)).text(), "home v2");
+});
 
 test("GitHub private relay packs small files, splits large ones, resumes receipts and reuses data on rollback", async t => {
   const { writer, other, origin, site, calls, behavior, deployments, server, authors } = await setup(t, githubFixture);

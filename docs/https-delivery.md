@@ -102,6 +102,7 @@ openssl pkey -in author-a.pem -pubout -out author-a.pub
   "root": "/var/lib/studio-blog-staging",
   "port": 8217,
   "publicUrl": "https://staging.example.org/",
+  "probePaths": ["blog/sample/", "assets/logo.svg"],
   "exclude": ["apps/", "blog/paths/", "blog/tag/", "sitemap", "robots.txt"],
   "credentials": "/etc/studio-blog/github.json",
   "signingKey": "/etc/studio-blog/receiver.pem",
@@ -112,7 +113,7 @@ openssl pkey -in author-a.pem -pubout -out author-a.pub
 
 `root` 为已存在、仅由接收端写入的专用空目录，不能指向现有站点、仓库、父级数据目录或其他应用。每个目录只运行一个实例。预留当前版本、上一版本及一次完整暂存的空间。不要让 Web 服务器直接公开此目录。配置文件、凭据和服务程序分开存放。备份时保护整个运行目录，包括 `state.json` 和版本清单。
 
-在开发仓库运行 `bun run build:receiver`。通过管理员已有的软件交付渠道将 `.cache/blog-receiver/` 中的运行文件、两份许可证和 `SHA256SUMS` 一同交给服务器，保持目录结构。另经可信渠道对照构建输出摘要。在已安装 Node.js 22 或更高版本的服务器运行下列命令。
+在开发仓库运行 `bun run build:receiver`。通过管理员已有的软件交付渠道将 `.cache/blog-receiver/` 中的运行文件、`examples/`、两份许可证和 `SHA256SUMS` 一同交给服务器，保持目录结构。另经可信渠道对照构建输出摘要。在已安装 Node.js 22 或更高版本的服务器运行下列命令。
 
 ```sh
 cd /opt/studio-blog-receiver
@@ -125,6 +126,14 @@ node standalone/deploy/agent.mjs --check receiver /etc/studio-blog/receiver.json
 核对结果并确认启用后，执行 `node standalone/deploy/agent.mjs /etc/studio-blog/receiver.json`。保持接收进程常驻。可由已有的服务管理器使用专用非特权用户运行，限制写入范围到 `root`，异常退出时重启。停止进程会停止这个只读站点入口，维护前先准备反向代理回退。程序不运行构建脚本或上传的服务器端代码。
 
 ### 并行运行与切流
+
+先用与正式站点分开的通道、签名身份、空目录与合成内容试运行。接收程序包内提供 [Nginx 测试前缀](../standalone/deploy/examples/staging.nginx.conf) 和 [systemd 服务](../standalone/deploy/examples/studio-blog-receiver.service) 示例，构建不会安装或启用它们。示例使用非特权用户、专用状态目录和回环端口 8217。由管理员核对服务账号、路径、Node 版本、网络出口与代理配置。按实际路径替换，并在启用前验证 Nginx 配置。仅在指定的 HTTPS 虚拟主机内引入测试前缀，保留原来的根路由和所有特殊位置。撤回时先恢复原代理，再停止演练服务，保留状态以便复核。
+
+前缀模式的 `publicUrl` 形如 `https://staging.example.org/studio-blog-check/`。只用于合成站点，使用相对链接。它会禁止脚本与索引，不能验证依赖站点根路径的正式主题。测试地址仍可能被访问，禁止放置私密内容。完整验收还要经过独立域名或经批准的正式路由。
+
+默认回读首页。`probePaths` 可再设 1 至 12 个必须命中的相对路径，文章目录须以斜杠结束，文件以实际文件名结束。示例中的文章和图片必须替换成站点中稳定存在的页面和资源，或者去掉该字段。只检查清单中的文件。回读不会跟随跳转，每项都要满足版本头与文件摘要一致。缺项在切换前拒绝，回读不符恢复原状态。签名回执包含成功检查数或失败位置，首页固定为第 1 项。回退目标也须满足当前回读策略。
+
+`node standalone/deploy/agent.mjs --once /etc/studio-blog/receiver.json` 仅供受控验收。它会真正处理一条待执行指令、写状态和回执，然后退出并关闭站点入口。新指令被拒绝时退出码为 2，配置或通信失败为 1，空通道和无新指令均不代表已上线。不要让它与常驻实例同时使用同一目录或端口。常规站点应使用常驻模式。
 
 首次先在独立测试域名验证。首次成功激活前只读入口返回 503。保留原站点和反向代理配置，明确哪些路径仍由原服务负责，再在测试虚拟主机中配置代理。示例只适用于由接收端完整管理的根路径，其他专用 `location` 应独立保留。
 
@@ -169,6 +178,8 @@ location / {
 - `bun run test:storage C:\tools\rustfs.exe` 使用自行核对来源的 [RustFS 1.1.0](https://github.com/rustfs/rustfs/releases/tag/1.1.0) 独立进程，在临时目录验证 SigV4、条件写入、脱离源码运行包、HTTPS 代理回读和回退。此测试只使用一次性身份和回环地址，不读取真实云配置。
 
 ## 验收分层
+
+在装有 Nginx、OpenSSL、Bun 和 Node.js 的 Linux 测试环境可运行 `bun run test:receiver-linux`。该流程把接收程序复制到临时目录，启动只监听回环地址的 Nginx，检查首页与前缀隔离、文章和图片回读、两次发布、进程重启、回退及签名回执。采用合成内容、本机 HTTPS 存储和临时证书，不操作系统 Nginx 和线上站点。
 
 `bun run test:standalone` 覆盖本机 GitHub 接口模拟、真实 Git 对象与分支、角色隔离、Astro 和 Hugo 完整构建、断网、并发、篡改、重启与回退。`bun run test:delivery-scale` 可另用 5,201 个合成文件演练首版和增量，需临时容纳约三份 325 MiB 站点与测试开销。结束时清理本次临时目录。
 

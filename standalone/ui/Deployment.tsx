@@ -7,6 +7,7 @@ type Status = {
   state: "empty" | "pending" | "rejected" | "verified";
   current?: string; previous?: string; version?: string;
   at?: number; expires?: number; error?: string; probe?: "loopback" | "https"; sequence?: number;
+  checks?: number; failedCheck?: number;
 };
 type Review = {
   phase: "review"; confirmationId: string; expires: number; current?: string;
@@ -174,13 +175,21 @@ export function Deployment({ site, channel, blocked, buildId, output }: Props) {
       <p className="relay-target"><code>{channel.host} / {channel.channel}</code></p>
       {status?.current && <p>{l("当前版本", "Current")} <code title={status.current}>{short(status.current)}</code>
         {status.at && <> · {time(status.at)}</>}</p>}
-      {!active && status?.state === "verified" && <p role="status">{status.probe === "https" ?
+      {!active && status?.state === "verified" && <p role="status">{(status.checks ?? 1) > 1
+        ? status.probe === "https"
+          ? l(`文件校验通过，已从站点 HTTPS 地址回读首页等 ${status.checks} 项。`,
+            `Files verified. Checked ${status.checks} paths over HTTPS, including the homepage.`)
+          : l(`服务器本机已回读 ${status.checks} 项，公网访问尚未确认。`,
+            `Verified ${status.checks} server-local paths. Public access is unconfirmed.`)
+        : status.probe === "https" ?
         l("文件校验和站点 HTTPS 首页回读通过。", "Files and public HTTPS homepage verified.") :
         l("文件和服务器本机首页核验通过，公网访问尚未确认。", "Files and server-local homepage verified. Public access is unconfirmed.")}</p>}
       {pending && <p role="status">{l("目标", "Target")} <code>{short(status.version)}</code> ·
         {status.expires && status.expires < Date.now() ? l(" 指令已过期，等待服务器返回处理结果。", " Expired. Waiting for the receiver to acknowledge.") :
           l(" 已交付，可关闭编辑器。服务器核验后会返回结果。", " Delivered. You can close the editor while the server verifies.")}</p>}
-      {status?.error && <p role="alert">{explain(status.error)}</p>}
+      {status?.error && <p role="alert">{status.failedCheck
+        ? l(`第 ${status.failedCheck} 项回读失败（首页为第 1 项）。`, `Check ${status.failedCheck} failed (homepage first). `) : ""}
+        {explain(status.error)}</p>}
     </> : <p>{l("先检查静态文件和排除项。未配置 HTTPS 中转，本机不会上传文件。", "Review static files and exclusions. No HTTPS relay configured. No uploads.")}</p>}
     <div className="actions">
       {output && <button className="btn primary" disabled={disabled} onClick={() => void request("prepareDeployment", { external: true })}>

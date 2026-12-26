@@ -89,14 +89,18 @@ it("submits only a checked review tied to the current site and distinguishes pen
   fireEvent.click(page.getByText("Refresh receipt"));
   await page.findByText(/public HTTPS homepage verified/);
   expect(page.queryByText(/Public access is unconfirmed/)).toBeNull();
+  test.remote({ state: "verified", current: version, previous, probe: "https", checks: 3, at: Date.now() });
+  fireEvent.click(page.getByText("Refresh receipt"));
+  await page.findByText(/Checked 3 paths over HTTPS/);
 });
 
 it("displays an authenticated rejection and allows reviewing again after failed readback", async () => {
   const test = fixture();
-  test.remote({ state: "rejected", current: previous, version, error: "blog_deploy_readback" });
+  test.remote({ state: "rejected", current: previous, version, error: "blog_deploy_readback", failedCheck: 3 });
   const page = test.render();
   await page.findByText("Not activated");
   expect(page.getByRole("alert").textContent).toMatch(/restored/);
+  expect(page.getByRole("alert").textContent).toMatch(/Check 3 failed/);
   expect(page.getByText("Review prebuilt files").hasAttribute("disabled")).toBe(false);
   expect(page.queryByText("Server verified")).toBeNull();
 });

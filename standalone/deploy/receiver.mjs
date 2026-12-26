@@ -8,7 +8,8 @@ import {
 import { listen, localHost, staticFile } from "../http.mjs";
 import { isDigest, scanOutput, validateManifest } from "./manifest.mjs";
 import { command, envelope, maxMessage, parallel, readManifest, verifiedReceipt } from "./protocol.mjs";
-import { exchange, writeOnce } from "./storage.mjs";
+import { writeOnce } from "./storage.mjs";
+import { checklist, probe } from "./probe.mjs";
 
 function serving(root, id, manifest) {
   return { id, directory: join(root, id), files: new Map(manifest.files.map(file => [file.path, file])) };
@@ -70,26 +71,6 @@ async function stage(config, job, live, dir, signal) {
   return next;
 }
 
-async function probe(config, url, next, signal) {
-  const file = next.files.get("index.html");
-  const check = (bytes, version) => {
-    if (version !== next.id || bytes.length !== file.bytes || digest(bytes) !== file.sha256)
-      fail("blog_deploy_readback");
-  };
-  try {
-    const local = await fetch(url, { redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
-    if (!local.ok) fail("blog_deploy_readback");
-    check(Buffer.from(await local.arrayBuffer()), local.headers.get("x-blog-version"));
-    if (config.publicUrl) {
-      const result = await exchange(config.publicUrl, {
-        ca: config.probeCA, signal, max: file.bytes, headers: { "cache-control": "no-cache", "accept-encoding": "identity" },
-      });
-      if (result.status !== 200) fail("blog_deploy_readback");
-      check(result.bytes, result.headers["x-blog-version"]);
-    }
-  } catch { fail("blog_deploy_readback"); }
-}
-
 function restore(config, state) {
   if (state?.channel !== config.channel) fail("blog_deploy_invalid");
   if (state.sequence === 0) {
@@ -99,7 +80,7 @@ function restore(config, state) {
   }
   if (typeof state.receipt !== "string") fail("blog_deploy_invalid");
   const ack = verifiedReceipt(config, Buffer.from(state.receipt));
-  for (const field of ["id", "sequence", "current", "previous", "state", "files", "probe", "at", "error"]) {
+  for (const field of ["id", "sequence", "current", "previous", "state", "files", "probe", "at", "error", "checks", "failedCheck"]) {
     if (state[field] !== ack[field]) fail("blog_deploy_invalid");
   }
   if (state.current === null) return null;
@@ -156,7 +137,7 @@ export async function receiver(config) {
         job.issued > Date.now() + 300000) fail("blog_deploy_invalid");
 
     const old = live;
-    let error;
+    let error, checks, failedCheck;
     try {
       // Derive the staging path only from the authenticated, next-in-sequence
       // instruction. A process exit mid-transfer must not strand a full site.
@@ -170,13 +151,15 @@ export async function receiver(config) {
       const next = await stage(config, job, old, dir, signal);
       if (job.expires <= Date.now()) fail("blog_deploy_expired");
       if ((await command(config, signal))?.id !== job.id) fail("blog_deploy_invalid");
+      const targets = checklist(config, next);
       live = next;
-      await probe(config, origin.url, next, signal);
+      checks = await probe(config, origin.url, next, targets, signal);
     } catch (reason) {
       live = old;
       signal.throwIfAborted();
       // Keep transient failures pending. A retry can reuse the previous complete stage.
-      if (["blog_deploy_network", "blog_deploy_denied"].includes(reason.message)) throw reason;
+      if (["blog_deploy_network", "blog_deploy_denied", "blog_deploy_rate"].includes(reason.message)) throw reason;
+      failedCheck = reason.failedCheck;
       error = /^blog_[a-z_]+$/.test(reason.message) ? reason.message : "blog_deploy_failed";
     }
 
@@ -184,7 +167,7 @@ export async function receiver(config) {
       id: job.id, sequence: job.sequence, current: live?.id ?? null,
       previous: error ? state.previous : state.current, files: live?.files.size ?? 0,
       probe: config.publicUrl ? "https" : "loopback", at: Date.now(),
-      ...(error ? { state: "rejected", error } : { state: "verified" }),
+      ...(error ? { state: "rejected", error, ...(failedCheck && { failedCheck }) } : { state: "verified", checks }),
     };
     const obsolete = state.previous;
     try {

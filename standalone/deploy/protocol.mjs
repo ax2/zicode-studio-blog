@@ -53,6 +53,9 @@ export function verifiedReceipt(config, bytes) {
       !Number.isSafeInteger(ack.at) || ack.at < 0 || !Number.isSafeInteger(ack.files) || ack.files < 0 ||
       (ack.current === null) !== (ack.files === 0) ||
       !["verified", "rejected"].includes(ack.state) || !["loopback", "https"].includes(ack.probe)) invalid();
+  const validCount = n => Number.isInteger(n) && n >= 1 && n <= 13;
+  if (ack.checks !== undefined && (ack.state !== "verified" || !validCount(ack.checks) || ack.checks > ack.files)) invalid();
+  if (ack.failedCheck !== undefined && (ack.state !== "rejected" || !validCount(ack.failedCheck))) invalid();
   return ack;
 }
 
@@ -67,8 +70,9 @@ export async function remoteStatus(config, signal) {
   if (ack.id !== id || ack.sequence !== sequence ||
       ack.current !== (ack.state === "verified" ? version : before) ||
       (ack.state === "verified" && (ack.previous !== before || ack.files < 1))) invalid();
-  const { current, previous, state, at, files, probe, error } = ack;
+  const { current, previous, state, at, files, probe, error, checks, failedCheck } = ack;
   return { ...result, current, previous, state, at, files, probe,
+    ...(checks && { checks }), ...(failedCheck && { failedCheck }),
     ...(typeof error === "string" && /^blog_[a-z_]{1,48}$/.test(error) ? { error } : {}) };
 }
 
