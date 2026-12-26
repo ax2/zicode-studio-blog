@@ -3,6 +3,8 @@ import { fail, MiB } from "../files.mjs";
 
 export const maxSettings = 2 * MiB;
 export const settingsPath = "src/data/studio-site.json";
+export const tagAliasesPath = "src/data/studio-tag-aliases.json";
+export const maxTagAliases = 256 * 1024;
 export const pageSlugs = ["about", "contact", "editorial", "privacy", "terms"];
 const reserved = new Set(("blog topics software apps private novel novels en images heroes featured uploads assets " +
   "fonts og thumbs image-gallery software-assets 404 index api").split(" "));
@@ -88,6 +90,25 @@ export const serialize = value => JSON.stringify(value, null, 2) + "\n";
 export const key = text => text.normalize("NFC").toLowerCase();
 const segment = text => !!text && text.trim() === text && !control.test(text) && Buffer.byteLength(text) <= 240 &&
   !/[<>:"/\\|?*#%]|[. ]$|^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(text);
+
+// The site explicitly declares which spellings share a name and a public path.
+// Unlisted tags remain case sensitive. Do not import any code from the site.
+export function parseTagAliases(raw) {
+  try {
+    if (raw.length > maxTagAliases) invalid();
+    const data = JSON.parse(raw.toString("utf8").replace(/^\uFEFF/, ""));
+    const seen = new Set();
+    const groups = records(data, 1000, ["name", "slug", "aliases"]);
+    for (const { name, slug, aliases } of groups) {
+      if (!string(name) || !string(slug) || !segment(name) || !segment(slug) || name === "私密" ||
+          name.length > 120 || seen.has(key(name)) || slug.toLowerCase() !== name.toLowerCase()) invalid();
+      seen.add(key(name));
+      array(aliases, 64, spelling => string(spelling) && spelling.toLowerCase() === name.toLowerCase());
+      if (!aliases.includes(name) || aliases.length !== new Set(aliases).size) invalid();
+    }
+    return groups;
+  } catch { fail("blog_settings_aliases"); }
+}
 
 export function destination(value, origin, localOnly = false) {
   if (!value || value.length > 1024 || /[\s\\]/u.test(value) || control.test(value) ||

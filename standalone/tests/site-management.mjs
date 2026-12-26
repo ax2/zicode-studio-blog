@@ -7,7 +7,7 @@ import { digest, directory } from "../files.mjs";
 import { hiddenPaths } from "../deploy/article-scope.mjs";
 import { managedInput } from "../manage/delivery.mjs";
 import { applyStats } from "../manage/catalog.mjs";
-import { destination, parseSettings, serialize, settingsPath, validate } from "../manage/rules.mjs";
+import { destination, parseSettings, serialize, settingsPath, tagAliasesPath, validate } from "../manage/rules.mjs";
 import { siteManager } from "../manage/settings.mjs";
 
 const origin = "https://journal.example";
@@ -58,6 +58,50 @@ test("the opt-in adapter reads only public posts and never executes the site's c
   assert.throws(() => manager.remoteReview({ expected: data.hash }), /settings_remote/);
   await assert.rejects(manager.stats(), /settings_stats/);
   assert.deepEqual(siteManager({ ...site, framework: "hugo" }).summary(), {});
+});
+
+test("an explicit alias catalog preserves raw article labels and invalidates stale reviews and builds", async t => {
+  const { site, file, catalog, manager, review, save } = fixture(t);
+  const path = join(site.dir, tagAliasesPath);
+  const group = { name: "App", slug: "App", aliases: ["App", "app"] };
+  catalog["other.md"].tags = ["app", "APP"];
+  const prepared = await review({ ...config(), tags: [tag] });
+  assert.ok(prepared.confirmationId);
+  const bytes = serialize([group]);
+  writeFileSync(path, bytes);
+  await assert.rejects(save(prepared), /settings_changed/);
+  const data = await manager.describe();
+  assert.deepEqual(data.tagAliases, [{ name: "App", slug: "App" }]);
+  assert.deepEqual(data.posts.find(p => p.slug === "other").tags, ["app", "APP"]);
+  const next = await review({ ...config(), tags: [tag] });
+  const stamp = join(directory(join(site.dir, ".astro")), "studio-site-build.json");
+  const metadata = { format: 1, complete: true, settings: digest(readFileSync(file)), files: {} };
+  const read = () => managedInput(site, true, [], "input", () => false);
+  writeFileSync(stamp, JSON.stringify(metadata));
+  assert.throws(read, /settings_stale/);
+  writeFileSync(stamp, JSON.stringify({ ...metadata, tagAliases: digest(bytes) }));
+  assert.equal(typeof read(), "string");
+  writeFileSync(path, serialize([{ ...group, slug: "app" }]));
+  assert.throws(read, /settings_stale/);
+  await assert.rejects(save(next), /settings_changed/);
+  assert.equal(readFileSync(file, "utf8"), serialize(config()));
+});
+
+test("invalid, ambiguous, oversized or linked alias data cannot silently redefine published groups", async t => {
+  const { site, manager } = fixture(t);
+  const path = join(site.dir, tagAliasesPath);
+  const group = { name: "Term", slug: "term", aliases: ["Term", "term"] };
+  for (const input of [[group, group], [{ ...group, slug: "name" }], [{ ...group, slug: "../term" }],
+    [{ ...group, aliases: ["Term", "unrelated"] }], [{ ...group, aliases: ["term"] }],
+    [{ ...group, aliases: ["Term", "Term"] }], [{ ...group, run: "code" }], "import('other')", null]) {
+    writeFileSync(path, serialize(input));
+    await assert.rejects(manager.describe(), /settings_aliases/);
+  }
+  writeFileSync(path, " ".repeat(256 * 1024) + "[]");
+  await assert.rejects(manager.describe(), /settings_aliases/);
+  writeFileSync(path, serialize([group]));
+  linkSync(path, join(site.dir, "alias-copy.json"));
+  await assert.rejects(manager.describe(), /settings_aliases/);
 });
 
 test("review rejects hidden, stale and conflicting placements, invalid column membership and duplicated names", async t => {

@@ -14,6 +14,7 @@ export type Term = {
   name: string; sources: string[]; description: string;
   featured: boolean; hidden: boolean; posts: string[];
 };
+export type TagAlias = { name: string; slug: string };
 export type StaticPage = {
   slug: string; title: string; description: string; body: string;
   hidden: boolean; noindex: boolean;
@@ -35,6 +36,7 @@ export type Post = {
 };
 export type SiteSection = "overview" | "placements" | "topics" | "columns" | "categories" | "tags" | "pages" | "menu" | "seo" | "health";
 export type PanelProps = {
+  tagAliases?: TagAlias[];
   builtRoutes?: string[];
   value: SiteConfig; update(patch: Partial<SiteConfig>): void; posts: Post[];
   builtins: StaticPage[]; section: SiteSection; origin: string; disabled: boolean;
@@ -53,6 +55,7 @@ export type LiveCheck = {
   onlineOnly?: { count: number; slugs: string[] };
 };
 export type SiteData = {
+  tagAliases?: TagAlias[];
   remote?: { repository: string; id: number; path: string };
   value: SiteConfig; hash: string; origin: string; posts: Post[]; excluded: number; builtins: StaticPage[];
   stats: Statistics; canReadLive: boolean; health: Health; history: { id: string; at: string; hash: string }[];

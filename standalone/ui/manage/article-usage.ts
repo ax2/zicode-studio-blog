@@ -1,5 +1,6 @@
 import { lexer, walkTokens } from "marked";
-import type { Post, SiteConfig, SiteSection } from "./types";
+import { indexTerms } from "./term-index";
+import type { Post, SiteConfig, SiteSection, TagAlias } from "./types";
 
 export type Usage = { title: string; note: string; caution: boolean };
 type Translate = (zh: string, en: string) => string;
@@ -34,7 +35,7 @@ function pageReferences(body: string, slug: string, origin?: string) {
   return count;
 }
 
-export function articleUsage(value: SiteConfig, post: Post, origin: string | undefined, l: Translate) {
+export function articleUsage(value: SiteConfig, post: Post, origin: string | undefined, l: Translate, aliases?: TagAlias[]) {
   const result = new Map<SiteSection, Usage[]>();
   const { slug } = post;
   const normalized = slug.normalize("NFC");
@@ -102,22 +103,23 @@ export function articleUsage(value: SiteConfig, post: Post, origin: string | und
   });
 
   for (const kind of ["categories", "tags"] as const) {
-    const sources = new Set(post[kind].filter(name => name.trim() && name !== "私密"));
+    const index = indexTerms(kind, [post], value[kind], aliases);
+    const fromArticle = (title: string, names: string[]) =>
+      names.length > 0 && (names.length === 1 && names[0] === title ? original : original + " · " + names.join(" / "));
     const disabled = (kind === "categories" ? p.popularCategoryLimit : p.popularTagLimit) === 0;
     const off = disabled && l("热门区已关闭", "Popular section disabled");
     for (const term of value[kind]) {
-      const names = [...sources].filter(name => term.sources.includes(name) || term.name === name);
+      const names = index.spellings(index.sources(term));
       const i = term.posts.indexOf(slug);
       if (!names.length && i < 0) continue;
-      names.forEach(name => sources.delete(name));
       add(kind, term.name, [
-        names.length > 0 && (names.length === 1 && names[0] === term.name ? original : original + " · " + names.join(" / ")),
+        fromArticle(term.name, names),
         i >= 0 && l("手动关联", "Manually linked") + order(i),
         term.featured && l("热门优先", "Popular priority"), term.excludePopular && l("排除热门", "Excluded from popular"),
         term.hidden && hidden, off,
       ], term.hidden || term.excludePopular || disabled);
     }
-    for (const name of sources) add(kind, name, [original, off], disabled);
+    for (const name of index.automatic) add(kind, name, [fromArticle(name, index.spellings([name])), off], disabled);
   }
 
   for (const page of value.pages) {

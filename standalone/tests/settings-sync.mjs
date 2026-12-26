@@ -22,7 +22,7 @@ const config = title => ({
   seo: { siteTitle: title, description: "Example", author: "", summary: "", llms: false, rules: [] },
 });
 
-function fakeGithub({ repo, mode, advance, conflict, mismatch } = {}) {
+function fakeGithub({ repo, mode, advance, conflict, mismatch, aliases, aliasMode } = {}) {
   let current = before;
   const writes = [];
   const input = serialize(config("Remote"));
@@ -42,14 +42,18 @@ function fakeGithub({ repo, mode, advance, conflict, mismatch } = {}) {
       return ref(current);
     }
     if (url === "/git/commits/" + current) return { sha: current, tree: { sha: current === before ? oid(1) : oid(10) } };
+    if (aliases && url === "/git/blobs/" + oid(99) && raw) return Buffer.from(aliases);
     const names = path.split("/");
     const first = current === before ? 1 : 10;
     for (const [index, name] of names.entries()) {
       const num = first + index;
       if (url === "/git/trees/" + oid(num)) {
         const file = index + 1 === names.length;
-        return { sha: oid(num), tree: [{ path: name, size: 420, type: file ? "blob" : "tree",
-          mode: file ? (mode || "100644") : "040000", sha: oid(num + 1) }] };
+        const tree = [{ path: name, size: 420, type: file ? "blob" : "tree",
+          mode: file ? (mode || "100644") : "040000", sha: oid(num + 1) }];
+        if (file && aliases) tree.push({ path: "studio-tag-aliases.json", size: Buffer.byteLength(aliases),
+          type: "blob", mode: aliasMode ?? "100644", sha: oid(99) });
+        return { sha: oid(num), tree };
       }
     }
     if (url === "/git/blobs/" + oid(first + 4) && raw) {
@@ -73,6 +77,22 @@ test("source sync reads an exact private repository and updates one ordinary JSO
   assert.deepEqual(remote.writes[1].data.parents, [before]);
   assert.deepEqual(remote.writes[2], { method: "PATCH", url: "/git/refs/heads/main", data: { force: false, sha: after } });
   assert.equal(remote.writes.length, 3);
+});
+
+test("remote tag rules must match the reviewed template and can never be written by settings sync", async () => {
+  const groups = [{ name: "Example", slug: "example", aliases: ["Example", "example"] }];
+  const aliases = JSON.stringify(groups);
+  const aliasHash = digest(serialize(groups));
+  const remote = fakeGithub({ aliases });
+  const reviewed = await remote.request({ action: "read", aliasHash });
+  const send = { ...reviewed, action: "update", text: serialize(config("Local")) };
+  await assert.rejects(remote.request({ action: "read" }), /alias_mismatch/);
+  await assert.rejects(fakeGithub().request({ action: "read", aliasHash }), /alias_mismatch/);
+  await assert.rejects(fakeGithub({ aliases, aliasMode: "120000" }).request({ action: "read", aliasHash }), /settings_remote/);
+  await assert.rejects(remote.request({ ...send, aliasHash: digest("changed") }), /alias_mismatch/);
+  assert.equal(remote.writes.length, 0);
+  await remote.request({ ...send, aliasHash });
+  assert.deepEqual(remote.writes[0].data.tree.map(item => item.path), [path]);
 });
 
 test("source sync rejects public, replaced or archived repositories, symbolic links, invalid specs and unreviewed changes", async () => {

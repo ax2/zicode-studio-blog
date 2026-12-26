@@ -1,6 +1,6 @@
 import { digest, fail, MiB } from "../files.mjs";
 import { githubRepository } from "../deploy/github-api.mjs";
-import { maxSettings, parseSettings, serialize, settingsPath } from "./rules.mjs";
+import { maxSettings, parseSettings, parseTagAliases, maxTagAliases, serialize, settingsPath, tagAliasesPath } from "./rules.mjs";
 
 const oid = /^[0-9a-f]{40}$/;
 const invalid = () => fail("blog_settings_remote");
@@ -40,6 +40,17 @@ export async function settingsRequest(spec, nested, request, api, signal) {
       if (!oid.test(item?.sha)) invalid();
       if (part === "studio-site.json") {
         if (item.type !== "blob" || item.mode !== "100644" || !Number.isSafeInteger(item.size) || item.size > maxSettings) invalid();
+        // An unchanged configuration can produce a different public catalog if
+        // the site's alias table changed. Only read its sibling; never write it.
+        const aliases = listing.tree.find(entry => entry.path === tagAliasesPath.split("/").at(-1));
+        let aliasHash;
+        if (aliases) {
+          if (!oid.test(aliases.sha) || aliases.type !== "blob" || aliases.mode !== "100644" ||
+              !Number.isSafeInteger(aliases.size) || aliases.size < 0 || aliases.size > maxTagAliases) invalid();
+          const raw = await call("/git/blobs/" + aliases.sha, { raw: true, max: maxTagAliases });
+          aliasHash = digest(serialize(parseTagAliases(raw)));
+        }
+        if (aliasHash !== request.aliasHash) fail("blog_settings_alias_mismatch");
       } else if (item.type !== "tree" || item.mode !== "040000") invalid();
       next = item.sha;
     }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Editorial } from "./Editorial";
-import type { Placement, Post, SiteConfig, SiteSection, Term, Topic } from "./types";
+import type { Placement, Post, SiteConfig, SiteSection, TagAlias, Term, Topic } from "./types";
 
 const articles: Post[] = Array.from({ length: 14 }, (_, i) => ({
   slug: "post-" + i, title: "Article " + i, date: "2026-12-" + String(i + 1).padStart(2, "0"), path: "unused",
@@ -15,7 +15,7 @@ const placement: Placement = {
 const topic: Topic = { title: "Test topic", slug: "test", description: "", href: "", featured: false, hidden: false, posts: [] };
 const term: Term = { name: "Web", sources: ["CSS"], description: "", featured: true, hidden: false, posts: ["post-0"] };
 
-function fixture(section: SiteSection, initial: Partial<SiteConfig> = {}, posts = articles) {
+function fixture(section: SiteSection, initial: Partial<SiteConfig> = {}, posts = articles, tagAliases?: TagAlias[]) {
   let latest: SiteConfig;
   function Host({ current, disabled }: { current: SiteSection; disabled: boolean }) {
     const [value, setValue] = useState<SiteConfig>({
@@ -25,7 +25,7 @@ function fixture(section: SiteSection, initial: Partial<SiteConfig> = {}, posts 
     });
     latest = value;
     return <Editorial value={value} update={patch => setValue({ ...value, ...patch })} posts={posts}
-      builtins={[]} section={current} origin="https://example.com" disabled={disabled} />;
+      builtins={[]} section={current} origin="https://example.com" disabled={disabled} tagAliases={tagAliases} />;
   }
   const ui = render(<Host current={section} disabled={false} />);
   return {
@@ -191,6 +191,49 @@ it("searches and pages through tags without exposing private names or duplicatin
   click("Delete Tag");
   click("Confirm · Delete Tag");
   expect(ui.value().tags).toHaveLength(1);
+});
+
+it("groups only declared tag variants, preserving the stable URL and source spellings through merge and split", () => {
+  const aliases = [{ name: "Web", slug: "Web" }];
+  const posts = [
+    { ...articles[0], tags: ["Web", "web", "Kit"] },
+    { ...articles[1], tags: ["WEB", "kit"] },
+    { ...articles[2], tags: ["Layout"] },
+  ];
+  const ui = fixture("tags", {}, posts, aliases);
+  expect(screen.getByText("/blog/tag/Web/")).toBeTruthy();
+  expect(screen.getByText("Source spellings · Web / web / WEB")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Tag 4" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Tag settings 2 articles" })).toBeTruthy();
+  edit("Search Tag", "wEB");
+  click(/^Web /);
+  edit("Display name", "Frontend");
+  expect(ui.value().tags[0].sources).toEqual(["Web"]);
+  expect(screen.getByRole("button", { name: "Inherited · Article 0" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Inherited · Article 1" })).toBeTruthy();
+  edit("Merge source", "Layout");
+  click("Merge");
+  click("Confirm · Merge");
+  expect(ui.value().tags[0].sources).toEqual(["Web", "Layout"]);
+  expect(screen.getByRole("heading", { name: "Tag settings 3 articles" })).toBeTruthy();
+  click("Separate · Web");
+  expect(ui.value().tags[0].sources).toEqual(["Layout"]);
+  expect(screen.getByRole("heading", { name: "Tag settings 1 articles" })).toBeTruthy();
+  click(/^Web /);
+  expect(screen.getByText("/blog/tag/Web/")).toBeTruthy();
+  expect(posts[0].tags).toEqual(["Web", "web", "Kit"]);
+});
+
+it("includes direct matches of a renamed category once, even when also selected manually", () => {
+  const posts = [{ ...articles[0], categories: ["Web"] }, { ...articles[1], categories: ["CSS", "Web"] }];
+  const ui = fixture("categories", { categories: [term] }, posts, [{ name: "Web", slug: "web" }]);
+  expect(screen.getByRole("heading", { name: "Category 1" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Category settings 2 articles" })).toBeTruthy();
+  expect(screen.queryByText(/Stable tag path/)).toBeNull();
+  click("Separate · CSS");
+  expect(ui.value().categories[0].sources).toEqual([]);
+  expect(screen.getByRole("heading", { name: "Category 2" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Category settings 2 articles" })).toBeTruthy();
 });
 
 it("preserves the article search on a first edit and resets it for a new item", () => {

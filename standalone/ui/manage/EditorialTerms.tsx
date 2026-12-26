@@ -3,9 +3,8 @@ import { Icon } from "../Icon";
 import { l } from "../api";
 import { Confirm, Directory, moveItem, Reorder, Search, useDirectory, Visibility } from "./EditorialControls";
 import { EditorialPosts } from "./EditorialPosts";
+import { emptyTerm, indexTerms, type TermKind } from "./term-index";
 import type { PanelProps, Placement, Term } from "./types";
-
-type TermKind = "categories" | "tags";
 const limitKey = (kind: TermKind) => kind === "tags" ? "popularTagLimit" : "popularCategoryLimit";
 const popularLimit = (placement: Placement, kind: TermKind) => placement[limitKey(kind)] ?? (kind === "tags" ? 14 : 8);
 
@@ -27,9 +26,6 @@ function invalidPath(name: string) {
     /[\p{Cc}\p{Cf}<>:"/\\|?*#%]|[. ]$|^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name);
 }
 
-function emptyTerm(name: string, sources: string[] = []): Term {
-  return { name, sources, description: "", featured: false, hidden: false, posts: [] };
-}
 function unique(items: string[]) {
   return [...new Set(items)];
 }
@@ -57,35 +53,26 @@ function Merge({ choices, target, merge }: {
   </details>;
 }
 
-export function EditorialTerms({ value, posts, update, kind }: PanelProps & { kind: TermKind }) {
+export function EditorialTerms({ value, posts, update, kind, tagAliases }: PanelProps & { kind: TermKind }) {
   const configured = value[kind];
   const name = kind === "tags" ? l("标签", "Tag") : l("分类", "Category");
   const state = useDirectory();
-  const originals = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    for (const post of posts) {
-      for (const source of post[kind]) {
-        if (!source.trim() || source.trim() === "私密") continue;
-        if (!map.has(source)) map.set(source, new Set());
-        map.get(source)!.add(post.slug);
-      }
-    }
-    return map;
-  }, [posts, kind]);
+  const catalog = useMemo(() => indexTerms(kind, posts, configured, tagAliases), [kind, posts, configured, tagAliases]);
+  const { originals, canonical } = catalog;
   const terms = useMemo(() => {
-    const assigned = new Set(configured.flatMap(t => t.sources));
-    const automatic = [...originals.keys()].filter(source => !assigned.has(source))
-      .map(source => emptyTerm(source, [source]))
-      .sort((a, b) => originals.get(b.name)!.size - originals.get(a.name)!.size || a.name.localeCompare(b.name));
+    const automatic = catalog.automatic.map(source => emptyTerm(source, [source]))
+      .sort((a, b) => originals.get(b.name)!.posts.size - originals.get(a.name)!.posts.size || a.name.localeCompare(b.name));
     return [...configured, ...automatic];
-  }, [originals, configured]);
+  }, [catalog, originals, configured]);
   const index = Math.min(state.index, terms.length - 1);
   const term = terms[index];
   const managed = index >= 0 && index < configured.length;
-  const linked = useMemo(() => terms.map(t => new Set(t.sources.flatMap(source => [...(originals.get(source) ?? [])]))),
-    [originals, terms]);
+  const linked = useMemo(() => terms.map(catalog.members), [catalog, terms]);
+  const sources = term ? catalog.sources(term) : [];
+  const variants = catalog.spellings(sources);
+  const alias = term && catalog.alias(term.name);
   const entries = terms.map((t, i) => ({
-    name: t.name, search: [t.name, ...t.sources, t.description].join(" "),
+    name: t.name, search: [t.name, ...t.sources, ...catalog.spellings(catalog.sources(t)), t.description].join(" "),
     count: new Set([...linked[i], ...t.posts]).size, featured: t.featured, hidden: t.hidden,
   }));
   const save = (items: Term[]) => update({ [kind]: items });
@@ -104,7 +91,8 @@ export function EditorialTerms({ value, posts, update, kind }: PanelProps & { ki
   }
   function change(patch: Partial<Term>) { replace({ ...term, ...patch }); }
   const title = term?.name.trim();
-  const duplicate = term && terms.some(t => t !== term && (t.name.trim() === title || t.sources.includes(title)));
+  const duplicate = term && terms.some(t => t !== term &&
+    (canonical(t.name) === canonical(title) || catalog.sources(t).includes(canonical(title))));
   const badPath = !!term && invalidPath(term.name);
   const invalid = !title || title === "私密" || duplicate || badPath;
   return <div className="ed-layout">
@@ -152,25 +140,29 @@ export function EditorialTerms({ value, posts, update, kind }: PanelProps & { ki
         "Still visible in the full list and on articles. Excluded from popular rankings.")}</small>}
       <div className="ed-source">
         <div className="ed-line"><strong>{l("原文名称", "Original names")}</strong>
-          <small>{l("改名同步更新页面路径，文章源文件不变。", "Renaming changes the page path. Original articles stay intact.")}</small>
+          <small>{l("显示设置不改写原文。", "Display settings leave articles unchanged.")}</small>
         </div>
-        {term.sources.length ? <div className="ed-chips">
-          {term.sources.map(source => <span key={source}>{source}
-            {term.sources.length > 1 && source !== title &&
+        {sources.length ? <div className="ed-chips">
+          {sources.map(source => <span key={source}>{source}
+            {sources.length > 1 && source !== canonical(title) &&
               <button type="button" className="icon-btn" aria-label={l("拆出", "Separate") + " · " + source}
                 title={l("恢复为单独条目", "Restore as a separate item")}
-                onClick={() => change({ sources: term.sources.filter(s => s !== source) })}><Icon name="close" size={14} /></button>}
+                onClick={() => change({ sources: term.sources.filter(s => canonical(s) !== source) })}><Icon name="close" size={14} /></button>}
           </span>)}
         </div> : <small>{l("自定义条目，可在下方手动关联文章。", "Custom entry. Link articles below.")}</small>}
+        {variants.some(spelling => !sources.includes(spelling)) && <small>
+          {l("原文写法", "Source spellings")} · {variants.join(" / ")}
+        </small>}
+        {alias && <small>{l("固定标签路径", "Stable tag path")} · <code>/blog/tag/{encodeURIComponent(alias.slug)}/</code></small>}
         <Merge key={index} choices={terms.filter(t => t !== term && !!t.name.trim() && t.name.trim() !== "私密")}
           target={term} merge={source => replace({
-            ...term, sources: unique([...term.sources, ...source.sources]), posts: unique([...term.posts, ...source.posts]),
+            ...term, sources: unique([...sources, ...catalog.sources(source)]), posts: unique([...term.posts, ...source.posts]),
           }, source)} />
       </div>
       <EditorialPosts key={state.session} posts={posts} selected={term.posts} inherited={linked[index]}
         empty={l("原文归属自动保留，可在此补充其他文章。", "Articles from original names are kept. Add more here.")}
         onChange={slugs => change({ posts: slugs })} />
-      {managed && <Confirm key={"reset:" + state.session + term.name} action={term.sources.length ? l("恢复原文设置", "Restore originals") : l("删除", "Delete ") + name}
+      {managed && <Confirm key={"reset:" + state.session + term.name} action={sources.length ? l("恢复原文设置", "Restore originals") : l("删除", "Delete ") + name}
         note={l("移除「", "Remove “") + term.name +
           l("」的展示设置和手动关联？原文不变。", "” settings and manual links? Original articles are kept.")}
         onConfirm={() => {

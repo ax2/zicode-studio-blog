@@ -69,7 +69,7 @@ export function settingsSync(site, state, inspect, changes, now) {
     invalidate();
     if (!expected) changed();
     const local = await state(expected);
-    const { value, head, hash: remoteHash } = await remote.request({ action: "read" });
+    const { value, head, hash: remoteHash } = await remote.request({ action: "read", aliasHash: local.aliases.normalized });
     if (hash(value) !== remoteHash) disabled();
     const guard = (await state(expected)).guard;
     if (guard !== local.guard) changed();
@@ -91,7 +91,8 @@ export function settingsSync(site, state, inspect, changes, now) {
         chosen.expires <= now() || approved !== true) changed();
     const local = await state(expected);
     if (local.guard !== chosen.guard || inspect(site, local.source, local.value, local.context).errors.length) changed();
-    const result = await remote.request({ action: "update", hash: chosen.remoteHash, head: chosen.head, text: serialize(local.value) });
+    const result = await remote.request({ action: "update", hash: chosen.remoteHash, head: chosen.head,
+      aliasHash: local.aliases.normalized, text: serialize(local.value) });
     if (result.hash !== hash(local.value)) changed();
     writeJson(site.data, remembered, { ...info, hash: result.hash });
     return { head: result.head };

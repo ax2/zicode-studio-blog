@@ -115,6 +115,21 @@ it("shows topic, column, priority, visibility and cross-column draft mismatches"
   expect(result.get("columns")![1].note).toContain("Outside this column");
 });
 
+it("matches declared tag variants to one managed or inherited entry and preserves unlisted spellings", () => {
+  const tags = ["Web", "web", "Kit", "kit"];
+  const rules = [{ name: "Web", slug: "web" }];
+  const post = { ...bare, tags };
+  const inherited = articleUsage(base, post, origin, english, rules).get("tags")!;
+  expect(inherited.map(entry => entry.title)).toEqual(["Web", "Kit", "kit"]);
+  expect(inherited[0].note).toContain("Web / web");
+  const managed = articleUsage({ ...base, tags: [{ ...term, sources: ["WEB"], hidden: true }] },
+    post, origin, english, rules).get("tags")!;
+  expect(managed.map(entry => entry.title)).toEqual(["New", "Kit", "kit"]);
+  expect(managed[0].note).toContain("Web / web · Manually linked #2");
+  expect(managed[0].caution).toBe(true);
+  expect(articleUsage(base, post, origin, english).get("tags")!.map(entry => entry.title)).toEqual(tags);
+});
+
 it("only counts precise, unambiguous local public routes", () => {
   expect(articleSlug(link)).toBe("café");
   expect(articleSlug("/blog/cafe%CC%81")).toBe("café");

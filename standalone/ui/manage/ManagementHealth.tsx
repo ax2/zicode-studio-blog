@@ -3,6 +3,7 @@ import { l, readableTime } from "../api";
 import { Icon, type SymbolName } from "../Icon";
 import { LiveReport } from "./LiveReport";
 import { ArticleUsage } from "./ArticleUsage";
+import { indexTerms } from "./term-index";
 import type { Finding, Health, LiveCheck, SiteConfig, SiteData, SiteSection, Statistics } from "./types";
 
 export function sections(): [SiteSection, string][] {
@@ -112,8 +113,7 @@ export function Overview(props: SummaryProps) {
   const posts = new Map(data.posts.map(entry => [entry.slug, entry]));
   const p = value.placements;
   const grouped = (field: "categories" | "tags") => {
-    const owned = new Set(value[field].flatMap(item => [item.name, ...item.sources]));
-    return value[field].length + new Set(data.posts.flatMap(post => post[field]).filter(source => source && !owned.has(source))).size;
+    return value[field].length + indexTerms(field, data.posts, value[field], data.tagAliases).automatic.length;
   };
   const quantities: [SiteSection, string, number][] = [
     ["placements", l("公开文章", "Public articles"), data.posts.length],
@@ -129,7 +129,7 @@ export function Overview(props: SummaryProps) {
   return <>
     <div className="sm-facts">{quantities.map(([section, title, count]) => <button key={section} onClick={() => go(section)}>
       <small>{title}<Icon name="right" size={14} /></small><strong>{count.toLocaleString()}</strong></button>)}</div>
-    <ArticleUsage value={value} posts={data.posts} go={go} origin={data.origin} />
+    <ArticleUsage value={value} posts={data.posts} go={go} origin={data.origin} tagAliases={data.tagAliases} />
     <div className="sm-grid">
       <div>
         <div className="sm-line"><h2>{l("首页编排", "Homepage")}</h2>

@@ -2,14 +2,14 @@ import { useId, useMemo, useRef, useState } from "react";
 import { l } from "../api";
 import { Icon } from "../Icon";
 import { articleSlug, articleUsage } from "./article-usage";
-import type { Post, SiteConfig, SiteSection } from "./types";
+import type { Post, SiteConfig, SiteSection, TagAlias } from "./types";
 import "./article-usage.css";
 
-type Props = { value: SiteConfig; posts: Post[]; go: (section: SiteSection) => void; origin?: string };
+type Props = { value: SiteConfig; posts: Post[]; go: (section: SiteSection) => void; origin?: string; tagAliases?: TagAlias[] };
 const pageSize = 5;
 
-function References({ value, post, go, origin }: Omit<Props, "posts"> & { post: Post }) {
-  const groups = useMemo(() => articleUsage(value, post, origin, l), [value, post, origin]);
+function References({ value, post, go, origin, tagAliases }: Omit<Props, "posts"> & { post: Post }) {
+  const groups = useMemo(() => articleUsage(value, post, origin, l, tagAliases), [value, post, origin, tagAliases]);
   const names: Partial<Record<SiteSection, string>> = {
     placements: l("文章展示", "Placement"), topics: l("专题", "Topics"), columns: l("专栏", "Columns"),
     categories: l("分类", "Categories"), tags: l("标签", "Tags"), menu: l("菜单", "Menus"),
@@ -31,7 +31,7 @@ function References({ value, post, go, origin }: Omit<Props, "posts"> & { post: 
   </>;
 }
 
-export function ArticleUsage({ value, posts, go, origin }: Props) {
+export function ArticleUsage({ value, posts, go, origin, tagAliases }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -91,7 +91,7 @@ export function ArticleUsage({ value, posts, go, origin }: Props) {
             {l("切换文章", "Change article")}
           </button>
         </div>
-        <References value={value} post={active} origin={origin} go={go} />
+        <References value={value} post={active} origin={origin} go={go} tagAliases={tagAliases} />
       </> : <>
         <div className="au-results">
           {visible.map(post => <button type="button" key={post.slug} onClick={() => select(post.slug)}>

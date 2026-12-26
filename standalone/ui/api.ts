@@ -25,6 +25,8 @@ export function explain(error: unknown) {
   const code = error instanceof Error ? error.message : String(error);
   const labels: Record<string, string> = {
     blog_settings_invalid: l("无法读取站点配置。请核对 studio-site.json 的版本、格式和 2 MiB 上限。", "Check the format, version and 2 MiB limit of studio-site.json."),
+    blog_settings_aliases: l("标签别名文件无效，请核对 studio-tag-aliases.json 的名称、路径和写法。", "Check names, paths and spellings in studio-tag-aliases.json."),
+    blog_settings_alias_mismatch: l("本机与 GitHub 的标签别名规则不同。请先同步站点模板，再重新核对。", "The tag aliases differ from GitHub. Sync the site template and review again."),
     blog_settings_adapter: l("当前站点未启用管理模板。文章编辑仍可使用。", "This site has no settings adapter. You can still edit articles."),
     blog_settings_changed: l("站点已变更或审核过期。保留了当前草稿，请重新核对后再保存。", "The site changed or the review expired. Your draft is intact. Review it again."),
     blog_settings_busy: l("另一窗口正在写入。请稍后重新核对。", "Another editor is writing. Please review again shortly."),

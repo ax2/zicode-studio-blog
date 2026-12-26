@@ -192,7 +192,7 @@ export function SiteManager({ model, view, lock }: Props) {
   });
   const health = checked ?? data?.health;
   const panel = value && data && { value, section, posts, builtins: data.builtins, origin: data.origin,
-    builtRoutes: health?.output.routes, update, disabled: readonly };
+    tagAliases: data.tagAliases, builtRoutes: health?.output.routes, update, disabled: readonly };
   const summary = data && health && value && stats && { data, value, stats, live: !!live, health, go, busy, refresh };
   const found = (health?.errors.length ?? 0) + (health?.warnings.length ?? 0);
   return <section className="tool-page sm-shell" aria-label={l("站点管理", "Site manager")}>

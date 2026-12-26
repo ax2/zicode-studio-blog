@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, unlinkSync, writeFile
 import { dirname, join } from "node:path";
 import { atomicWrite, digest, directory, fail, fingerprint, resolveFile } from "../files.mjs";
 import { folderIdentity } from "../folders.mjs";
-import { catalog, limited, localStats, settings, siteOrigin, templates } from "./catalog.mjs";
+import { catalog, limited, localStats, settings, siteOrigin, tagAliases, templates } from "./catalog.mjs";
 import { liveChecks, liveStats, liveWeekly } from "./live-checks.mjs";
 import { inspectSite } from "./health.mjs";
 import { settingsSync } from "./settings-sync.mjs";
@@ -70,13 +70,15 @@ export function siteManager(site, now = Date.now) {
     const source = await catalog(site);
     const { value, hash } = current(expected);
     const context = { origin: siteOrigin(site.dir), builtins: templates(site.dir), original: value };
-    const guard = fingerprint([hash, source.posts, source.issues, Array.from(source.covers), context.origin, context.builtins]);
-    return { source, context, value, hash, guard };
+    const aliases = tagAliases(site.dir);
+    const guard = fingerprint([hash, aliases.hash, source.posts, source.issues, Array.from(source.covers), context.origin, context.builtins]);
+    return { source, context, value, hash, guard, aliases };
   }
   async function describe() {
-    const { source, context, value, hash } = await state();
+    const { source, context, value, hash, aliases } = await state();
     const { posts, excluded } = source;
     return { value, hash, origin: context.origin, builtins: context.builtins, posts, excluded, remote: sync.info,
+      tagAliases: aliases.groups?.map(({ name, slug }) => ({ name, slug })),
       stats: localStats(site.dir, posts), canReadLive: !!site.liveOrigin && site.liveOrigin === context.origin,
       history: revisions(site).items, health: inspectSite(site, source, value, context) };
   }

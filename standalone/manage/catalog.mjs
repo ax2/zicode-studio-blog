@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { articleLocation, nonPublic } from "../deploy/articles.mjs";
 import { digest, fail, MiB, resolveFile } from "../files.mjs";
-import { pageSlugs, settingsPath, parseSettings, maxSettings, key } from "./rules.mjs";
+import { pageSlugs, settingsPath, parseSettings, maxSettings, key, tagAliasesPath, maxTagAliases, parseTagAliases, serialize } from "./rules.mjs";
 
 export const previewOrigin = "https://preview.invalid";
 export function limited(root, relative, max, twin) {
@@ -68,6 +68,15 @@ export function settings(site) {
     const value = parseSettings(raw.toString("utf8").replace(/^\uFEFF/, ""));
     return { value, hash: digest(raw) };
   } catch { fail("blog_settings_invalid"); }
+}
+
+export function tagAliases(dir) {
+  try {
+    if (!lstatSync(join(dir, tagAliasesPath), { throwIfNoEntry: false })) return {};
+    const raw = limited(dir, tagAliasesPath, maxTagAliases);
+    const groups = parseTagAliases(raw);
+    return { groups, hash: digest(raw), normalized: digest(serialize(groups)) };
+  } catch { fail("blog_settings_aliases"); }
 }
 
 export async function catalog(site) {
