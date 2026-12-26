@@ -13,7 +13,8 @@ async function main() {
   let size = 0;
   for await (const chunk of process.stdin) {
     size += chunk.length;
-    if (size > 5 * MiB) fail("blog_settings_invalid");
+    // The serialized settings and the local comparison keys for up to 25,000 articles.
+    if (size > 8 * MiB) fail("blog_settings_invalid");
     input.push(chunk);
   }
   const request = JSON.parse(Buffer.concat(input));

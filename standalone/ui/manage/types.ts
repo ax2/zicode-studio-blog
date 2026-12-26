@@ -66,4 +66,7 @@ export type SiteData = {
   stats: Statistics; canReadLive: boolean; health: Health; history: { id: string; at: string; hash: string }[];
 };
 export type Review = { health: Health; sections: SiteSection[]; confirmationId?: string };
-export type SyncReview = Review & NonNullable<SiteData["remote"]> & { head: string; value: SiteConfig; conflict: boolean };
+export type SyncReview = Review & NonNullable<SiteData["remote"]> & {
+  head: string; value: SiteConfig; conflict: boolean;
+  articleCheck?: { total: number; matched: number };
+};

@@ -13,6 +13,38 @@ export function settingsRepository(spec) {
   return { repository: githubRepository(match[2]), id: Number(match[1]) };
 }
 
+// Request only Git tree metadata below the configured collection. Neither a
+// local path nor an article blob is sent to, or fetched from, GitHub.
+async function compareArticles(call, content, articles) {
+  const states = reason => articles.map(() => reason);
+  if (!articles.length) return [];
+  const directory = item => item?.type === "tree" && item.mode === "040000" && oid.test(item.sha);
+  async function list(item, recursive) {
+    if (!directory(item)) invalid();
+    const result = await call("/git/trees/" + item.sha + (recursive ? "?recursive=1" : ""), { max: 8 * MiB });
+    if (result.truncated !== false || result.sha !== item.sha || !Array.isArray(result.tree)) invalid();
+    return result.tree;
+  }
+  try {
+    if (!content) return states("missing");
+    const blog = (await list(content, false)).find(item => item.path === "blog");
+    if (!blog) return states("missing");
+    const files = new Map();
+    for (const item of await list(blog, true)) {
+      if (typeof item.path !== "string" || !/\.mdx?$/i.test(item.path)) continue;
+      const key = digest(item.path);
+      if (files.has(key)) invalid();
+      files.set(key, item);
+    }
+    return articles.map(({ key, ids }) => {
+      const item = files.get(key);
+      if (!item) return "missing";
+      if (item.type !== "blob" || !["100644", "100755"].includes(item.mode) || !oid.test(item.sha)) return "unavailable";
+      return ids.includes(item.sha) ? "ok" : "different";
+    });
+  } catch { return states("unavailable"); }
+}
+
 // Work only on immutable objects until the final non-forced reference update.
 // No other local file, Git index, user remote or uncommitted article participates.
 export async function settingsRequest(spec, nested, request, api, signal) {
@@ -32,11 +64,12 @@ export async function settingsRequest(spec, nested, request, api, signal) {
     if (entry.sha !== commit || !oid.test(entry.tree?.sha)) invalid();
     const tree = entry.tree.sha;
     // Read the exact Git object. The Contents API can follow symbolic links.
-    let next = tree;
+    let next = tree, content;
     for (const part of path.split("/")) {
       const listing = await call("/git/trees/" + next, { max: 4 * MiB });
       if (listing.truncated || listing.sha !== next || !Array.isArray(listing.tree)) invalid();
       const item = listing.tree.find(record => record.path === part);
+      if (part === "data") content = listing.tree.find(record => record.path === "content");
       if (!oid.test(item?.sha)) invalid();
       if (part === "studio-site.json") {
         if (item.type !== "blob" || item.mode !== "100644" || !Number.isSafeInteger(item.size) || item.size > maxSettings) invalid();
@@ -56,17 +89,20 @@ export async function settingsRequest(spec, nested, request, api, signal) {
     }
     const raw = await call("/git/blobs/" + next, { raw: true, max: maxSettings });
     const value = parseSettings(raw.toString("utf8").replace(/^\uFEFF/, ""));
-    return { tree, value, hash: digest(serialize(value)) };
+    return { tree, content, value, hash: digest(serialize(value)) };
   }
 
   const current = await head();
   if (request.action === "read") {
-    const { value, hash } = await file(current);
-    return { value, hash, head: current };
+    const { value, hash, content } = await file(current);
+    const states = await compareArticles(call, content, request.articles ?? []);
+    return { value, hash, head: current, states };
   }
   if (request.action !== "update" || current !== request.head) changed();
   const before = await file(current);
   if (before.hash !== request.hash) changed();
+  const states = await compareArticles(call, before.content, request.articles ?? []);
+  if (states.some(state => state !== "ok")) changed();
   const content = serialize(parseSettings(request.text));
   const expected = digest(content);
   if (before.hash === expected) changed();

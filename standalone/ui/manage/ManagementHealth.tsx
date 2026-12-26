@@ -20,6 +20,10 @@ export const sectionTitle = (section: SiteSection) => sections().find(([key]) =>
 function reason(code: string) {
   const labels: Record<string, string> = {
     missingPost: l("找不到公开文章，请移除或替换", "Replace or remove this unavailable post"),
+    localUnreadable: l("无法读取本机选文，请检查文章文件", "Cannot read the selected local article"),
+    sourceMissing: l("GitHub 主分支缺少这篇选文，请先同步文章或更换选文", "Article missing on GitHub. Sync it first or choose another post."),
+    sourceChanged: l("选文与 GitHub 上的版本不同，请先核对文章", "Article differs from GitHub. Review the source first."),
+    sourceUnavailable: l("无法确认 GitHub 上的选文，请检查源目录后重试", "Cannot verify this article on GitHub. Check the source folder and retry."),
     missingColumn: l("专栏没有公开文章，请恢复默认设置", "Restore defaults for columns without public posts"),
     outsideColumn: l("文章不属于该专栏，请移除或替换", "Remove or replace posts from outside this column"),
     archiveLimit: l("归档置顶最多 18 篇", "Use up to 18 archive pins"),

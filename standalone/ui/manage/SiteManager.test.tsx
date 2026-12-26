@@ -36,7 +36,7 @@ afterEach(() => {
   document.documentElement.lang = "";
 });
 
-function mount({ conflict = false, stale = false, mixed = true } = {}) {
+function mount({ conflict = false, stale = false, mixed = true, mismatch = false } = {}) {
   const lock = vi.fn();
   const remote = { ...initial, seo: { ...initial.seo, siteTitle: "Remote copy" } };
   let proposed: SiteConfig;
@@ -63,7 +63,9 @@ function mount({ conflict = false, stale = false, mixed = true } = {}) {
         stats: { views: { first: 0 }, updated: null }, onlineOnly: { count: 1, slugs: ["second"] },
       };
       case "reviewSettingsSync": return { ...data.remote, value: remote, head: "2".repeat(40), sections: ["seo"], conflict,
-        health: data.health, confirmationId: conflict ? undefined : "remote" };
+        articleCheck: { matched: mismatch ? 0 : 1, total: 1 },
+        health: mismatch ? { ...data.health, errors: [{ code: "sourceMissing", target: "/blog/first/", section: "placements" }] } : data.health,
+        confirmationId: conflict || mismatch ? undefined : "remote" };
       case "confirmSettingsSync": return { head: "3".repeat(40) };
       default: throw Error("Unexpected call");
     }
@@ -147,6 +149,21 @@ it("keeps a conflicting GitHub version in draft until reviewed, allowing no remo
   expect(actions.map(a => a.action)).toEqual(["siteSettings", "reviewSettingsSync"]);
 });
 
+it("locates a missing GitHub selection without allowing changes or losing the ability to import", async () => {
+  const { actions } = mount({ mismatch: true });
+  await ready();
+  click("Check GitHub");
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("Matching article versions · 0 / 1");
+  expect(dialog.textContent).toContain("/blog/first/");
+  expect(screen.queryByRole("button", { name: "Commit settings" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Load GitHub draft" })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: /Article missing on GitHub/ }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByLabelText("Latest count")).toBeTruthy();
+  expect(actions.map(a => a.action)).toEqual(["siteSettings", "reviewSettingsSync"]);
+});
+
 it("compares remote and local settings and submits just a one-use approval", async () => {
   const { actions } = mount();
   await ready();
@@ -154,6 +171,7 @@ it("compares remote and local settings and submits just a one-use approval", asy
   const dialog = await screen.findByRole("dialog");
   expect(dialog.textContent).toContain("Remote copy");
   expect(dialog.textContent).toContain("demo/site");
+  expect(dialog.textContent).toContain("Matching article versions · 1 / 1");
   click("Commit settings");
   await waitFor(() => expect(screen.getByRole("status").textContent).toContain("3333333333"));
   expect(actions.at(-1)).toEqual({ action: "confirmSettingsSync", site: "blog", expected: "source", confirmationId: "remote", approved: true });

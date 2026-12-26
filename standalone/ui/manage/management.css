@@ -108,11 +108,24 @@
 .sm-live .sm-mismatch { max-width: 100%; }
 .sm-live .sm-line .btn { flex: none; }
 .sm-live p { margin-bottom: 0; }
-.sm-modal { width: min(92vw, 620px); max-height: 84dvh; overflow-y: auto; }
-.sm-modal header, .sm-modal footer { position: sticky; background: var(--canvas); z-index: 1; }
-.sm-modal header { top: 0; }
-.sm-modal footer { bottom: 0; padding-block: 12px 2px; }
+.sm-modal[open] { display: flex; flex-direction: column; width: min(92vw, 620px); max-height: 88dvh; overflow: hidden; }
+.sm-modal header, .sm-modal footer { flex: none; margin: 0; }
+.sm-modal footer { padding-block: 12px 0; border-top: 1px solid var(--rule); }
+.sm-modal .sm-review-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  margin: 0;
+  padding: 14px 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.sm-review-body > p { margin: 0; }
 .sm-modal .sm-change { border: 1px solid var(--border); padding: 12px 14px; border-radius: var(--radius); }
+.sm-shell .sm-modal :is(.sm-notice, .sm-alert) { display: block; padding: 10px 14px; line-height: 1.6; border-radius: var(--radius); }
 .sm-title .sm-actions { flex-shrink: 0; }
 .sm-change summary { color: var(--ink); font-weight: 600; }
 .sm-modal .sm-change pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--surface); max-height: 35vh; overflow: auto; }

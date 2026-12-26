@@ -7,6 +7,7 @@ import { digest, fail, jsonFile, MiB, writeJson } from "../files.mjs";
 import { folderIdentity } from "../folders.mjs";
 import { git } from "../sync.mjs";
 import { settingsRepository } from "./github-settings.mjs";
+import { articleReferences, referenceReport } from "./article-references.mjs";
 import { parseSettings, serialize, settingsPath } from "./rules.mjs";
 
 const client = fileURLToPath(new URL("./settings-client.mjs", import.meta.url));
@@ -69,11 +70,14 @@ export function settingsSync(site, state, inspect, changes, now) {
     invalidate();
     if (!expected) changed();
     const local = await state(expected);
-    const { value, head, hash: remoteHash } = await remote.request({ action: "read", aliasHash: local.aliases.normalized });
+    const references = articleReferences(site, local);
+    const { value, head, hash: remoteHash, states } = await remote.request({ action: "read",
+      articles: references.articles, aliasHash: local.aliases.normalized });
     if (hash(value) !== remoteHash) disabled();
-    const guard = (await state(expected)).guard;
-    if (guard !== local.guard) changed();
+    const { guard } = articleReferences(site, await state(expected));
+    if (guard !== references.guard) changed();
     const health = inspect(site, local.source, local.value, local.context);
+    const articleCheck = referenceReport(references, states, health);
     const sections = changes(value, local.value);
     const record = jsonFile(site.data, remembered, null);
     const base = record && Object.entries(info).every(([k, v]) => v === record[k]) ? record.hash : await remote.base();
@@ -82,7 +86,7 @@ export function settingsSync(site, state, inspect, changes, now) {
     const confirmationId = !matching && !conflict && !health.errors.length ? randomUUID() : undefined;
     pending = { expected, guard, head, remoteHash, confirmationId, expires: now() + 600000 };
     if (matching) remember(local.value);
-    return { ...info, head, value, health, sections, conflict, confirmationId };
+    return { ...info, head, value, health, sections, conflict, confirmationId, articleCheck };
   }
   async function send({ expected, approved, confirmationId }) {
     const chosen = pending;
@@ -90,9 +94,10 @@ export function settingsSync(site, state, inspect, changes, now) {
     if (!confirmationId || confirmationId !== chosen?.confirmationId || !expected || chosen.expected !== expected ||
         chosen.expires <= now() || approved !== true) changed();
     const local = await state(expected);
-    if (local.guard !== chosen.guard || inspect(site, local.source, local.value, local.context).errors.length) changed();
+    const { guard, articles } = articleReferences(site, local);
+    if (guard !== chosen.guard || inspect(site, local.source, local.value, local.context).errors.length) changed();
     const result = await remote.request({ action: "update", hash: chosen.remoteHash, head: chosen.head,
-      aliasHash: local.aliases.normalized, text: serialize(local.value) });
+      articles, aliasHash: local.aliases.normalized, text: serialize(local.value) });
     if (result.hash !== hash(local.value)) changed();
     writeJson(site.data, remembered, { ...info, hash: result.hash });
     return { head: result.head };
