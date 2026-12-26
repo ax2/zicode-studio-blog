@@ -141,6 +141,18 @@ test("source review reads a parent checkout without fetching or trusting cached 
   const cached = await inspectSource(site, list.paths.map(path => ({ path })), guard);
   assert.equal(cached.state, "cached");
   assert.equal(cached.blocked, true);
+  if (process.platform === "win32") {
+    // Git resolves the real spelling even when Windows passes an 8.3 path or
+    // an upper-case temporary directory to the editor.
+    const alternate = root.toUpperCase();
+    const alias = sourceGuard({ root: alternate, branch: "main" }, join(alternate, "source"), true);
+    const check = await inspectSource({ ...site, dir: join(alternate, "source") }, [], alias);
+    assert.equal(check.state, "cached");
+    assert.equal(check.head, head);
+    assert.equal(check.blocked, true);
+  }
+  const nested = sourceGuard({ root: site.dir, branch: "main" }, site.dir, true);
+  assert.equal((await inspectSource(site, [], nested)).state, "unreadable");
   const article = "source/" + site.collection + "/" + list.paths[0];
   await git(root, ["update-index", "--assume-unchanged", article]);
   assert.equal((await inspectSource(site, [], guard)).state, "unreadable");
@@ -530,7 +542,7 @@ test("configuration is role-specific, outside source trees, and a receiver will 
   const external = join(mkdtempSync(join(scratch, "other-")), "guarded.json");
   writeFileSync(external, JSON.stringify(guarded));
   const config = configuration(external, "publisher");
-  assert.equal(config.sourceGuard.root, realpathSync(root));
+  assert.equal(config.sourceGuard.root, realpathSync.native(root));
   assert.equal(config.protectArticles, true);
   for (const patch of [guarded, { channel: "../channel" }, { exclude: ["../secrets"] }, { sourceDir: "relative" }]) {
     writeFileSync(file, JSON.stringify({ ...profile, ...patch }));

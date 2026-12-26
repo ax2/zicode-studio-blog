@@ -12,9 +12,12 @@ const oid = /^[0-9a-f]{40}$/;
 export function sourceGuard(options, sourceDir, offline, readCredential, transport) {
   if (options === undefined) return;
   if (!options || typeof options !== "object" || !isAbsolute(options.root)) invalid();
-  const root = realpathSync(options.root);
+  // Git for Windows reports expanded, on-disk names even for a short or
+  // differently cased TEMP path. Compare native paths on both sides.
+  const root = realpathSync.native(options.root);
+  const site = realpathSync.native(sourceDir);
   const { branch, repository, repositoryId } = options;
-  if (root !== sourceDir && root !== dirname(sourceDir)) invalid();
+  if (root !== site && root !== dirname(site)) invalid();
   if (typeof branch !== "string" || branch.length > 160 ||
       branch.split("/").some(s => !/^[a-z0-9_][a-z0-9._-]*$/i.test(s) || /\.\.|\.lock$|\.$/.test(s))) invalid();
   if (offline) {
@@ -53,16 +56,17 @@ export async function inspectSource(site, rows, guard, signal) {
   const summary = { expected: branch, remote: upstream ? "github" : "cached", blocked: true };
   const run = args => git(root, args, { signal });
   try {
-    if (!lstatSync(root).isDirectory() || realpathSync(root) !== root ||
-        (site.dir !== root && dirname(site.dir) !== root) ||
-        realpathSync(await run(["rev-parse", "--show-toplevel"])) !== root) throw Error();
+    const selected = realpathSync.native(site.dir);
+    if (!lstatSync(root).isDirectory() || realpathSync.native(root) !== root ||
+        (selected !== root && dirname(selected) !== root) ||
+        realpathSync.native(await run(["rev-parse", "--show-toplevel"])) !== root) throw Error();
     // Avoid running repository-defined clean filters while inspecting files.
     const config = await run(["config", "--includes", "--name-only", "--list"]);
     if (/^filter\..+\.(?:clean|process)$/mi.test(config)) throw Error();
     const head = await run(["rev-parse", "--verify", "HEAD"]);
     const current = await run(["branch", "--show-current"]);
     if (!oid.test(head)) throw Error();
-    const base = site.dir === root ? "" : relative(root, site.dir).split(sep).join("/") + "/";
+    const base = selected === root ? "" : relative(root, selected).split(sep).join("/") + "/";
     const entries = (await run(["status", "--porcelain=v1", "-z", "--no-renames", "-uall", "--ignore-submodules=all"]))
       .split("\0").filter(Boolean);
     const prefix = base + site.collection + "/";

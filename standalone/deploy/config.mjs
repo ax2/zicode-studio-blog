@@ -13,7 +13,7 @@ import { sourceGuard } from "./source-guard.mjs";
 const invalid = () => fail("blog_deploy_config");
 const project = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
 function inside(parent, path) {
-  const rel = relative(parent, path);
+  const rel = relative(realpathSync.native(parent), realpathSync.native(path));
   return !rel || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep));
 }
 
@@ -50,7 +50,7 @@ export function configuration(path, role) {
         if (options.offline !== true && options.sourceGuard?.repositoryId === options.repositoryId) invalid();
         config.sourceGuard = sourceGuard(options.sourceGuard, config.sourceDir, options.offline, (file, root) => {
           if (!isAbsolute(file) || inside(root, realpathSync(file)) ||
-              realpathSync(file) === realpathSync(options.credentials)) invalid();
+              realpathSync.native(file) === realpathSync.native(options.credentials)) invalid();
           return JSON.parse(read(file, true));
         });
         // For a nested site, keep the profile and all delivery secrets out of
