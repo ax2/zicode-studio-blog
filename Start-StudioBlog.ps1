@@ -5,6 +5,8 @@ param(
     [ValidateRange(0, 65535)][int]$SitePort = 0,
     [string]$Workspace,
     [string]$Delivery,
+    [string]$LiveOrigin,
+    [string]$SettingsGithub,
     [string[]]$Site = @(),
     [switch]$Info,
     [switch]$AstroDirect,
@@ -18,6 +20,8 @@ if (!(Test-Path -LiteralPath $runtime -PathType Leaf)) { throw 'Install Node.js 
 $options = @($entry, '--dev', '--port', "$Port", '--site-port', "$SitePort")
 if ($Info) { $options += '--info' }
 if ($Workspace) { $options += @('--workspace', [IO.Path]::GetFullPath($Workspace)) }
+if ($LiveOrigin) { $options += @('--live-origin', $LiveOrigin) }
+if ($SettingsGithub) { $options += @('--settings-github', $SettingsGithub) }
 if ($Delivery) { $options += @('--delivery', [IO.Path]::GetFullPath($Delivery)) }
 foreach ($path in $Site) { $options += @('--site', [IO.Path]::GetFullPath($path)) }
 if ($AstroDirect) { $options += @('--astro-direct', (Join-Path $PSScriptRoot '.cache/standalone-engines/astro-fixed')) }

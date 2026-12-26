@@ -5,6 +5,7 @@ import { join, posix } from "node:path";
 import { checkFiles, digest, fail, limits, mediaType, MiB, resolveFile, safeName } from "../files.mjs";
 import { inspectArticles } from "./articles.mjs";
 import { hiddenPaths } from "./article-scope.mjs";
+import { managedInput } from "../manage/delivery.mjs";
 
 // The relay handles complete static sites, independently of the small loopback demo.
 export const maxManifest = 12 * MiB;
@@ -143,6 +144,7 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
   validateManifest(manifest, channel, exclude);
   const raw = Buffer.from(JSON.stringify(manifest));
   if (raw.length > maxManifest) fail("blog_publish_too_large");
-  const { articles, input } = await inspectArticles(site, list, files, dir, source === "external", signal);
+  const { articles, input: articleInput } = await inspectArticles(site, list, files, dir, source === "external", signal);
+  const input = managedInput(site, source === "external", files, articleInput, reason);
   return { dir, publicRoot, manifest, raw, id: digest(raw), skipped, flagged, articles, input };
 }

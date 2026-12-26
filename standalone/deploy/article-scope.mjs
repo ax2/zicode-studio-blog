@@ -105,7 +105,7 @@ function aggregateCheck(routes, translations) {
     }
   }
   return path => {
-    if (!/\.(?:html?|xml|atom|rss|json)$/i.test(path)) return;
+    if (!/\.(?:html?|xml|atom|rss|json)$/i.test(path) && path.toLowerCase() !== "llms.txt") return;
     let tail = "";
     return text => {
       const carried = tail.endsWith("\\") ? tail.length - 1 : tail.length;

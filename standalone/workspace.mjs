@@ -8,6 +8,9 @@ import { bytes, directory, fail, jsonFile, safeName, writeJson } from "./files.m
 import { folderId, folderIdentity, folderReviews, inspectSite, savedFolderId, windowsFolder } from "./folders.mjs";
 import { serveSite } from "./http.mjs";
 import { importImage } from "./media.mjs";
+import { siteManager } from "./manage/settings.mjs";
+import { settingsBinding } from "./manage/settings-sync.mjs";
+import { limited, siteOrigin } from "./manage/catalog.mjs";
 import { publications } from "./publications.mjs";
 import { seedSite, starterSites } from "./sites.mjs";
 import { githubGit, initializeGit, localGit } from "./sync.mjs";
@@ -65,13 +68,16 @@ async function openSite(home, info, sitePort, engines, deploy) {
 
   const { git, builds: builder, publications: exports, delivery: server, framework, collection } = site;
   const relay = publisher(site, deploy ?? { channel: "offline" });
+  site.liveOrigin = info.liveOrigin;
+  site.settingsRemote = info.settingsRemote;
+  const manager = siteManager(site);
   const engine = framework === "astro" ? "Astro" : "Hugo";
 
   async function list() {
     const next = await worker.call({ action: "list" });
     if (next.framework !== framework || next.collection !== collection) fail("blog_site_changed");
     const state = git ? await git.describe(collection) : {};
-    return { ...next, ...state, root: id, name, folder: dir, localPublishing: true, standalone: true,
+    return { ...next, ...state, ...manager.summary(), root: id, name, folder: dir, localPublishing: true, standalone: true,
       nativeBuilder: !!tool, directAstro: direct, imageImport: true };
   }
   async function closePreview(url) {
@@ -84,7 +90,16 @@ async function openSite(home, info, sitePort, engines, deploy) {
     if (message.site !== id || (message.collection && message.collection !== collection)) fail("blog_site_changed");
     switch (action) {
       case "list": case "choose": return list();
+      case "siteSettings": return manager.describe();
+      case "siteStatistics": return manager.stats();
+      case "siteLiveChecks": return manager.liveChecks();
+      case "siteRevision": return manager.revision(message);
+      case "reviewSiteSettings": return manager.review(message);
+      case "saveSiteSettings": return manager.save(message);
+      case "reviewSettingsSync": return manager.remoteReview(message);
+      case "confirmSettingsSync": return manager.remoteSend(message);
       case "read": case "save": case "imageUsage":
+        if (message.path === "@homepagePicks" && manager.summary().siteSettings) fail("blog_settings_managed");
         return worker.call({ ...message, collection });
       case "importImage": {
         const current = await worker.call({ action: "list", collection });
@@ -160,12 +175,14 @@ async function openSite(home, info, sitePort, engines, deploy) {
     if (info.removable && folderIdentity(dir) !== info.identity) fail("blog_folder_changed");
     if (!/^\/(?:images|heroes|blog|uploads)\/.+\.(?:png|jpg|jpeg|webp|gif|svg|avif)$/i.test(name))
       fail("blog_invalid_path");
-    return bytes(dir, (framework === "hugo" ? "static/" : "public/") + safeName(name.slice(1)));
+    const file = safeName(name.slice(1));
+    return framework === "hugo" ? bytes(dir, "static/" + file) :
+      limited(join(dir, "public"), file, 32 * 1024 * 1024, join(dir, "dist"));
   }
-  return { command, close, image, leave: relay.leave };
+  return { command, close, image, leave() { manager.invalidate(); return relay.leave(); } };
 }
 
-export async function workspace({ home, sites = [], githubSites = [], sitePort = 0, engines = {}, deploy,
+export async function workspace({ home, sites = [], githubSites = [], sitePort = 0, engines = {}, deploy, liveOrigin, settingsGithub,
   pickFolder = process.platform === "win32" ? windowsFolder : null }) {
   if (engines.astro && engines.directAstro) fail("blog_build_engine_unverified");
   directory(home);
@@ -181,6 +198,17 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
       fail("blog_git_unavailable");
     const id = folderId(dir, github);
     linked.set(id, { id, name: basename(dir), framework, linked: dir, github, identity: folderIdentity(dir) });
+  }
+  if (settingsGithub !== undefined) {
+    const first = linked.values().next().value;
+    if (linked.size !== 1 || first.github || first.framework !== "astro") fail("blog_settings_remote");
+    first.settingsRemote = settingsBinding(first.linked, settingsGithub);
+  }
+  if (liveOrigin) {
+    const first = linked.values().next().value;
+    if (linked.size !== 1 || siteOrigin(first.linked) !== liveOrigin || liveOrigin === "https://preview.invalid")
+      fail("blog_settings_stats");
+    first.liveOrigin = liveOrigin;
   }
   if (deploy && !fromLaunch(deploy.sourceDir)) fail("blog_deploy_config");
   if (!registry.sites.length && !linked.size) {
@@ -282,7 +310,8 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
     }
     if (!request.site && request.action !== "list") fail("blog_site_changed");
     const id = request.site ?? selected;
-    if (id !== selected && ["prepareDeployment", "confirmDeployment"].includes(request.action))
+    if (id !== selected && ["prepareDeployment", "confirmDeployment", "siteStatistics", "siteLiveChecks", "reviewSiteSettings", "saveSiteSettings",
+      "siteRevision", "reviewSettingsSync", "confirmSettingsSync"].includes(request.action))
       fail("blog_site_changed");
     const site = await open(id);
     const result = await site.command({ ...request, site: id });
@@ -308,6 +337,8 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
       // Keep the editor's save queue independent of remote availability.
       if (request.action === "deploymentStatus" && opened.has(request.site))
         return opened.get(request.site).command(request);
+      if (["siteStatistics", "siteLiveChecks"].includes(request.action) && request.site === selected && opened.has(selected))
+        return opened.get(selected).command(request);
       // Do not block saves from another tab while the native picker is open.
       if (request.action !== "pickFolder") return enqueue(() => dispatch(request));
       if (!pickFolder || picking) fail("blog_folder_picker");

@@ -11,7 +11,7 @@ export type FolderReview = {
   confirmationId: string; folder: string; name: string;
   framework?: "astro" | "hugo"; collection?: string; count?: number;
 };
-export type Action = Request & { name?: string; framework?: string; starter?: boolean; rollbackId?: string; external?: boolean; approved?: boolean };
+export type Action = Request & { name?: string; framework?: string; starter?: boolean; rollbackId?: string; external?: boolean };
 export const l = (zh: string, en: string) => document.documentElement.lang === "zh-CN" ? zh : en;
 export function asset(site: string, name?: string) {
   if (!name?.startsWith("/") || name.startsWith("//")) return undefined;
@@ -24,6 +24,14 @@ export function asset(site: string, name?: string) {
 export function explain(error: unknown) {
   const code = error instanceof Error ? error.message : String(error);
   const labels: Record<string, string> = {
+    blog_settings_invalid: l("无法读取站点配置。请核对 studio-site.json 的版本、格式和 2 MiB 上限。", "Check the format, version and 2 MiB limit of studio-site.json."),
+    blog_settings_adapter: l("当前站点未启用管理模板。文章编辑仍可使用。", "This site has no settings adapter. You can still edit articles."),
+    blog_settings_changed: l("站点已变更或审核过期。保留了当前草稿，请重新核对后再保存。", "The site changed or the review expired. Your draft is intact. Review it again."),
+    blog_settings_busy: l("另一窗口正在写入。请稍后重新核对。", "Another editor is writing. Please review again shortly."),
+    blog_settings_managed: l("请在站点管理中调整推荐文章。", "Manage recommendations in Site manager."),
+    blog_settings_stale: l("站点配置与产物未匹配。请在站点目录执行 npm run build:delivery，再核对外部构建。", "Run npm run build:delivery in the site folder, then review external output."),
+    blog_settings_stats: l("线上统计未返回有效数据，已保留现有读数。", "Could not read live statistics. Existing counts are unchanged."),
+    blog_settings_remote: l("无法核对 GitHub 上的站点设置。请检查私有仓库、主分支、登录及启动参数。", "Check the private repository, main branch, login and launcher settings."),
     blog_folder_picker: l("未能打开文件夹选择器。请关闭其他选择窗口再试。", "Close any other folder picker and try again."),
     blog_folder_changed: l("目录已移动、内容变化或确认已过期。请重新选择。", "The folder changed or the review expired. Select the folder again."),
     blog_folder_invalid: l("请选择包含 Astro 或 Hugo 配置和文章的本机目录，或用空目录新建站点。", "Choose a local Astro or Hugo site with its configuration and articles, or an empty folder."),
@@ -79,7 +87,7 @@ export async function invoke<T>(message: Action): Promise<T> {
   if (result.error) {
     // Preserve conflict codes for the shared editor. Translate standalone errors at the host boundary.
     const code = String(result.error);
-    if (/^blog_(?:folder_|local_|pull_|worker_|deploy_|invalid_manifest|site_name|build_metadata|build_route|publish_too_large|publish_changed)/.test(code))
+    if (/^blog_(?:folder_|settings_|local_|pull_|worker_|deploy_|invalid_manifest|site_name|build_metadata|build_route|publish_too_large|publish_changed)/.test(code))
       throw Error(explain(code));
     throw Error(code);
   }

@@ -20,6 +20,8 @@ pub(super) struct Summary {
     hero_image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     lang: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    column: Option<String>,
     categories: Vec<String>,
     tags: Vec<String>,
     #[serde(rename = "urlSlug")]
@@ -98,6 +100,7 @@ fn summary(file: File, layout: site::Layout) -> Option<Summary> {
         description: doc["description"].as_str().map(str::to_owned),
         hero_image: doc["heroImage"].as_str().map(str::to_owned),
         lang: doc["lang"].as_str().map(str::to_owned),
+        column: doc["column"].as_str().map(str::to_owned),
         categories: strings(&doc[layout.category_field()]),
         tags: strings(&doc["tags"]),
         url_slug: doc["urlSlug"]

@@ -1,6 +1,7 @@
-import { lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, sep } from "node:path";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { digest, fail } from "../files.mjs";
+import { settingsPath } from "../manage/rules.mjs";
 import { git } from "../sync.mjs";
 import { githubApi, githubRepository } from "./github-api.mjs";
 
@@ -70,10 +71,12 @@ export async function inspectSource(site, rows, guard, signal) {
     const entries = (await run(["status", "--porcelain=v1", "-z", "--no-renames", "-uall", "--ignore-submodules=all"]))
       .split("\0").filter(Boolean);
     const prefix = base + site.collection + "/";
-    const indexed = (await run(["ls-files", "-z", "-v", "--cached", "--", prefix])).split("\0").filter(Boolean);
+    const configPath = base + settingsPath;
+    const indexed = (await run(["ls-files", "-z", "-v", "--cached", "--", prefix, configPath])).split("\0").filter(Boolean);
     // Skip-worktree and assume-unchanged can hide edits from git status.
     if (indexed.some(entry => !entry.startsWith("H "))) throw Error();
     const tracked = new Set(indexed.map(entry => entry.slice(2)));
+    if (existsSync(join(selected, settingsPath)) !== tracked.has(configPath)) throw Error();
     const untracked = rows.filter(row => !tracked.has(prefix + row.path)).length;
     Object.assign(summary, { head, branch: current, changes: tally(entries, base, site.collection),
       changed: entries.length, untracked });

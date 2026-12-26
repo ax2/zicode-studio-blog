@@ -7,13 +7,14 @@ import { project } from "./worker.mjs";
 const { values } = parseArgs({ options: {
   port: { type: "string" }, "site-port": { type: "string" }, workspace: { type: "string" },
   site: { type: "string", multiple: true }, "github-site": { type: "string", multiple: true },
-  delivery: { type: "string" },
+  delivery: { type: "string" }, "live-origin": { type: "string" },
+  "settings-github": { type: "string" },
   dev: { type: "boolean" }, mode: { type: "string" },
   astro: { type: "string" }, "astro-direct": { type: "string" }, hugo: { type: "string" },
   strictPort: { type: "boolean" }, help: { type: "boolean" }, info: { type: "boolean" },
 } });
 if (values.help) {
-  console.log("bun run start [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout>] [--delivery <publisher.json>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
+  console.log("bun run start [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout>] [--settings-github <id:owner/repo>] [--live-origin <https-origin>] [--delivery <publisher.json>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
   process.exit(0);
 }
 function port(value) {
@@ -49,7 +50,8 @@ async function launch() {
   const { bundle } = await import("./bundle.mjs");
   const { host } = await import("./host.mjs");
   await bundle();
-  return host({ home, sites: values.site, githubSites: values["github-site"], port: editorPort, sitePort, engines, deploy });
+  return host({ home, sites: values.site, githubSites: values["github-site"], port: editorPort, sitePort, engines, deploy,
+    liveOrigin: values["live-origin"], settingsGithub: values["settings-github"] });
 }
 const app = await launch().catch(error => {
   console.error(error.message === "blog_deploy_config" ?
@@ -57,6 +59,7 @@ const app = await launch().catch(error => {
   process.exit(1);
 });
 const mode = (values["github-site"] ? "Explicit GitHub HTTPS sync enabled. " : "") +
+  (values["settings-github"] ? "Reviewed settings sync enabled. " : "") +
   (values.delivery ? "Release profile loaded." : "Offline release review.");
 console.log("\n  ZiCode Studio Blog  ·  " + app.url + "\n  " + home + "\n  " + mode + " Press Ctrl+C to stop.\n");
 
