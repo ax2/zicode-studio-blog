@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { fail, fingerprint, jsonFile, writeJson } from "../files.mjs";
 import { fileWorker } from "../worker.mjs";
 import { isDigest } from "./manifest.mjs";
+import { readManifest } from "./protocol.mjs";
 import { publisher } from "./publisher.mjs";
 
 const invalid = () => fail("blog_deploy_config");
@@ -14,7 +15,7 @@ export function authorOptions(args) {
     "github-cli": { type: "boolean" }, approve: { type: "string" }, files: { type: "boolean" },
   } });
   const [action, path] = positionals;
-  if (positionals.length !== 2 || !isAbsolute(path) || !["review", "publish", "status"].includes(action) ||
+  if (positionals.length !== 2 || !isAbsolute(path) || !["review", "publish", "status", "collections"].includes(action) ||
       !values["github-cli"] || (action !== "review" && values.files) ||
       (action === "publish" ? !isDigest(values.approve) : values.approve !== undefined) ||
       tokens.filter(item => item.kind === "option").length !== Object.keys(values).length) invalid();
@@ -54,6 +55,19 @@ function validate(record, approve) {
       record.expires <= Date.now() || record.expires > Date.now() + 15 * 60 * 1000) changed();
 }
 
+// Only the verified public names are needed for a site to preserve links
+// across a category rename. Do not send credentials or article paths to it.
+async function collectionPaths(config, data) {
+  const { state, current, files } = await publisher({ data }, config).status();
+  if (state === "empty") return { format: 1, current: null, paths: [] };
+  if (state !== "verified" || !isDigest(current)) changed();
+  const manifest = await readManifest(config, current, AbortSignal.timeout(30000));
+  if (manifest.files.length !== files) changed();
+  const collection = /^blog\/(?:tag\/[^/]+|category\/[^/]+(?:\/page\/(?:[2-9]|[1-9]\d{1,4}))?)\/index\.html$/u;
+  const paths = manifest.files.map(file => file.path).filter(name => collection.test(name));
+  return { format: 1, current, paths };
+}
+
 // A one-use local review is the only handoff between processes. Never persist
 // credentials, private source metadata or signed release instructions here.
 export async function runAuthor({ action, approve, files }, config, data, workerFactory = fileWorker) {
@@ -62,6 +76,7 @@ export async function runAuthor({ action, approve, files }, config, data, worker
     invalid();
   const recordName = "author-review-" + fingerprint([config.endpoint, config.channel]) + ".json";
   if (action === "status") return publisher({ data }, config).status();
+  if (action === "collections") return collectionPaths(config, data);
   if (action === "publish") validate(jsonFile(data, recordName), approve);
   else if (action !== "review") invalid();
   const worker = workerFactory(dir);

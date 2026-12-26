@@ -33,6 +33,17 @@
 
 每次命令必须明确传入 `--github-cli`。程序只向已登录的 GitHub CLI 请求 `github.com` 上所配置仓库所有者的登录，忽略 `GH_*` 和 `GITHUB_*` 环境变量。登录结果只在本进程中使用。站点、网页、接收程序和配置文件均不能启用此选项。
 
+## 保留已有集合地址
+
+站点要改名、合并或隐藏分类与标签时，可在完整构建前执行只读命令。它只返回上一次成功回执对应的分类、分类分页和标签文件名。不会包含文章、正文、密钥或本机目录。
+
+```powershell
+$profilePath = 'C:/private/example/publisher.json'
+node standalone/deploy/author.mjs collections $profilePath --github-cli
+```
+
+输出是 UTF-8 JSON，格式为 `{ "format": 1, "current": null, "paths": [] }`。首次接入时清单为空。存在已验收版本时，`current` 为该版本的清单摘要。待回执、回执拒绝、签名不符或清单损坏时停止，不能把读取失败当作空清单。使用已适配的静态站点构建程序处理这份清单，旧入口可以保留不含正文的兼容页并指向有效站内目标。完整构建仍须生成回执、检查所有文章及受保护路径。命令不会构建或改写站点。
+
 ## 核对
 
 ```powershell

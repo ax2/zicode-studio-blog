@@ -21,8 +21,10 @@ test("the author command requires a trusted login mode and exactly one explicit 
   const args = ["publish", file, "--github-cli", "--approve", approval];
   assert.equal(authorOptions(args).approve, approval);
   assert.equal(authorOptions(["review", file, "--github-cli", "--files"]).files, true);
+  assert.equal(authorOptions(["collections", file, "--github-cli"]).action, "collections");
   for (const bad of [
     ["publish", file], ["publish", file, "--github-cli"], ["review", file],
+    ["collections", file, "--github-cli", "--files"], ["collections", file, "--github-cli", "--approve", approval],
     ["status", file, "--github-cli", "--approve", approval], ["review", "relative", "--github-cli"],
     ["publish", file, "--github-cli", "--approve", "short"], [...args, "--approve", approval],
     [...args, "--files"], [...args, "--github-cli"], [...args, "--host", "other.invalid"],
@@ -148,6 +150,24 @@ test("external review and one-use approval work with the real worker, local GitH
   const identical = await run("review");
   assert.equal(identical.unchanged, true);
   assert.equal(identical.approval, undefined);
+});
+
+test("collection paths require a verified receipt and include only live categories, pages and tags", async t => {
+  const { dir, run, relay } = await scenario(t);
+  const agent = await receiver(relay.server);
+  t.after(() => agent.close());
+  assert.deepEqual(await run("collections"), { format: 1, current: null, paths: [] });
+  const paths = ["blog/category/开发/index.html", "blog/category/开发/page/2/index.html", "blog/tag/AI tools/index.html"];
+  for (const path of [...paths, "blog/category/index.html", "blog/category/unrelated/post/index.html",
+    "blog/tag/Sample/page/1/index.html", "blog/column/Tools/index.html"]) writeNew(dir, "dist/" + path, "page");
+  const review = await run("review");
+  const sent = await run("publish", review.approval);
+  await assert.rejects(run("collections"), /publish_changed/);
+  assert.equal((await agent.poll()).state, "verified");
+  const offset = relay.calls.length;
+  const inventory = await run("collections");
+  assert.deepEqual(inventory, { format: 1, current: sent.target, paths });
+  assert.ok(relay.calls.slice(offset).every(call => call.method === "GET"));
 });
 
 test("stale, superseded, changed-source, changed-content and altered-profile approvals cannot write", async t => {
