@@ -35,7 +35,7 @@ function loginOwner(options, role) {
 
 // Secrets are read only by the configured process. No credentials in command lines,
 // website files, inherited child environments, editor preferences or browser RPC.
-export function configuration(path, role, login) {
+export function configuration(path, role, login, install = false) {
   try {
     const excluded = [project];
     function read(file, secret = false) {
@@ -47,6 +47,10 @@ export function configuration(path, role, login) {
     }
     const profile = read(resolve(path));
     const options = JSON.parse(profile);
+    if (install && (role !== "receiver" || login || options.protectArticles !== true ||
+        !options.publicUrl || (options.provider ?? "github") !== "github" ||
+        !Number.isSafeInteger(options.repositoryId) || options.repositoryId <= 0 ||
+        !isAbsolute(options.credentials))) invalid();
     if (options.role !== role || !["receiver", "publisher"].includes(role)) invalid();
     if ("offline" in options && (typeof options.offline !== "boolean" || role !== "publisher")) invalid();
     const owner = login === undefined ? null : loginOwner(options, role);
@@ -112,11 +116,15 @@ export function configuration(path, role, login) {
     if (signingKey.asymmetricKeyType !== "ed25519" || !publishers.length ||
         publishers.some(key => key.equals(receiver)) ||
         !(role === "publisher" ? publishers.some(key => key.equals(identity)) : receiver.equals(identity))) invalid();
-    const credentials = shared ?? JSON.parse(read(options.credentials, true));
+    const credentials = install ? undefined : shared ?? JSON.parse(read(options.credentials, true));
     const provider = options.provider ?? "github";
     if (provider === "github") {
       if (endpoint || region || options.ca) invalid();
       const { repository, repositoryId } = options;
+      if (install) {
+        githubRepository(repository);
+        return { ...config, signingKey, publishers, receiver, credentialPath: options.credentials };
+      }
       const store = githubStorage({ channel, role, repository, repositoryId, credentials, exclude });
       if (owner) {
         const keys = [identity, receiver, ...publishers].map(key => key.export({ type: "spki", format: "pem" }));

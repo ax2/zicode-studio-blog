@@ -3,7 +3,7 @@ import { githubApi, githubReceipts, githubRepository, parseJson } from "./github
 import { isDigest, validateManifest } from "./manifest.mjs";
 
 const blockSize = 12 * MiB;
-const maxIndex = 24 * MiB;
+export const maxIndex = 24 * MiB;
 const invalid = () => fail("blog_deploy_invalid");
 function oid(value) {
   if (typeof value !== "string" || !/^[a-f0-9]{40}$/.test(value)) invalid();
@@ -43,6 +43,56 @@ async function pack(pending, load, completed, upload, signal) {
   }
   await flush();
   return parts;
+}
+
+// Both a live pull and the first installation authenticate the same file bytes.
+export function decodeIndex(config, raw, id, contains) {
+  const record = parseJson(raw);
+  const bytes = json(record.manifest);
+  if (record.format !== 1 || digest(bytes) !== id || !Array.isArray(record.parts)) invalid();
+  validateManifest(record.manifest, config.channel, config.exclude);
+  if (record.parts.length !== record.manifest.files.length) invalid();
+  const parts = new Map();
+  record.manifest.files.forEach((file, index) => {
+    const ranges = record.parts[index];
+    if (!Array.isArray(ranges) || ranges.length > 10) invalid();
+    let length = 0;
+    for (const range of ranges) {
+      if (!Array.isArray(range) || range.length !== 3) invalid();
+      const [key, start, size] = range;
+      if (!contains(oid(key)) || !Number.isSafeInteger(start) || start < 0 ||
+          !Number.isSafeInteger(size) || size <= 0 || start + size > blockSize) invalid();
+      length += size;
+    }
+    if (length !== file.bytes) invalid();
+    parts.set(file.sha256, ranges);
+  });
+  return { bytes, parts };
+}
+
+export function blockReader(blocks, part, blob) {
+  return async (key, max, signal) => {
+    const ranges = part(key);
+    if (!ranges) invalid();
+    const result = [];
+    let length = 0;
+    for (const [sha, offset, size] of ranges) {
+      length += size;
+      if (length > max) invalid();
+      if (!blocks.has(sha)) {
+        // Share downloads across the receiver's workers. Do not cache failed requests.
+        if (blocks.size >= 3) blocks.delete(blocks.keys().next().value);
+        const promise = blob(sha, blockSize, signal);
+        blocks.set(sha, promise);
+        promise.catch(() => { if (blocks.get(sha) === promise) blocks.delete(sha); });
+      }
+      const bytes = await blocks.get(sha);
+      if (offset + size > bytes.length) invalid();
+      result.push(bytes.subarray(offset, offset + size));
+    }
+    if (length !== max) invalid();
+    return { bytes: Buffer.concat(result) };
+  };
 }
 
 export function githubStorage(config, transport) {
@@ -117,52 +167,13 @@ export function githubStorage(config, transport) {
     if (!head || !isDigest(id)) invalid();
     if (head.versions.has(id)) return head.versions.get(id);
     const sha = head.entries.get(versionName(id));
-    const record = parseJson(await blob(sha, maxIndex, signal));
-    const bytes = json(record.manifest);
-    if (record.format !== 1 || digest(bytes) !== id || !Array.isArray(record.parts)) invalid();
-    validateManifest(record.manifest, channel, config.exclude);
-    if (record.parts.length !== record.manifest.files.length) invalid();
-    const parts = new Map();
-    record.manifest.files.forEach((file, index) => {
-      const ranges = record.parts[index];
-      if (!Array.isArray(ranges) || ranges.length > 10) invalid();
-      let length = 0;
-      for (const range of ranges) {
-        if (!Array.isArray(range) || range.length !== 3) invalid();
-        const [key, start, size] = range;
-        if (head.entries.get(blockName(oid(key))) !== key || !Number.isSafeInteger(start) || start < 0 ||
-            !Number.isSafeInteger(size) || size <= 0 || start + size > blockSize) invalid();
-        length += size;
-      }
-      if (length !== file.bytes) invalid();
-      parts.set(file.sha256, ranges);
-    });
+    const { bytes, parts } = decodeIndex(config, await blob(sha, maxIndex, signal), id,
+      key => head.entries.get(blockName(key)) === key);
     const value = { sha, bytes, parts };
     head.versions.set(id, value);
     return value;
   }
-  async function file(key, max, signal) {
-    const ranges = tip?.active?.get(key);
-    if (!ranges) invalid();
-    const result = [];
-    let length = 0;
-    for (const [sha, offset, size] of ranges) {
-      length += size;
-      if (length > max) invalid();
-      if (!blocks.has(sha)) {
-        // Share downloads across the receiver's workers. Do not cache failed requests.
-        if (blocks.size >= 3) blocks.delete(blocks.keys().next().value);
-        const promise = blob(sha, blockSize, signal);
-        blocks.set(sha, promise);
-        promise.catch(() => { if (blocks.get(sha) === promise) blocks.delete(sha); });
-      }
-      const bytes = await blocks.get(sha);
-      if (offset + size > bytes.length) invalid();
-      result.push(bytes.subarray(offset, offset + size));
-    }
-    if (length !== max) invalid();
-    return { bytes: Buffer.concat(result) };
-  }
+  const file = blockReader(blocks, key => tip?.active?.get(key), blob);
 
   async function stage({ base, target, manifest, pending, load, completed }, signal) {
     if (role !== "publisher" || tip?.sha !== base.etag) fail("blog_publish_changed");

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { configuration } from "./config.mjs";
+import { initialReceiver } from "./initial.mjs";
 import { receiver } from "./receiver.mjs";
 import { readManifest, remoteStatus } from "./protocol.mjs";
 
@@ -17,8 +18,11 @@ async function main() {
     return;
   }
   const once = process.argv[2] === "--once";
-  if (process.argv.length !== (once ? 4 : 3)) throw Error("blog_deploy_config");
-  const config = configuration(process.argv[once ? 3 : 2], "receiver");
+  const install = process.argv[2] === "--bootstrap";
+  if (install ? ![5, 6].includes(process.argv.length) : process.argv.length !== (once ? 4 : 3))
+    throw Error("blog_deploy_config");
+  const initial = install ? initialReceiver(process.argv[3], process.argv[4], process.argv[5]) : null;
+  const config = initial?.config ?? configuration(process.argv[once ? 3 : 2], "receiver");
   const server = await receiver(config);
   const stop = new AbortController();
   process.once("SIGINT", () => stop.abort());
@@ -27,7 +31,8 @@ async function main() {
   try {
     while (!stop.signal.aborted) {
       try {
-        const result = await server.poll(AbortSignal.any([stop.signal, AbortSignal.timeout(30 * 60 * 1000)]));
+        const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(30 * 60 * 1000)]);
+        const result = await (initial ? initial.poll(server, signal) : server.poll(signal));
         if (once) {
           console.log(JSON.stringify(result));
           if (result.state === "rejected") process.exitCode = 2;
