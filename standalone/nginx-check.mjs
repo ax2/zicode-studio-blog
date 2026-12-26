@@ -125,6 +125,9 @@ test("portable Linux agent switches and restores behind a real HTTPS staging rou
     assert.equal((await run(["--once"])).current, second);
     await submit(0, first);
     cleanup.push(await launch(process.execPath, [agent, config], root));
+    // Probe the proxy only after the restarted upstream is listening.
+    await until(() => fetch("http://127.0.0.1:" + port + "/", { method: "HEAD" })
+      .then(reply => reply.ok).catch(() => false));
     const page = await until(async () => {
       const reply = await get(publicUrl);
       return reply.status === 200 && reply.headers["x-blog-version"] === first && reply;

@@ -15,6 +15,7 @@ import { configuration } from "../deploy/config.mjs";
 import { releaseSnapshot, validateManifest } from "../deploy/manifest.mjs";
 import { fixture } from "../deploy/fixture.mjs";
 import { githubFixture } from "../deploy/github-fixture.mjs";
+import { acceptanceTarget, verifyRelay } from "../deploy/acceptance.mjs";
 import { command, envelope, remoteStatus, validity } from "../deploy/protocol.mjs";
 import { publisher } from "../deploy/publisher.mjs";
 import { receiver } from "../deploy/receiver.mjs";
@@ -545,6 +546,35 @@ test("server verifies home, article and asset over a prefixed HTTPS route, rejec
   const restarted = await receiver(server);
   t.after(() => restarted.close());
   assert.equal(await (await fetch(restarted.url)).text(), "home v2");
+});
+
+test("hosted verification is opt-in, tests both read scopes and never reuses a channel", async t => {
+  const root = mkdtempSync(join(scratch, "hosted-"));
+  const options = { channel: "accept-123456", repository: "studio-test/relay", repositoryId: 42 };
+  const confirm = "studio-test/relay@42/accept-123456";
+  const relay = await githubFixture(root, tls, options.channel);
+  t.after(() => relay.close());
+  for (const patch of [{ channel: "production" }, { channel: "accept-x" }, { repositoryId: 0 },
+    { confirm: "yes" }, { repository: "other/repo", confirm }, { repositoryId: 43, confirm }])
+    assert.throws(() => acceptanceTarget({ ...options, ...patch }), /blog_deploy_config/);
+  relay.behavior.missingDefault = true;
+  await assert.rejects(verifyRelay(options, relay), /blog_deploy_default/);
+  relay.behavior.missingDefault = false;
+  relay.behavior.denyReceipts = true;
+  await assert.rejects(verifyRelay(options, relay), /blog_deploy_denied/);
+  relay.behavior.denyReceipts = false;
+  const read = await verifyRelay(options, relay);
+  assert.equal(read.readOnly, true);
+  assert.equal(read.bothRolesReadable, true);
+  assert.ok(relay.calls.every(call => call.method === "GET"));
+  const outcome = await verifyRelay({ ...options, confirm }, relay);
+  assert.equal(outcome.staleReviewRejected, true);
+  assert.deepEqual(outcome.outcomes.map(x => x.operation), ["publish", "publish", "rollback"]);
+  assert.equal(outcome.outcomes[0].version, outcome.outcomes[2].version);
+  assert.equal(outcome.outcomes[2].uploadBytes, 0);
+  assert.equal(relay.deployments.length, 3);
+  await assert.rejects(verifyRelay({ ...options, confirm }, relay), /blog_deploy_channel_used/);
+  assert.equal(relay.deployments.length, 3);
 });
 
 test("GitHub private relay packs small files, splits large ones, resumes receipts and reuses data on rollback", async t => {

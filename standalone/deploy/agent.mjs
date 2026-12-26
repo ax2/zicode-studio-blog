@@ -10,9 +10,10 @@ async function main() {
     const config = configuration(path, role);
     if (!config.store) throw Error("blog_deploy_config");
     const signal = AbortSignal.timeout(60000);
+    const access = await config.store.readiness?.(signal);
     const { state, sequence, version } = await remoteStatus(config, signal);
     if (version) await readManifest(config, version, signal);
-    console.log(JSON.stringify({ role, channel: config.channel, state, sequence, readOnly: true }));
+    console.log(JSON.stringify({ role, channel: config.channel, state, sequence, readOnly: true, access }));
     return;
   }
   const once = process.argv[2] === "--once";

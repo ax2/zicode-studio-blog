@@ -52,6 +52,7 @@ export function explain(error: unknown) {
     blog_deploy_invalid: l("无法核实发布指令或回执，请检查站点、签名与版本顺序。", "Check site identity, signatures and release order."),
     blog_deploy_conditions: l("中转服务未通过版本标识和条件写入检查，已停止交付。", "The relay failed its ETag and conditional write checks."),
     blog_deploy_denied: l("无法访问中转目录，请检查读写权限。", "Relay access denied. Check object permissions."),
+    blog_deploy_default: l("请先确认私有仓库有默认分支和初始提交，并检查内容读取权限。", "Check the private repository's default branch, initial commit and Contents read access."),
     blog_deploy_private: l("仓库未通过私有性和身份检查。请使用独立、可用的私有仓库。", "Repository identity or privacy check failed. Use a dedicated private repository."),
     blog_deploy_rate: l("GitHub 暂时限制了请求。请稍后刷新回执，再决定是否重试。", "GitHub is rate limiting requests. Refresh the receipt later before retrying."),
     blog_deploy_github: l("GitHub 拒绝了这次请求。请确认仓库已初始化，分支和部署规则允许交付。", "GitHub declined this request. Check repository initialization and branch and deployment rules."),

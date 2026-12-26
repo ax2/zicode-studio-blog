@@ -15,6 +15,7 @@
     "build:receiver": "bun scripts/build-receiver.mjs && node --check .cache/blog-receiver/standalone/deploy/agent.mjs",
     "test:storage": "bun run build:receiver && node standalone/storage-check.mjs",
     "test:receiver-linux": "bun run build:receiver && node standalone/nginx-check.mjs",
+    "test:github": "node standalone/github-check.mjs",
     "test:delivery-scale": "node standalone/scale-check.mjs",
     "dev:memory": "bun run sdk:restore && vite --host 127.0.0.1",
     "build:standalone": "node standalone/bundle.mjs",

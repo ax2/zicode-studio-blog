@@ -9,7 +9,7 @@ import { listen, localHost } from "../http.mjs";
 import { localCertificate } from "../origin.mjs";
 import { githubStorage } from "./github.mjs";
 
-export async function githubFixture(root, tls = localCertificate(root)) {
+export async function githubFixture(root, tls = localCertificate(root), channel = "demo") {
   const gitRoot = directory(join(root, "relay.git"));
   const env = {
     PATH: process.env.PATH, SYSTEMROOT: process.env.SystemRoot, HOME: root, TMP: root, TEMP: root,
@@ -27,7 +27,6 @@ export async function githubFixture(root, tls = localCertificate(root)) {
   const sha = (args, input) => git(args, input).toString().trim();
   git(["init", "--bare", "--initial-branch=main", "--object-format=sha1"]);
   const repository = "studio-test/relay";
-  const channel = "demo";
   const prefix = "/repos/" + repository;
   const ref = "refs/heads/studio-blog-" + channel;
   const head = () => git(["rev-parse", "--verify", ref], undefined, true)?.toString().trim();
@@ -53,6 +52,10 @@ export async function githubFixture(root, tls = localCertificate(root)) {
       if (behavior.limited) return finish(429);
       if (write && (role === "receiver") !== path.startsWith("/deployments")) return finish(403);
       if (path === "" && !write) return finish(200, metadata);
+      if (path === "/git/ref/heads/main" && !write) {
+        if (behavior.missingDefault) return finish(404);
+        return finish(200, { ref: "refs/heads/main", object: { type: "commit", sha: "1".repeat(40) } });
+      }
       if (path === "/git/ref/" + ref.slice(5) && !write) {
         const id = head();
         return id ? finish(200, reference(id)) : finish(404);
@@ -100,6 +103,7 @@ export async function githubFixture(root, tls = localCertificate(root)) {
         return finish(old ? 200 : 201, reference(data.sha));
       }
       if (path === "/deployments" && !write) {
+        if (behavior.denyReceipts) return finish(403);
         return finish(200, deployments.filter(item =>
           ["task", "environment", "sha"].every(name => !url.searchParams.has(name) ||
             url.searchParams.get(name) === item[name])).slice(-5).reverse());

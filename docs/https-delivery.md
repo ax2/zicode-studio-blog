@@ -5,7 +5,7 @@
 ```text
 作者 A ─┐                              ┌─ 服务器接收程序 ─ 本机静态服务 ─ 反向代理
         ├─ HTTPS → 私有 GitHub 仓库 ← HTTPS ┘                      ↑
-作者 B ─┘          发布分支 + 签名回执           仅由服务器回读 HTTPS 首页
+作者 B ─┘          发布分支 + 签名回执              服务器回读指定页面和资源
 ```
 
 ## 先在本机试用
@@ -48,7 +48,7 @@ Git 历史会保留旧内容。删文、回退、移除分支都不能视为彻�
 - 创建**专用、非 fork、可写的私有仓库**，用 README 初始化默认分支。保持仓库私有，不要启用 Pages。检查其中的 Actions、机器人和 Webhook，确保分支推送与 deployment 事件不会触发其他上线任务。不要把源码仓库、博客应用的公开仓库或已有自动发布仓库当作中转。
 - 通过仓库设置或 `gh api repos/OWNER/REPO --jq '{id,full_name,visibility}'` 核对身份。建议两端都填入不可变的数字 `repositoryId`。名称或可见性发生变化时先暂停交付。仓库改名导致的跳转不会被跟随。
 - 每个站点、每个环境使用不同的 `channel` 和签名密钥。通道为 1 到 63 个小写字母、数字或连字符，不能以连字符开头。应用管理 `studio-blog-<channel>` 分支及同名 deployment 环境。不要把该分支设为默认分支，不要手工改写、强推或重置它。初次发布创建独立根提交，后续只允许快进。
-- 双方只需出站 HTTPS 到 `api.github.com`。如配置了 `publicUrl`，另由接收端访问自己的站点 HTTPS 首页。代理应允许请求携带认证头和足够大的请求体。要保持系统时钟同步。
+- 双方只需出站 HTTPS 到 `api.github.com`。如配置了 `publicUrl`，另由接收端访问自己的站点 HTTPS 首页和指定路径。代理应允许请求携带认证头和足够大的请求体。要保持系统时钟同步。
 
 每台电脑和服务器分别使用仅适用于中转仓库的细粒度令牌。按 [GitHub Git 数据权限](https://docs.github.com/en/rest/git/blobs) 和 [部署记录权限](https://docs.github.com/en/rest/deployments/deployments) 设置。接收端必须能创建[部署状态](https://docs.github.com/en/rest/deployments/statuses)。
 
@@ -89,6 +89,28 @@ openssl pkey -in author-a.pem -pubout -out author-a.pub
 ```
 
 先运行 `node standalone/deploy/agent.mjs --check publisher C:\private\blog-staging\publisher.json`，再用上面的 PowerShell 命令启动，或者使用 `bun run dev --site C:\sites\example --delivery C:\private\blog-staging\publisher.json`。只给启动时指定且目录身份匹配的站点交付能力。其他站点仍然离线。B 更换自己的目录、凭据和私钥，通道、仓库、排除项与公钥保持一致。配置变化后重启。
+
+### 在独立私有测试仓库验收
+
+使用仅用于验收的身份，先检查仓库的自动任务、外部集成和可见性。以下命令都在应用仓库运行，不读取文章目录。仓库名、数字 ID、凭据文件和通道名需自行替换。选一个从未使用、以 `accept-` 开头的短通道名。
+
+```powershell
+$target = @('--repository', 'example-owner/blog-delivery', '--repository-id', '12345678', '--channel', 'accept-check-001')
+$roles = @('--publisher', 'C:\private\test-publisher.json', '--receiver', 'C:\private\test-receiver.json')
+node standalone/github-check.mjs @target @roles
+```
+
+默认只读。分别用两个角色检查仓库身份和私有状态、默认分支、部署记录和通道空闲状态。读检查不能证明有权写入，也不能证明接收程序在线。遇到权限错误先核对目标和授权，不要开放仓库可见性。
+
+确认允许在指定测试仓库保留三个提交和对应部署记录后才能追加确认串。
+
+```powershell
+node standalone/github-check.mjs @target @roles --confirm 'example-owner/blog-delivery@12345678/accept-check-001'
+```
+
+演练会用两套临时作者签名和一套临时接收端签名，检查第一位作者关闭后由第二位作者查询、拒绝过期确认、第二版只传增量、回退不重传站点文件。每次都在本机回读合成首页、文章和图片。默认分支不参与交付。中断或完成后请换新通道，避免覆盖既有验收记录。
+
+单账号演练可以用 `--gh-user example-owner` 代替整个 `@roles` 参数，只接受与仓库所有者一致的 GitHub CLI 登录。两个角色将共享本机已有的 GitHub 身份。此方式只验证真实中转与本机接收，不能证明权限已隔离、真实双机或公网接收已通过。日常使用请按上表分别授权，勿复制作者的登录到博客服务器。
 
 ### 接收端配置
 

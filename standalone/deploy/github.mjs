@@ -62,6 +62,20 @@ export function githubStorage(config, transport) {
         repo.full_name?.toLowerCase() !== repository.toLowerCase() || repo.default_branch === branch ||
         !Number.isSafeInteger(repo.id) || (pinned != null && repo.id !== pinned)) fail("blog_deploy_private");
     pinned = repo.id;
+    return repo;
+  }
+
+  async function readiness(signal) {
+    const { default_branch: branch } = await privateRepo(signal);
+    if (typeof branch !== "string" || !branch || branch.split("/").some(part => !part || part.startsWith(".")))
+      fail("blog_deploy_default");
+    const path = branch.split("/").map(encodeURIComponent).join("/");
+    const head = await api("/git/ref/heads/" + path, signal, { missing: true, conflict: true });
+    if (head?.ref !== "refs/heads/" + branch || head.object?.type !== "commit") fail("blog_deploy_default");
+    oid(head.object.sha);
+    const deployments = await api("/deployments?per_page=1", signal);
+    if (!Array.isArray(deployments)) invalid();
+    return { repositoryId: pinned, contentsReadable: true, deploymentsReadable: true };
   }
   async function blob(sha, max, signal) {
     return api("/git/blobs/" + oid(sha), signal, { raw: true, max });
@@ -203,12 +217,12 @@ export function githubStorage(config, transport) {
   }
   return {
     stage,
+    readiness,
     releaseBuffers: () => blocks.clear(),
     async checkConditions(signal) {
       if (role !== "publisher") fail("blog_deploy_config");
-      await privateRepo(signal);
-      // Check that the writer can also see signed acknowledgements before it sends content.
-      await api("/deployments?per_page=1", signal);
+      // Verify Contents and Deployments read access even on the first release.
+      await readiness(signal);
     },
     async read(key, max, signal) {
       if (key === "channel.json") return readHead(max, signal);
