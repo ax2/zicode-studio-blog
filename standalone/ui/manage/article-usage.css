@@ -1,0 +1,47 @@
+.article-usage {
+  container: article-usage / inline-size;
+  padding-block: 1rem;
+  margin-top: 1rem;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.article-usage :is(.au-heading, .au-selection, .au-results button, .au-pager, .au-reference) {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+}
+.article-usage :is(.au-heading, .au-selection) { justify-content: space-between; }
+.article-usage .text-btn { color: var(--green); flex: none; }
+.article-usage .au-heading button[aria-expanded=true] svg { transform: rotate(180deg); }
+.au-search { position: relative; flex: 1; min-width: 0; max-width: 32rem; margin-left: auto; }
+.au-search svg { position: absolute; top: 50%; transform: translateY(-50%); left: .75rem; color: var(--sub); pointer-events: none; }
+.au-search input { width: 100%; padding-left: 2.4rem; font-size: 13px; }
+.au-selection { margin-block: 1rem .5rem; padding: .75rem 1rem; background: var(--tinted); border-radius: var(--radius); }
+.au-selection code, .au-results code { display: block; margin-top: .15rem; }
+.au-results { margin-top: .5rem; }
+.article-usage .au-results button { width: 100%; padding: .5rem .75rem; text-align: left; }
+.au-results button span { flex: 1; min-width: 0; }
+.au-results button :is(span, code) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-results button svg { color: var(--sub); }
+.au-pager small { margin-right: auto; }
+.au-group {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  align-items: start;
+  padding-block: .5rem;
+  gap: .5rem;
+}
+.au-group + .au-group { border-top: 1px solid var(--rule); }
+.au-group > button { justify-self: start; }
+.article-usage .au-reference { flex-wrap: wrap; gap: .2rem .75rem; padding-block: .45rem; }
+.au-reference span { color: var(--ink); font-weight: 520; }
+.au-reference .au-attention { color: var(--gold); }
+.au-empty, .au-disclaimer { display: block; margin-top: .75rem; font-size: 13px; color: var(--sub); }
+@container article-usage (max-width: 38rem) {
+  .au-heading { flex-wrap: wrap; }
+  .au-search { order: 3; flex-basis: 100%; max-width: none; }
+  .au-group { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .au-selection { flex-wrap: wrap; }
+  .au-reference { padding-inline: .5rem; }
+  .au-results button small { display: none; }
+}

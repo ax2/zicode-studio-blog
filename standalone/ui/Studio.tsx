@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { setLocale, t } from "@zicode/studio-sdk";
 import { useBlogWorkspace } from "../../src";
 import { invoke, l, preference, remember } from "./api";
@@ -6,6 +6,8 @@ import { Editor } from "./Editor";
 import { Icon } from "./Icon";
 import { Library, Navigation, latest, type Filter, type Panel, type View } from "./Library";
 import { Tools, useSchedule } from "./Tools";
+
+const SiteManager = lazy(() => import("./manage/SiteManager").then(module => ({ default: module.SiteManager })));
 
 export function Studio() {
   const model = useBlogWorkspace(invoke);
@@ -16,6 +18,7 @@ export function Studio() {
   const [panel, setPanel] = useState<Panel>(model.librarySettings ? "settings" : "editor");
   const [filter, setFilter] = useState<Filter>("articles");
   const [focus, setFocus] = useState(false);
+  const [locked, lock] = useState(false);
   const lastSite = useRef("");
   const navFrom = useRef<View["mobile"]>("list");
   useSchedule(model);
@@ -60,31 +63,37 @@ export function Studio() {
     remember("theme", next);
   }
   function show(next: Panel) {
+    if (locked && panel !== next) {
+      setMobile("editor");
+      model.setStatus(l("请先保存或撤销站点设置。", "Save or discard the pending site settings first."));
+      return false;
+    }
     setPanel(next);
     setFocus(false);
     setMobile(next === "editor" && !edit ? "list" : "editor");
     model.setStatus("");
+    return true;
   }
   function browse(next: Filter, search = "") {
+    if (!show("editor")) return;
     setFilter(next);
-    show("editor");
     setMobile("list");
     model.setQuery(search);
     model.setLimit(100);
   }
   function create() {
     if (busy || !site) return;
-    show("editor");
+    if (!show("editor")) return;
     setMobile("editor");
     model.open(null);
   }
   function openArticle(path: string) {
     if (busy) return;
-    show("editor");
+    if (!show("editor")) return;
     setMobile("editor");
     if (edit?.path !== path) model.open(path);
   }
-  const view: View = { panel, filter, mobile, show, browse, create, openArticle };
+  const view: View = { panel, filter, mobile, show, browse, create, openArticle, locked };
 
   useEffect(() => {
     if (!site || busy || lastSite.current === root) return;
@@ -137,7 +146,10 @@ export function Studio() {
       <Library key={root + filter} model={model} view={view} />
       <Editor model={model} view={view} focus={focus} toggleFocus={() => setFocus(value => !value)} />
     </div>
-    {panel !== "editor" && !!site && <Tools key={root + panel} model={model} view={view} locale={locale} />}
+    {panel === "manage" && !!site && <Suspense fallback={<p role="status">{l("正在打开站点管理…", "Opening site manager…")}</p>}>
+      <SiteManager key={root} model={model} view={view} lock={lock} />
+    </Suspense>}
+    {panel !== "editor" && panel !== "manage" && !!site && <Tools key={root + panel} model={model} view={view} locale={locale} />}
     {status && <div className="toast" role="status"><span>{status}</span>
       <button className="icon-btn" onClick={() => model.setStatus("")} aria-label={t("Close")}><Icon name="close" size={16} /></button></div>}
   </main>;

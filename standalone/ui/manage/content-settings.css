@@ -1,0 +1,111 @@
+.content-settings {
+  container: content-settings / inline-size;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  --cs-1: .2857rem;
+  --cs-2: .5714rem;
+  --cs-3: .8571rem;
+  --cs-4: 1.1429rem;
+  --cs-5: 1.4286rem;
+  --cs-6: 1.7143rem;
+}
+.content-settings :is(.cs-stack, .cs-panel, .cs-note, .cs-field, .cs-picker) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cs-3);
+  min-width: 0;
+  align-content: start;
+}
+.content-settings > .cs-stack { gap: var(--cs-5); }
+.content-settings :is(.cs-bar, .cs-nav, .cs-choice > span, .cs-map > div) {
+  display: flex;
+  align-items: center;
+  gap: var(--cs-2) var(--cs-3);
+  flex-wrap: wrap;
+}
+.cs-bar .cs-last { margin-inline-start: auto; }
+.cs-split, .cs-columns {
+  display: grid;
+  grid-template-columns: minmax(13rem, 29%) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--cs-6);
+  min-width: 0;
+}
+.cs-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cs-split > *, .cs-columns > *, .cs-bar > * { min-width: 0; }
+.cs-divider, .cs-danger { padding-top: var(--cs-4); border-top: 1px solid var(--rule); }
+.cs-scroll { max-height: 23rem; overflow: auto; overscroll-behavior: contain; }
+.content-settings .cs-list { max-height: min(68vh, 43rem); padding: var(--cs-1); }
+.content-settings .cs-choice {
+  width: 100%;
+  display: grid;
+  gap: var(--cs-1);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--cs-2) var(--cs-3);
+  text-align: start;
+  margin: 0 0 var(--cs-1);
+}
+.content-settings .cs-choice > span { justify-content: space-between; flex-wrap: nowrap; }
+.cs-choice :is(b, code) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-choice small { flex: none; }
+.cs-choice .cs-off { color: var(--gold); }
+.content-settings .cs-choice[aria-pressed=true] { background: var(--tinted); box-shadow: inset 3px 0 var(--green); }
+.content-settings .cs-choice[aria-pressed=true] b { color: var(--green); }
+.content-settings .cs-field { gap: var(--cs-1); color: var(--ink); font-weight: 540; font-size: 13px; }
+.content-settings :is(.cs-field, .cs-search, .cs-picker) :is(input, textarea, select) {
+  width: 100%;
+  max-width: 100%;
+  font-weight: 400;
+  color: var(--text);
+  font-size: 1rem;
+}
+.content-settings textarea { resize: vertical; line-height: 1.65; }
+.content-settings .cs-field textarea.cs-body { min-height: 11rem; font: 1rem/1.7 var(--mono); }
+.content-settings .cs-search { position: relative; min-width: 9rem; flex: 1 1 12rem; }
+.content-settings .cs-search svg { position: absolute; left: var(--cs-3); top: 50%; transform: translateY(-50%); color: var(--sub); pointer-events: none; }
+.content-settings .cs-search input { padding-inline-start: 2.5rem; }
+.content-settings .cs-subline, .content-settings .cs-pick { margin-top: calc(-1 * var(--cs-2)); }
+.content-settings .cs-error { color: var(--alert); }
+.content-settings .cs-error:not(:disabled):is(button):hover { color: var(--alert); background: var(--rose); }
+.content-settings [aria-invalid=true] { border-color: var(--alert); }
+.content-settings .cs-pick > button { color: var(--green); padding-inline: var(--cs-1); }
+.content-settings .cs-pick > button[aria-expanded=true] svg:last-child, .cs-up svg { transform: rotate(180deg); }
+.content-settings .cs-picker, .content-settings .cs-note { padding: var(--cs-3); border-radius: var(--radius); background: var(--surface); gap: var(--cs-2); }
+.cs-picker .cs-scroll { max-height: 16rem; padding: var(--cs-1); }
+.content-settings .cs-note { font-size: 13px; color: var(--sub); }
+.content-settings .cs-panel { padding: var(--cs-4); border: 1px solid var(--rule); border-radius: var(--radius); gap: var(--cs-2); }
+.content-settings .cs-segment { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--cs-1); background: var(--surface); border-radius: var(--radius); padding: var(--cs-1); }
+.content-settings .cs-segment button { padding: var(--cs-1) var(--cs-3); min-height: 2.2rem; font-size: 13px; color: var(--sub); }
+.content-settings .cs-segment button[aria-pressed=true] { background: var(--canvas); box-shadow: 0 0 0 1px var(--border); color: var(--green); font-weight: 600; }
+.content-settings .cs-nav { padding-top: var(--cs-2); border-top: 1px solid var(--rule); gap: var(--cs-1); }
+.cs-nav > b { margin-right: auto; }
+.content-settings .cs-nav button[aria-pressed=true] { color: var(--green); background: var(--tinted); }
+.cs-empty { padding: var(--cs-5) var(--cs-2); color: var(--sub); text-align: center; }
+.cs-reader { padding: var(--cs-4); border-block: 1px solid var(--rule); line-height: 1.8; }
+.cs-reader > * + * { margin-top: var(--cs-3); }
+.cs-reader .cs-deck { color: var(--sub); }
+.cs-reader .cs-link { color: var(--green); text-decoration: underline; text-underline-offset: .2em; }
+.cs-reader blockquote { border-left: 3px solid var(--accent); padding-left: var(--cs-3); margin-inline: 0; color: var(--sub); }
+.cs-reader pre { overflow: auto; padding: var(--cs-3); background: var(--surface); border-radius: var(--radius); }
+.cs-reader hr { border: 0; border-top: 1px solid var(--rule); }
+.content-settings .cs-reader :is(ul, ol) { padding-inline-start: var(--cs-5); max-height: none; overflow: visible; background: none; }
+.content-settings .cs-reader ul { list-style: disc; }
+.content-settings .cs-reader li { padding: 0; border: 0; }
+.cs-plain { white-space: pre-wrap; }
+.cs-snippet { color: var(--green); font-size: 17px; }
+.content-settings .cs-map > div { border-bottom: 1px solid var(--rule); padding-block: var(--cs-2); justify-content: space-between; }
+.cs-map code { overflow-wrap: anywhere; }
+@container content-settings (max-width: 43rem) {
+  .cs-split, .cs-columns { grid-template-columns: minmax(0, 1fr); gap: var(--cs-4); }
+  .content-settings .cs-list { max-height: 13rem; border-block: 1px solid var(--rule); }
+}
+@container content-settings (max-width: 26rem) {
+  .content-settings .cs-search { flex-basis: 100%; }
+  .content-settings .cs-choice { padding-inline: var(--cs-2); }
+  .content-settings .cs-bar { column-gap: var(--cs-2); }
+}
+@media (forced-colors: active) {
+  .content-settings button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

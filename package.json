@@ -10,6 +10,13 @@
     "postinstall": "node scripts/studio-sdk.mjs restore",
     "start": "node standalone/start.mjs",
     "dev": "node standalone/start.mjs --dev",
+    "demo:delivery": "cargo build --locked --manifest-path native/Cargo.toml && bun run build:standalone && node standalone/deploy/demo.mjs",
+    "serve:delivery": "node standalone/deploy/agent.mjs",
+    "build:receiver": "bun scripts/build-receiver.mjs && node --check .cache/blog-receiver/standalone/deploy/agent.mjs",
+    "test:storage": "bun run build:receiver && node standalone/storage-check.mjs",
+    "test:receiver-linux": "bun run build:receiver && node standalone/nginx-check.mjs",
+    "test:github": "node standalone/github-check.mjs",
+    "test:delivery-scale": "node standalone/scale-check.mjs",
     "dev:memory": "bun run sdk:restore && vite --host 127.0.0.1",
     "build:standalone": "node standalone/bundle.mjs",
     "test:standalone": "cargo build --locked --manifest-path native/Cargo.toml && bun run build:standalone && node --test standalone/tests/*.mjs",
@@ -22,13 +29,15 @@
     "test:acceptance": "cargo build --locked --manifest-path native/Cargo.toml && node ./node_modules/vitest/vitest.mjs run --mode acceptance",
     "build": "bun run sdk:restore && vite build",
     "pack": "node scripts/pack.mjs",
-    "verify": "bun run sdk:verify && bun run typecheck && bun run test && bun run build && bun run pack",
+    "verify": "bun run sdk:verify && bun run typecheck && bun run test && bun run build && bun run build:receiver && bun run pack",
     "smoke:native": "cargo build --locked --manifest-path native/Cargo.toml && node scripts/smoke-native.mjs"
   },
   "dependencies": {
+    "aws4fetch": "1.0.20",
     "marked": "18.0.11",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "saxes": "6.0.0",
     "yaml": "2.9.0"
   },
   "devDependencies": {

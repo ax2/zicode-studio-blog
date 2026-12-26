@@ -1,0 +1,24 @@
+[Unit]
+Description=Studio Blog staging receiver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=studio-blog
+Group=studio-blog
+WorkingDirectory=/opt/studio-blog-receiver
+ExecStart=/usr/bin/node /opt/studio-blog-receiver/standalone/deploy/agent.mjs /etc/studio-blog/receiver.json
+Restart=on-failure
+RestartSec=15
+UMask=0077
+StateDirectory=studio-blog-staging
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
