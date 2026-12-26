@@ -1,0 +1,596 @@
+import { strict as assert } from "node:assert";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { bytes, digest, directory, writeNew } from "../files.mjs";
+import { listen } from "../http.mjs";
+import { localCertificate } from "../origin.mjs";
+import { seedSite, starterSites } from "../sites.mjs";
+import { workspace } from "../workspace.mjs";
+import { configuration } from "../deploy/config.mjs";
+import { releaseSnapshot, validateManifest } from "../deploy/manifest.mjs";
+import { fixture } from "../deploy/fixture.mjs";
+import { githubFixture } from "../deploy/github-fixture.mjs";
+import { command, envelope, remoteStatus, validity } from "../deploy/protocol.mjs";
+import { publisher } from "../deploy/publisher.mjs";
+import { receiver } from "../deploy/receiver.mjs";
+import { httpsBase } from "../deploy/storage.mjs";
+
+const scratch = mkdtempSync(join(tmpdir(), "blog-channel-"));
+let tls;
+before(() => { tls = localCertificate(scratch); });
+after(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }));
+
+function siteFixture(root) {
+  const dir = directory(join(root, "source"));
+  const output = directory(join(dir, "dist"));
+  writeNew(output, "index.html", "home v1");
+  writeNew(output, "blog/二/index.html", "two");
+  writeNew(output, "logo.png", "logo");
+  const list = { framework: "astro", collection: "src/content/blog", paths: ["secret.md", "draft.md"],
+    catalog: { "secret.md": { tags: ["私密"], urlSlug: "locked", heroImage: "/heroes/old.jpg" },
+      "draft.md": { draft: true } } };
+  const usage = { used: { "public/images/other.png": ["src/content/blog/secret.md:6"] }, unused: ["public/uploads/old.png"] };
+  const worker = { call: async message => message.action === "list" ? list : usage };
+  return { ...list, worker, dir, output };
+}
+
+async function setup(t, createRelay = fixture) {
+  const root = mkdtempSync(join(scratch, "scenario-"));
+  const site = siteFixture(root);
+  const relay = await createRelay(root, tls);
+  t.after(() => relay.close());
+  const writers = relay.authors.map(author => publisher(site, author));
+  const server = await receiver(relay.server);
+  t.after(() => server.close());
+  return { ...relay, writer: writers[0], other: writers[1], site, origin: server, root };
+}
+
+async function wait(writer, phase) {
+  const stop = Date.now() + 30000;
+  while (Date.now() < stop) {
+    const result = writer.progress();
+    if (!["uploading", "scanning", "submitting"].includes(result.phase)) {
+      assert.equal(result.phase, phase, JSON.stringify(result).slice(0, 400));
+      return result;
+    }
+    await delay(5);
+  }
+  assert.fail("job did not finish");
+}
+async function submit(writer, options = { external: true }) {
+  writer.prepare(options);
+  const review = await wait(writer, "review");
+  writer.confirm({ ...review, approved: true });
+  await wait(writer, "submitted");
+  return review;
+}
+
+test("offline scope excludes private variants, non-static files, reserved folders and aliases before hashing", async () => {
+  const site = siteFixture(mkdtempSync(join(scratch, "scope-")));
+  for (const path of [
+    "blog/draft/index.html", "blog/locked/index.html", "private/index.html", "novels/hidden.png",
+    "images/other.png", "heroes/featured/old-960.webp", "heroes/old.webp", "uploads/old.png",
+    "apps/kept/index.html", "readme.md", "source.js.map", "package.json",
+  ]) writeNew(site.output, path, "private");
+  writeFileSync(join(site.output, ".env"), "omitted");
+  const options = { channel: "offline", exclude: ["apps/"] };
+  const first = await releaseSnapshot(site, { external: true }, options);
+  assert.deepEqual(first.manifest.files.map(file => file.path), ["blog/二/index.html", "index.html", "logo.png"]);
+  const offline = publisher(site, options);
+  offline.prepare({ external: true });
+  const review = await wait(offline, "review");
+  assert.equal(first.id, review.target);
+  assert.throws(() => offline.confirm({ ...review, approved: true }), /publish_changed/);
+  const base = first.manifest.files[1];
+  for (const path of ["index.HTML", "../bad.html", "apps/file.txt", "private/index.html", "a%2Fb.txt", "test?#.txt",
+    "x\\.html", ".ssh/id.html", "con.html", "index.html/child.html"]) {
+    assert.throws(() => validateManifest({ ...first.manifest, files: [base, { ...base, path }] }, "offline", ["apps/"]));
+  }
+  const foreign = join(site.dir, "unrelated");
+  writeFileSync(foreign, "foreign");
+  linkSync(foreign, join(site.output, "bad.css"));
+  await assert.rejects(releaseSnapshot(site, { external: true }, options), /invalid_path|ENOENT/);
+  const publicRoot = directory(join(site.dir, "public"));
+  linkSync(foreign, join(publicRoot, "bad.css"));
+  const allowed = await releaseSnapshot(site, { external: true }, options);
+  assert.ok(allowed.manifest.files.some(file => file.path === "bad.css"));
+  assert.throws(() => bytes(site.output, "bad.css"), /invalid_path/);
+});
+
+test("both authors can disconnect after handoff, receiver verifies once, next update uploads one file and rollback needs no author source", async t => {
+  const { site, writer, other, origin, calls, objects, server } = await setup(t);
+  assert.equal((await fetch(origin.url)).status, 503);
+  const release = await submit(writer);
+  assert.equal((await other.status()).state, "pending");
+  await writer.close();
+  const result = await origin.poll();
+  assert.equal(result.state, "verified");
+  assert.equal(result.current, release.target);
+  assert.equal((await origin.poll()).state, "unchanged");
+  assert.equal(await (await fetch(origin.url)).text(), "home v1");
+  assert.equal(await (await fetch(origin.url + "blog/二/")).text(), "two");
+  assert.equal((await fetch(origin.url + "__studio/blog")).status, 404);
+  assert.equal((await fetch(origin.url, { method: "POST" })).status, 403);
+  assert.equal((await other.status()).current, release.target);
+  calls.length = 0;
+  writeFileSync(join(site.output, "index.html"), "home v2");
+  const update = await submit(other);
+  assert.equal(update.uploadBytes, 7);
+  assert.equal((await origin.poll()).current, update.target);
+  assert.equal(await (await fetch(origin.url)).text(), "home v2");
+  assert.equal(calls.filter(call => call.key.startsWith("blobs/") && call.method === "PUT").length, 1);
+  assert.equal(calls.filter(call => call.key.startsWith("blobs/") && call.method === "GET").length, 1);
+  assert.ok(calls.every(call => call.method !== "PUT" || (call.who === "receiver") === call.key.startsWith("receipts/")));
+  await origin.close();
+  const restarted = await receiver(server);
+  t.after(() => restarted.close());
+  assert.equal(await (await fetch(restarted.url)).text(), "home v2");
+  const oldJob = objects.get("channel.json");
+  rmSync(site.output, { recursive: true });
+  const back = await submit(other, { rollbackId: release.target });
+  assert.equal(back.uploadBytes, 0);
+  assert.equal((await restarted.poll()).current, release.target);
+  assert.equal(await (await fetch(restarted.url)).text(), "home v1");
+  objects.set("channel.json", oldJob);
+  await assert.rejects(restarted.poll(), /deploy_invalid/);
+  assert.equal(await (await fetch(restarted.url)).text(), "home v1");
+});
+
+test("single-use review, changed output, cancellation, concurrent authors and ambiguous object commit", async t => {
+  const { site, writer, other, origin, behavior, objects } = await setup(t);
+  writer.prepare({ external: true });
+  const first = await wait(writer, "review");
+  assert.throws(() => writer.confirm(first), /publish_changed/);
+  writeFileSync(join(site.output, "index.html"), "changed");
+  writer.confirm({ ...first, approved: true });
+  assert.equal((await wait(writer, "error")).error, "blog_publish_changed");
+  assert.throws(() => writer.confirm({ ...first, approved: true }), /publish_changed/);
+  writer.prepare({ external: true });
+  writer.cancel();
+  assert.equal((await wait(writer, "error")).error, "blog_deploy_cancelled");
+  assert.equal(objects.size, 0);
+  writer.prepare({ external: true });
+  const stale = await wait(writer, "review");
+  behavior.disconnect = key => key === "channel.json";
+  const winner = await submit(other);
+  writer.confirm({ ...stale, approved: true });
+  assert.equal((await wait(writer, "error")).error, "blog_publish_changed");
+  assert.equal((await origin.poll()).current, winner.target);
+  assert.equal((await writer.status()).state, "verified");
+});
+
+test("network interruption, damaged blobs and bad readback leave the prior site available; receipt retry is idempotent", async t => {
+  const { site, writer, origin, objects, behavior, server } = await setup(t);
+  const original = await submit(writer);
+  await origin.poll();
+  writeFileSync(join(site.output, "index.html"), "changed");
+  const update = await submit(writer);
+  writeNew(server.root, "incoming-" + writer.progress().id + "/partial.txt", "interrupted");
+  behavior.failRead = key => key.startsWith("blobs/");
+  await assert.rejects(origin.poll(), /deploy_network/);
+  assert.equal((await writer.status()).state, "pending");
+  assert.equal(await (await fetch(origin.url)).text(), "home v1");
+  assert.ok(readdirSync(server.root).every(name => !name.startsWith("incoming-")));
+  behavior.failRead = null;
+  const object = "blobs/" + digest("changed");
+  objects.set(object, Buffer.from("tamper!"));
+  assert.equal((await origin.poll()).error, "blog_pull_mismatch");
+  assert.equal((await writer.status()).state, "rejected");
+  assert.equal((await writer.status()).current, original.target);
+  assert.ok(!existsSync(join(server.root, update.target)));
+  objects.set(object, Buffer.from("changed"));
+  await submit(writer);
+  const probe = await listen(createServer(tls, (req, res) => res.end("unexpected")), 0, "https");
+  t.after(() => probe.close());
+  server.publicUrl = new URL(probe.url);
+  server.probeCA = tls.cert;
+  assert.equal((await origin.poll()).error, "blog_deploy_readback");
+  assert.equal(await (await fetch(origin.url)).text(), "home v1");
+  delete server.publicUrl;
+  await submit(writer);
+  behavior.failWrite = key => key.startsWith("receipts/");
+  await assert.rejects(origin.poll(), /deploy_network/);
+  assert.equal(await (await fetch(origin.url)).text(), "changed");
+  const before = readFileSync(join(server.root, "state.json"));
+  behavior.failWrite = null;
+  assert.equal((await origin.poll()).state, "unchanged");
+  assert.deepEqual(readFileSync(join(server.root, "state.json")), before);
+  assert.equal((await writer.status()).state, "verified");
+});
+
+test("untrusted instructions, expired reviews, unauthorized receipts, cross-site replay and redirects are refused", async t => {
+  const { writer, origin, objects, authors, behavior, server } = await setup(t);
+  for (const value of ["http://foo/", "https://a:b@invalid/", "https://invalid/?a=b", "https://invalid/#abc"])
+    assert.throws(() => httpsBase(value));
+  const config = authors[0];
+  const release = await submit(writer);
+  const raw = objects.get("channel.json");
+  const data = { sequence: 1, parent: null, before: null, version: release.target, operation: "publish",
+    issued: Date.now() - validity - 1000, expires: Date.now() - 1000 };
+  for (const body of [
+    Buffer.from("{}"),
+    envelope(config.signingKey, "release", "another-site", data),
+    envelope(generateKeyPairSync("ed25519").privateKey, "release", config.channel, data),
+  ]) {
+    objects.set("channel.json", body);
+    await assert.rejects(origin.poll(), /deploy_invalid/);
+  }
+  objects.set("channel.json", envelope(config.signingKey, "release", config.channel, data));
+  assert.equal((await origin.poll()).error, "blog_deploy_expired");
+  const { id } = await command(config);
+  objects.set("receipts/" + id, raw);
+  await assert.rejects(remoteStatus(config), /deploy_invalid/);
+  await assert.rejects(config.store.write("receipts/" + id, raw), /deploy_config/);
+  await assert.rejects(server.store.write("channel.json", raw), /deploy_config/);
+  behavior.redirect = true;
+  await assert.rejects(writer.status(), /deploy_network/);
+  assert.equal((await fetch(origin.url)).status, 503);
+});
+
+test("two workstations at the same revision race at the channel write, including the initial publish", async t => {
+  const { writer, other, origin, site, behavior } = await setup(t);
+  for (const text of ["release 1", "release 2"]) {
+    writeFileSync(join(site.output, "index.html"), text);
+    const both = [writer, other];
+    const barrier = Promise.withResolvers();
+    let count = 0;
+    behavior.beforeCommit = async () => {
+      if (++count === 2) barrier.resolve();
+      await barrier.promise;
+    };
+    const reviews = await Promise.all(both.map(async client => {
+      client.prepare({ external: true });
+      return wait(client, "review");
+    }));
+    both.forEach((client, i) => client.confirm({ ...reviews[i], approved: true }));
+    for (let n = 0; n < 200 && count !== 2; n++) await delay(10);
+    barrier.resolve();
+    assert.equal(count, 2);
+    for (let n = 0; n < 200 && both.some(client => client.progress().phase === "submitting"); n++) await delay(10);
+    assert.deepEqual(both.map(client => client.progress().phase).sort(), ["error", "submitted"]);
+    assert.equal(both.find(client => client.progress().phase === "error").progress().error, "blog_publish_changed");
+    assert.equal((await origin.poll()).state, "verified");
+    assert.equal(await (await fetch(origin.url)).text(), text);
+    assert.equal((await writer.status()).current, (await other.status()).current);
+  }
+});
+
+test("unsupported conditional writes are detected before sending any site bytes", async t => {
+  const { writer, behavior, objects, calls } = await setup(t);
+  for (const feature of ["ignoreCreate", "ignoreMatch"]) {
+    behavior[feature] = true;
+    writer.prepare({ external: true });
+    const review = await wait(writer, "review");
+    writer.confirm({ ...review, approved: true });
+    assert.equal((await wait(writer, "error")).error, "blog_deploy_conditions");
+    assert.deepEqual([...objects.keys()], ["conditions-v1"]);
+    assert.ok(calls.every(call => call.method !== "PUT" || call.key === "conditions-v1"));
+    delete behavior[feature];
+  }
+});
+
+test("approval pins the catalog, and interruption during a transfer leaves no instruction", async t => {
+  const { site, writer, behavior, objects } = await setup(t);
+  writer.prepare({ external: true });
+  const review = await wait(writer, "review");
+  site.catalog["draft.md"].title = "Content changed without rebuilding";
+  writer.confirm({ ...review, approved: true });
+  assert.equal((await wait(writer, "error")).error, "blog_publish_changed");
+  assert.ok(!objects.has("channel.json"));
+  let cancelled = false;
+  behavior.failWrite = key => {
+    if (!key.startsWith("blobs/")) return false;
+    if (!cancelled) { cancelled = true; writer.cancel(); }
+    return true;
+  };
+  writer.prepare({ external: true });
+  writer.confirm({ ...await wait(writer, "review"), approved: true });
+  assert.equal((await wait(writer, "error")).error, "blog_deploy_cancelled");
+  assert.ok(!objects.has("channel.json"));
+  delete behavior.failWrite;
+  await submit(writer);
+  assert.ok(objects.has("channel.json"));
+});
+
+test("signed receipts cannot go backwards after a restart or disappear after verification", async t => {
+  const { site, authors, origin, objects, root } = await setup(t);
+  const desktop = { ...site, data: directory(join(root, "profile")) };
+  const client = publisher(desktop, authors[0]);
+  await submit(client);
+  await origin.poll();
+  const first = objects.get("channel.json");
+  const done = await client.status();
+  const key = "receipts/" + done.id;
+  const receipt = objects.get(key);
+  objects.delete(key);
+  await assert.rejects(publisher(desktop, authors[0]).status(), /deploy_invalid/);
+  objects.set(key, receipt);
+  writeFileSync(join(site.output, "index.html"), "another");
+  await submit(client);
+  await origin.poll();
+  assert.equal((await client.status()).sequence, 2);
+  objects.set("channel.json", first);
+  await assert.rejects(publisher(desktop, authors[0]).status(), /deploy_invalid/);
+  const saved = readdirSync(desktop.data).find(name => name.startsWith("delivery-"));
+  writeFileSync(join(desktop.data, saved), "{");
+  const reopened = publisher(desktop, authors[0]);
+  assert.ok(reopened.info.online);
+  await assert.rejects(reopened.status(), /deploy_invalid/);
+});
+
+test("only a launched folder can publish, switching workspaces revokes a previous approval", async t => {
+  const root = mkdtempSync(join(scratch, "workspace-"));
+  const sources = ["one", "two"].map(name => {
+    const dir = realpathSync(directory(join(root, name)));
+    seedSite(dir, starterSites[0]);
+    writeNew(dir, "dist/index.html", "synthetic " + name);
+    return dir;
+  });
+  const relay = await fixture(root, tls);
+  t.after(() => relay.close());
+  const deploy = { ...relay.authors[0], sourceDir: sources[0] };
+  const home = join(root, "profile");
+  await assert.rejects(workspace({ home, sites: [sources[1]], deploy }), /deploy_config/);
+  const app = await workspace({ home, sites: sources, deploy });
+  t.after(() => app.close());
+  const { sites: [a, b] } = await app.invoke({ action: "sites" });
+  const run = (site, action, rest) => app.invoke({ site: site.id, action, ...rest });
+  const info = (await run(a, "liveStatus")).deployment;
+  assert.deepEqual(Object.keys(info).sort(), ["channel", "host", "online"]);
+  assert.ok(info.online);
+  let review = await run(a, "prepareDeployment", { external: true });
+  for (let n = 0; n < 400 && review.phase === "scanning"; n++) {
+    await delay(10);
+    review = await run(a, "deploymentProgress");
+  }
+  assert.equal(review.phase, "review");
+  await run(b, "choose");
+  assert.equal((await run(b, "liveStatus")).deployment.online, false);
+  const confirm = () => run(a, "confirmDeployment", { confirmationId: review.confirmationId, approved: true });
+  await assert.rejects(confirm(), /site_changed/);
+  await run(a, "choose");
+  await assert.rejects(confirm(), /publish_changed/);
+  assert.equal(relay.objects.size, 0);
+});
+
+test("configuration is role-specific, outside source trees, and a receiver will not adopt old website files", async t => {
+  const { site, server, root } = await setup(t);
+  const file = join(root, "publisher.json");
+  const profile = { role: "publisher", sourceDir: site.dir, channel: "test-site", offline: true };
+  writeFileSync(file, JSON.stringify(profile));
+  assert.equal(configuration(file, "publisher").store, undefined);
+  assert.throws(() => configuration(file, "receiver"), /deploy_config/);
+  const leaked = join(site.dir, "inside.json");
+  writeFileSync(leaked, JSON.stringify(profile));
+  assert.throws(() => configuration(leaked, "publisher"), /deploy_config/);
+  for (const patch of [{ channel: "../channel" }, { exclude: ["../secrets"] }, { sourceDir: "relative" }]) {
+    writeFileSync(file, JSON.stringify({ ...profile, ...patch }));
+    assert.throws(() => configuration(file, "publisher"), /deploy_config/);
+  }
+  await assert.rejects(receiver({ ...server, root: site.output }), /deploy_config/);
+  assert.equal(readFileSync(join(site.output, "index.html"), "utf8"), "home v1");
+});
+
+test("a stale feed, index or public page containing a hidden route blocks the entire transfer", async t => {
+  const { site, writer, calls } = await setup(t);
+  writeNew(site.output, "search-index.json", '{"url":"\\/blog\\/locked\\/"}');
+  writeNew(site.output, "rss.xml", "<link>https://blog.example/blog/draft</link>");
+  writeNew(site.output, "listing.html", " ".repeat(65532) + '<a href="/blog/secret/">draft</a>');
+  writeNew(site.output, "safe.html", '<a href="/blog/locked-other/">safe</a>');
+  writer.prepare({ external: true });
+  const review = await wait(writer, "review");
+  assert.deepEqual(review.flagged.sort(), ["listing.html", "rss.xml", "search-index.json"]);
+  assert.throws(() => writer.confirm({ ...review, approved: true }), /publish_changed/);
+  assert.equal(calls.filter(item => item.method === "PUT").length, 0);
+});
+
+test("receipts survive a process exit before acknowledgement and a modified state cannot activate another directory", async t => {
+  const { site, writer, origin, server, behavior } = await setup(t);
+  const first = await submit(writer);
+  await origin.poll();
+  writeFileSync(join(site.output, "index.html"), "replacement");
+  const second = await submit(writer);
+  behavior.failWrite = key => key.startsWith("receipts/");
+  await assert.rejects(origin.poll(), /deploy_network/);
+  await origin.close();
+  assert.equal((await writer.status()).state, "pending");
+  delete behavior.failWrite;
+  const restarted = await receiver(server);
+  try {
+    assert.equal((await restarted.poll()).state, "unchanged");
+    assert.equal((await writer.status()).current, second.target);
+  } finally { await restarted.close(); }
+  const filename = join(server.root, "state.json");
+  const state = JSON.parse(readFileSync(filename));
+  writeFileSync(filename, JSON.stringify({ ...state, current: first.target }));
+  await assert.rejects(receiver(server), /deploy_invalid/);
+  writeFileSync(filename, JSON.stringify(state));
+  writeFileSync(join(server.root, second.target, "index.html"), "corrupted at rest");
+  await assert.rejects(receiver(server), /pull_mismatch/);
+});
+
+test("the receiver retains just the two verified versions across cleanup and rollback", async t => {
+  const { site, writer, origin, server } = await setup(t);
+  const ids = [];
+  for (let i = 1; i <= 4; i++) {
+    writeFileSync(join(site.output, "index.html"), "page " + i);
+    ids.push((await submit(writer)).target);
+    assert.equal((await origin.poll()).state, "verified");
+    const installed = readdirSync(server.root).filter(name => /^[a-f0-9]{64}$/.test(name));
+    assert.deepEqual(installed.sort(), ids.slice(-2).sort());
+  }
+  await submit(writer, { rollbackId: ids[2] });
+  assert.equal((await origin.poll()).previous, ids[3]);
+  assert.equal(await (await fetch(origin.url)).text(), "page 3");
+});
+
+for (const starter of starterSites) {
+  test(starter.framework + " workspace build is delivered through the real host with a separate read-only origin", async t => {
+    const { host } = await import("../host.mjs");
+    const root = mkdtempSync(join(scratch, "built-"));
+    const sourceDir = realpathSync(directory(join(root, "sample")));
+    seedSite(sourceDir, starter);
+    const relay = await fixture(root, tls);
+    t.after(() => relay.close());
+    const app = await host({ home: join(root, "profile"), sites: [sourceDir], port: 0,
+      deploy: { ...relay.authors[0], sourceDir } });
+    t.after(() => app.close());
+    let site;
+    async function call(action, input) {
+      const result = await fetch(app.url + "__studio/blog", {
+        method: "POST", headers: { origin: new URL(app.url).origin, "content-type": "application/json" },
+        body: JSON.stringify({ site, action, ...input }),
+      });
+      const { data, error } = await result.json();
+      assert.equal(error, undefined);
+      return data;
+    }
+    async function finish() {
+      for (let i = 0; i < 600; i++) {
+        const job = await call("deploymentProgress");
+        if (!["scanning", "uploading", "submitting"].includes(job.phase)) return job;
+        await delay(25);
+      }
+      assert.fail("delivery timeout");
+    }
+    site = (await call("sites")).selected;
+    const engine = starter.framework === "astro" ? "Astro" : "Hugo";
+    const approval = await call("prepare" + engine + "Build");
+    let build = await call("start" + engine + "Build", { confirmationId: approval.id });
+    for (let n = 0; n < 500 && build.state === "running"; n++) {
+      await delay(25);
+      build = await call(starter.framework + "BuildStatus");
+    }
+    assert.equal(build.state, "completed", build.error);
+    await call("prepareDeployment", { buildId: build.buildId });
+    const review = await finish();
+    assert.equal(review.phase, "review", review.error);
+    assert.equal(review.source, build.revision);
+    assert.ok(!review.files.some(file => file.path.includes("field-kit")));
+    assert.deepEqual(review.flagged, []);
+    await call("confirmDeployment", { confirmationId: review.confirmationId, approved: true });
+    const sent = await finish();
+    assert.equal(sent.phase, "submitted", sent.error);
+    assert.equal((await call("deploymentStatus")).state, "pending");
+    const endpoint = await receiver(relay.server);
+    t.after(() => endpoint.close());
+    assert.equal((await endpoint.poll()).current, review.target);
+    assert.equal((await call("deploymentStatus")).state, "verified");
+    const page = await fetch(endpoint.url);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), starter.framework === "astro" ? /winter-ferry/ : /posts\/coast/);
+  });
+}
+
+test("GitHub private relay packs small files, splits large ones, resumes receipts and reuses data on rollback", async t => {
+  const { writer, other, origin, site, calls, behavior, deployments, server, authors } = await setup(t, githubFixture);
+  writeNew(site.output, "docs/large.pdf", Buffer.alloc(12 * 1024 * 1024 + 73, 42));
+  for (let i = 0; i < 120; i++) writeNew(site.output, "item/" + i + ".txt", "file " + i);
+  writeNew(site.output, "empty.txt", "");
+  writeNew(site.output, "duplicate.txt", "file 2");
+  const first = await submit(writer);
+  assert.equal(first.files.length, 126);
+  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 4);
+  assert.equal((await other.status()).state, "pending");
+  await writer.close();
+  behavior.denyStatus = true;
+  await assert.rejects(origin.poll(), /deploy_denied/);
+  assert.equal((await other.status()).state, "pending");
+  assert.equal(deployments.length, 1);
+  behavior.denyStatus = false;
+  assert.equal((await origin.poll()).state, "unchanged");
+  assert.equal(deployments.length, 1);
+  assert.equal((await other.status()).state, "verified");
+  assert.equal(await (await fetch(origin.url + "duplicate.txt")).text(), "file 2");
+  assert.equal((await fetch(origin.url + "empty.txt")).status, 200);
+  assert.equal((await (await fetch(origin.url + "docs/large.pdf")).arrayBuffer()).byteLength, 12 * 1024 * 1024 + 73);
+  assert.ok(calls.every(call => call.method === "GET" || (call.role === "receiver") === call.path.startsWith("/deployments")));
+  await assert.rejects(server.store.write("channel.json", Buffer.from("")), /deploy_config/);
+  await assert.rejects(authors[0].store.write("receipts/" + first.target, Buffer.from("")), /deploy_config/);
+  calls.length = 0;
+  writeFileSync(join(site.output, "index.html"), "modified");
+  const second = await submit(other);
+  assert.equal(second.uploadBytes, 8);
+  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 3);
+  assert.equal((await origin.poll()).current, second.target);
+  assert.equal(await (await fetch(origin.url)).text(), "modified");
+  calls.length = 0;
+  await submit(other, { rollbackId: first.target });
+  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 1);
+  assert.equal((await origin.poll()).current, first.target);
+  assert.equal(await (await fetch(origin.url)).text(), "home v1");
+  assert.equal(deployments.length, 3);
+});
+
+test("GitHub rejects public repositories, renamed or replaced targets, redirects, and invalid deploy reports", async t => {
+  const { writer, origin, metadata, behavior, deployments, calls } = await setup(t, githubFixture);
+  const original = { ...metadata };
+  for (const patch of [{ private: false }, { visibility: "public" }, { full_name: "another/name" },
+    { id: 8 }, { archived: true }, { fork: true }, { default_branch: "studio-blog-demo" }]) {
+    Object.assign(metadata, patch);
+    await assert.rejects(writer.status(), /deploy_private/);
+    Object.assign(metadata, original);
+  }
+  behavior.redirect = true;
+  await assert.rejects(writer.status(), /deploy_network/);
+  behavior.redirect = false;
+  behavior.limited = true;
+  await assert.rejects(writer.status(), /deploy_rate/);
+  behavior.limited = false;
+  assert.ok(calls.every(call => call.method === "GET"));
+  await submit(writer);
+  await origin.poll();
+  deployments[0].payload.receipt = "{}";
+  await assert.rejects(writer.status(), /deploy_invalid/);
+});
+
+test("GitHub enforces a single fast-forward winner and keeps serving the last verified tree after corruption", async t => {
+  const { writer, other, origin, behavior, site, deployments } = await setup(t, githubFixture);
+  const winner = await submit(writer);
+  await origin.poll();
+  const clients = [writer, other];
+  writeFileSync(join(site.output, "index.html"), "new home");
+  const approvals = await Promise.all(clients.map(async client => {
+    client.prepare({ external: true });
+    return wait(client, "review");
+  }));
+  let count = 0;
+  const gate = Promise.withResolvers();
+  behavior.beforeCommit = async () => {
+    if (++count === 2) gate.resolve();
+    await gate.promise;
+  };
+  clients.forEach((client, i) => client.confirm({ ...approvals[i], approved: true }));
+  for (let i = 0; i < 1000 && count < 2; i++) await delay(20);
+  gate.resolve();
+  assert.equal(count, 2);
+  for (let i = 0; i < 500 && clients.some(client => client.progress().phase === "submitting"); i++) await delay(20);
+  assert.deepEqual(clients.map(client => client.progress().phase).sort(), ["error", "submitted"]);
+  assert.equal(clients.find(client => client.progress().phase === "error").progress().error, "blog_publish_changed");
+  behavior.corrupt = (_, size) => size === 8;
+  const failure = await origin.poll();
+  assert.equal(failure.error, "blog_pull_mismatch");
+  assert.equal(deployments.at(-1).statuses[0].state, "failure");
+  assert.equal((await other.status()).current, winner.target);
+  assert.equal(await (await fetch(origin.url)).text(), "home v1");
+});
+
+test("GitHub interrupted final push is reconciled through the channel without publishing twice", async t => {
+  const { writer, origin, behavior, deployments } = await setup(t, githubFixture);
+  behavior.disconnect = true;
+  writer.prepare({ external: true });
+  const review = await wait(writer, "review");
+  writer.confirm({ ...review, approved: true });
+  assert.equal((await wait(writer, "error")).error, "blog_deploy_network");
+  assert.equal((await writer.status()).state, "pending");
+  writer.prepare({ external: true });
+  assert.equal((await wait(writer, "error")).error, "blog_deploy_pending");
+  assert.equal((await origin.poll()).current, review.target);
+  assert.equal((await origin.poll()).state, "unchanged");
+  assert.equal(deployments.length, 1);
+});

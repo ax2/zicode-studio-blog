@@ -7,12 +7,13 @@ import { project } from "./worker.mjs";
 const { values } = parseArgs({ options: {
   port: { type: "string" }, "site-port": { type: "string" }, workspace: { type: "string" },
   site: { type: "string", multiple: true }, "github-site": { type: "string", multiple: true },
+  delivery: { type: "string" },
   dev: { type: "boolean" }, mode: { type: "string" },
   astro: { type: "string" }, "astro-direct": { type: "string" }, hugo: { type: "string" },
   strictPort: { type: "boolean" }, help: { type: "boolean" }, info: { type: "boolean" },
 } });
 if (values.help) {
-  console.log("bun run start [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
+  console.log("bun run start [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout>] [--delivery <publisher.json>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
   process.exit(0);
 }
 function port(value) {
@@ -43,13 +44,20 @@ async function launch() {
   if (engines.directAstro) console.warn("Direct Astro builds run trusted site code as your current Windows user.");
   console.log("正在启动 ZiCode Studio Blog …");
   prepare();
+  const { configuration } = await import("./deploy/config.mjs");
+  const deploy = values.delivery ? configuration(values.delivery, "publisher") : null;
   const { bundle } = await import("./bundle.mjs");
   const { host } = await import("./host.mjs");
   await bundle();
-  return host({ home, sites: values.site, githubSites: values["github-site"], port: editorPort, sitePort, engines });
+  return host({ home, sites: values.site, githubSites: values["github-site"], port: editorPort, sitePort, engines, deploy });
 }
-const app = await launch().catch(error => { console.error(error.message); process.exit(1); });
-const mode = values["github-site"] ? "Explicit GitHub HTTPS sync enabled." : "Local only.";
+const app = await launch().catch(error => {
+  console.error(error.message === "blog_deploy_config" ?
+    "交付配置无效。请核对 --site、外部配置和密钥权限，或省略 --delivery 进入本机预检。" : error.message);
+  process.exit(1);
+});
+const mode = (values["github-site"] ? "Explicit GitHub HTTPS sync enabled. " : "") +
+  (values.delivery ? "Release profile loaded." : "Offline release review.");
 console.log("\n  ZiCode Studio Blog  ·  " + app.url + "\n  " + home + "\n  " + mode + " Press Ctrl+C to stop.\n");
 
 let stopping = false;

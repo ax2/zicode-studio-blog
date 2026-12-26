@@ -1,0 +1,41 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { configuration } from "./config.mjs";
+import { receiver } from "./receiver.mjs";
+import { readManifest, remoteStatus } from "./protocol.mjs";
+
+async function main() {
+  if (process.argv[2] === "--check") {
+    const [, , , role, path] = process.argv;
+    if (process.argv.length !== 5) throw Error("blog_deploy_config");
+    const config = configuration(path, role);
+    if (!config.store) throw Error("blog_deploy_config");
+    const signal = AbortSignal.timeout(60000);
+    const { state, sequence, version } = await remoteStatus(config, signal);
+    if (version) await readManifest(config, version, signal);
+    console.log(JSON.stringify({ role, channel: config.channel, state, sequence, readOnly: true }));
+    return;
+  }
+  if (process.argv.length !== 3) throw Error("blog_deploy_config");
+  const config = configuration(process.argv[2], "receiver");
+  const server = await receiver(config);
+  const stop = new AbortController();
+  process.once("SIGINT", () => stop.abort());
+  process.once("SIGTERM", () => stop.abort());
+  console.log("Studio Blog origin", server.url, config.channel);
+  try {
+    while (!stop.signal.aborted) {
+      try {
+        const result = await server.poll(AbortSignal.any([stop.signal, AbortSignal.timeout(30 * 60 * 1000)]));
+        if (["verified", "rejected"].includes(result.state)) console.log(JSON.stringify(result));
+      } catch (error) {
+        if (!stop.signal.aborted) console.error(code(error));
+      }
+      await delay(60000, undefined, { signal: stop.signal }).catch(() => {});
+    }
+  } finally { await server.close(); }
+}
+
+function code(error) {
+  return /^blog_[a-z_]+$/.test(error.message) ? error.message : "blog_deploy_failed";
+}
+main().catch(error => { console.error(code(error)); process.exitCode = 1; });

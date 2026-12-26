@@ -218,7 +218,7 @@ export function Tools({ model, view, locale }: Props & { locale(language: string
   return <section className="tool-page">
     <header className="editor-bar"><button className="text-btn" onClick={() => view.show("editor")}>
       <Icon name="back" size={16} />{l("返回编辑器", "Back to editor")}</button>
-      <span className="local-indicator">{model.site?.github && view.panel === "sync" ? "GitHub · HTTPS" : l("仅本机", "Local only")}</span>
+      {view.panel !== "publish" && <span className="local-indicator">{model.site?.github && view.panel === "sync" ? "GitHub · HTTPS" : l("仅本机", "Local only")}</span>}
     </header>
     <div className="tool-scroll"><div className="tool-content">
       <h1>{title}</h1>

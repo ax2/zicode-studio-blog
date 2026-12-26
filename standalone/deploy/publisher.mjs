@@ -1,0 +1,182 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { compareFiles, digest, fail, jsonFile, resolveFile, writeJson } from "../files.mjs";
+import { isDigest, releaseSnapshot } from "./manifest.mjs";
+import { command, envelope, parallel, publicStatus, readManifest, remoteStatus, validity } from "./protocol.mjs";
+import { writeOnce } from "./storage.mjs";
+
+function errorCode(reason) {
+  if (reason?.name === "TimeoutError") return "blog_deploy_timeout";
+  if (reason?.name === "AbortError") return "blog_deploy_cancelled";
+  if (reason?.message === "blog_publish_too_large") return "blog_deploy_too_large";
+  return /^blog_[a-z_]+$/.test(reason?.message) ? reason.message : "blog_deploy_failed";
+}
+
+function changes(previous, files) {
+  const delta = compareFiles(previous, files);
+  const old = new Set(previous.map(entry => entry.sha256));
+  const pending = new Map();
+  const review = files.map(entry => {
+    if (!old.has(entry.sha256)) pending.set(entry.sha256, entry);
+    const change = delta[entry.path] === "added" ? "added" : delta[entry.path] === "changed" ? "changed" : "same";
+    return { ...entry, change };
+  });
+  const removed = previous.filter(entry => delta[entry.path] === "missing").map(entry => entry.path);
+  const bytes = entries => entries.reduce((sum, entry) => sum + entry.bytes, 0);
+  return { files: review, removed, totalBytes: bytes(files), pending: [...pending.values()] };
+}
+
+export function publisher(site, config) {
+  const { channel, store } = config;
+  let task, review, progress = { phase: "idle" };
+  const online = !!store;
+  const url = online && new URL(config.endpoint);
+  const info = { channel, online, ...(online && { host: url.host + url.pathname.slice(0, -1) }) };
+  // Pin the high-water mark per workstation. Do not present an earlier signed
+  // receipt as current if a cache or a restored bucket goes backwards.
+  const checkpoint = "delivery-" + digest(JSON.stringify([config.endpoint, channel])) + ".json";
+  let seen, unreadable = false;
+  if (online && site.data) {
+    try {
+      seen = jsonFile(site.data, checkpoint);
+      if (seen !== undefined && (!Number.isSafeInteger(seen?.sequence) || seen.sequence < 0 ||
+          typeof seen.acknowledged !== "boolean" || (seen.sequence ? !isDigest(seen.id) : seen.id !== null)))
+        unreadable = true;
+    } catch { unreadable = true; }
+  }
+  function remember({ sequence, id, state }) {
+    const acknowledged = state === "verified" || state === "rejected";
+    if (seen) {
+      if (sequence < seen.sequence || (sequence === seen.sequence &&
+          (seen.id !== id || (seen.acknowledged && !acknowledged)))) fail("blog_deploy_invalid");
+      if (sequence === seen.sequence && acknowledged === seen.acknowledged) return;
+    }
+    const updated = { sequence, id, acknowledged };
+    if (site.data) writeJson(site.data, checkpoint, updated);
+    seen = updated;
+  }
+  async function status(signal) {
+    if (unreadable) fail("blog_deploy_invalid");
+    const result = await remoteStatus(config, signal);
+    remember(result);
+    return result;
+  }
+
+  function start(phase, work) {
+    if (task) fail("blog_deploy_busy");
+    review = null;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60 * 1000)]);
+    progress = { phase };
+    const done = Promise.resolve().then(() => work(signal)).then(result => {
+      progress = result;
+    }, error => {
+      progress = { phase: "error", error: errorCode(signal.aborted ? signal.reason : error) };
+    }).finally(() => { task = null; });
+    task = { controller, done };
+    return progress;
+  }
+
+  function prepare({ buildId, external, rollbackId }) {
+    const options = { buildId, external };
+    return start("scanning", async signal => {
+      const base = online ? await status(signal) : { current: null };
+      if (base.state === "pending") fail("blog_deploy_pending");
+      const previous = base.current ? (await readManifest(config, base.current, signal)).files : [];
+      let manifest, target, skipped, sourcePath, flagged;
+      if (rollbackId != null) {
+        if (!online || !isDigest(rollbackId) || rollbackId !== base.previous) fail("blog_publish_changed");
+        manifest = await readManifest(config, rollbackId, signal);
+        target = rollbackId;
+      } else {
+        const snapshot = await releaseSnapshot(site, options, config, signal);
+        ({ manifest, skipped, flagged, dir: sourcePath, id: target } = snapshot);
+        options.input = snapshot.input;
+      }
+      signal.throwIfAborted();
+      const { pending, ...diff } = changes(previous, manifest.files);
+      const confirmationId = randomUUID();
+      const expires = Date.now() + 15 * 60 * 1000;
+      if (online && base.current !== target && !flagged?.length)
+        review = { confirmationId, expires, base, options, target, rollbackId, pending, manifest };
+      return { phase: "review", confirmationId, expires, current: base.current, target,
+        rollback: !!rollbackId, source: manifest.source, sourcePath, skipped, flagged, ...diff,
+        uploadBytes: rollbackId ? 0 : pending.reduce((sum, file) => sum + file.bytes, 0) };
+    });
+  }
+
+  function confirm({ confirmationId, approved }) {
+    if (task) fail("blog_deploy_busy");
+    if (!review || review.confirmationId !== confirmationId || review.expires < Date.now() || approved !== true)
+      fail("blog_publish_changed");
+    const { base, options, target, rollbackId, pending, manifest } = review;
+    return start("uploading", async signal => {
+      // A second workstation might have delivered a version during review.
+      const latest = await command(config, signal);
+      if ((latest?.id ?? null) !== base.id || latest?.etag !== base.etag) fail("blog_publish_changed");
+      const recheck = async () => {
+        const snapshot = await releaseSnapshot(site, options, config, signal);
+        if (snapshot.id !== target || snapshot.input !== options.input || snapshot.flagged.length)
+          fail("blog_publish_changed");
+        return snapshot;
+      };
+      const snapshot = rollbackId ? null : await recheck();
+      await store.checkConditions(signal);
+      progress.total = rollbackId ? 0 : pending.length;
+      progress.completed = 0;
+      const load = async (file, stop = signal) => {
+        const data = await readFile(resolveFile(snapshot.dir, file.path, snapshot.publicRoot), { signal: stop });
+        if (data.length !== file.bytes || digest(data) !== file.sha256) fail("blog_publish_changed");
+        return data;
+      };
+      const completed = () => { progress.completed++; };
+      let prepared;
+      if (store.stage) {
+        prepared = await store.stage({ base, target, manifest, pending, load, completed }, signal);
+      } else if (snapshot) {
+        await parallel(pending, async (file, stop) => {
+          await writeOnce(store, "blobs/" + file.sha256, await load(file, stop), stop);
+          completed();
+        }, signal);
+        await writeOnce(store, "manifests/" + target, snapshot.raw, signal);
+      }
+      // Never issue an instruction for a build that changed while uploading.
+      if (snapshot) await recheck();
+      signal.throwIfAborted();
+      const issued = Date.now();
+      const body = envelope(config.signingKey, "release", channel, {
+        sequence: base.sequence + 1, parent: base.id, before: base.current, version: target,
+        operation: rollbackId ? "rollback" : "publish", issued, expires: issued + validity,
+      });
+      progress = { phase: "submitting" };
+      // The compare-and-swap is the only publication point. From here a timeout
+      // is ambiguous, so users must query the channel before attempting a retry.
+      const committed = await store.write("channel.json", body, signal, base.etag, prepared);
+      if (!committed && (await command(config, signal))?.id !== digest(body)) fail("blog_publish_changed");
+      remember({ sequence: base.sequence + 1, id: digest(body), state: "pending" });
+      return { phase: "submitted", target, id: digest(body) };
+    });
+  }
+
+  function cancel() {
+    if (progress.phase === "submitting") fail("blog_deploy_pending");
+    review = null;
+    if (task) task.controller.abort();
+    else progress = { phase: "idle" };
+    return true;
+  }
+  return {
+    info, prepare, confirm, cancel, progress: () => progress,
+    leave() {
+      if (progress.phase === "scanning" || progress.phase === "review") cancel();
+    },
+    async status() {
+      if (!online) return { state: "offline" };
+      return publicStatus(await status(AbortSignal.timeout(30000)));
+    },
+    async close() {
+      if (task && progress.phase !== "submitting") task.controller.abort();
+      await task?.done;
+    },
+  };
+}

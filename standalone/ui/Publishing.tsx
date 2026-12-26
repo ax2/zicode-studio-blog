@@ -6,9 +6,10 @@ import { LocalSitePublish } from "../../src/LocalSitePublish";
 import { BlogSitePreview } from "../../src/BlogSitePreview";
 import { explain, invoke, l, readableTime } from "./api";
 import { Icon } from "./Icon";
+import { Deployment, type Channel } from "./Deployment";
 
 type Record = { id: string; at: string; operation: "pull" | "rollback"; revision: string; files: number };
-type Live = { url: string; current: string | null; history: Record[] };
+type Live = { url: string; current: string | null; history: Record[]; deployment?: Channel };
 type Receipt = { id: string; checkedAt: string; files: number; unchanged?: boolean };
 type Review = {
   confirmationId: string; current: string | null; target: string; url: string; rollback: boolean;
@@ -62,6 +63,8 @@ function LivePage({ url, close }: { url: string; close(): void }) {
 export function Publishing({ model }: { model: BlogWorkspace }) {
   const { root, site, busy, dirty, run, revision, currentBuild: build, edit, previewBuildId, framework } = model;
   const [live, setLive] = useState<Live>();
+  const [local, setLocal] = useState(false);
+  const simulation = local || !live?.deployment;
   const [review, setReview] = useState<Review>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [show, setShow] = useState(false);
@@ -108,7 +111,13 @@ export function Publishing({ model }: { model: BlogWorkspace }) {
     });
   }
   return <div className="publishing">
-    <section className="live-card">
+    {live?.deployment && <div className="release-mode" role="group" aria-label={l("发布方式", "Delivery mode")}>
+      <button aria-pressed={!local} onClick={() => setLocal(false)}>{l("服务器拉取", "Server pull")}</button>
+      <button aria-pressed={local} onClick={() => setLocal(true)}>{l("本机模拟", "Local simulation")}</button>
+    </div>}
+    {!simulation && live?.deployment && <Deployment site={root} channel={live.deployment} blocked={!!blocked}
+      buildId={build?.previewId ? undefined : build?.id ?? undefined} output={output} />}
+    {simulation && <section className="live-card">
       <div className="live-heading"><Icon name="globe" size={22} /><h2>{l("本机模拟站点", "Local live site")}</h2>
         <span className={"live-badge" + (current ? " active" : "")}>{!live ? l("读取中", "Loading") : current ? l("已启用", "Live") : l("尚未发布", "Not published")}</span>
       </div>
@@ -126,11 +135,11 @@ export function Publishing({ model }: { model: BlogWorkspace }) {
       </div>
       {receipt && receipt.id === live?.current && <p role="status" className="verified"><Icon name="check" />
         {receipt.unchanged && l("版本相同，未重复发布。", "Already active. ")}{l("回读通过", "Verified")} · {receipt.files} / {receipt.files} · {readableTime(receipt.checkedAt)}</p>}
-    </section>
+    </section>}
     {error && <p role="alert">{error}</p>}
     {dirty && <p className="notice">{l("当前文章尚未保存。可以预览草稿，保存后再构建发布版本。", "Preview this draft now. Save the article before building a release.")}</p>}
     <section className="phase">
-      <h2><span>1</span>{l("构建与预览", "Build and preview")}</h2>
+      <h2>{simulation && <span>1</span>}{l("构建与预览", "Build and preview")}</h2>
       <p className="hint">{site?.directAstro ?
         l("Astro 直接构建已启用。模板将以当前 Windows 用户权限运行，仅用于信任的站点。", "Direct Astro builds are enabled. Only build a trusted site with your Windows permissions.") : site?.nativeBuilder ?
         l("使用启动时指定的官方工具和站点模板。请核对产物是否排除了草稿及私密附件。", "Building with your selected tool and site templates. Check that drafts and private files are excluded.") :
@@ -141,7 +150,7 @@ export function Publishing({ model }: { model: BlogWorkspace }) {
         fixedTool={site?.nativeBuilder} localTheme={!site?.nativeBuilder} />
       {(previewBuildId || output) && <BlogSitePreview publishing key={previewBuildId} site={root} buildId={previewBuildId} invoke={model.invoke} />}
     </section>
-    <section className="phase">
+    {simulation && <><section className="phase">
       <h2><span>2</span>{l("核对文件并发布", "Review and publish")}</h2>
       <p className="hint">{build?.previewId ? l("当前版本仅供预览。请重新构建完整版本后再发布。", "Preview only. Build a complete release first.") :
         l("核对后由模拟服务器主动下载。文件不匹配时保留当前版本。", "The local server downloads the approved files. Mismatches leave the current version in place.")}</p>
@@ -159,7 +168,7 @@ export function Publishing({ model }: { model: BlogWorkspace }) {
         {entry.id === live.current ? <small>{index === 0 ? l("当前版本", "Current") : ""}</small> :
           <button className="text-btn" disabled={blocked} onClick={() => prepare({ rollbackId: entry.id })}>{l("回退至此", "Rollback")}</button>}
       </div>)}
-    </section>
+    </section></>}
     <details className="export-area">
       <summary>{l("导出到本地目录与历史复查", "Export to a folder and recheck past exports")}</summary>
       <LocalSitePublish site={root} buildId={build?.previewId ? null : build?.id ?? null} revision={revision}

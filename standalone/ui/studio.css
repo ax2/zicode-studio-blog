@@ -291,6 +291,32 @@ details button, .tool-page .ui-button { margin: 5px 8px 5px 0; }
 .image-grid img { width: 100%; aspect-ratio: 2; object-fit: cover; border-radius: 9px; }
 .image-grid span { padding-inline: 4px; }
 .live-card { padding: 22px 26px; background: var(--tinted); border: 1px solid var(--tint); border-radius: 13px; }
+.release-mode { display: flex; width: fit-content; max-width: 100%; padding: 4px; background: var(--surface); border: 1px solid var(--rule); border-radius: 9px; margin-bottom: 16px; }
+.release-mode button { flex: 1 0 auto; min-height: 32px; padding: 5px 17px; color: var(--sub); border-radius: 6px; font-size: 13px; }
+.release-mode button[aria-pressed=true] { color: var(--green); background: var(--canvas); box-shadow: 0 1px 4px #14261e21; font-weight: 600; }
+.deployment .live-heading, .delivery-progress { flex-wrap: wrap; }
+.deployment p, .deployment details, .delivery-progress { margin-top: 12px; }
+.deployment code, .release-sheet code, .release-sheet dd { overflow-wrap: anywhere; }
+.deployment summary { font-size: 13px; color: var(--sub); }
+.delivery-progress { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.release-totals { display: flex; flex-wrap: wrap; padding: 14px 18px; gap: 12px; background: var(--tinted); border-radius: 10px; }
+.release-totals div { display: grid; flex: 1 0 auto; gap: 1px; }
+.release-totals b { font-size: 17px; color: var(--green); font-variant-numeric: tabular-nums; }
+.release-filter, .release-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.release-filter input[type=search] { flex: 1; min-width: 0; }
+.release-filter label { flex: none; gap: 6px; font-size: 13px; }
+.release-pages { font-variant-numeric: tabular-nums; }
+.release-pages .text-btn { color: var(--green); }
+.release-sheet .notice { margin-bottom: 10px; }
+.release-sheet .approve { gap: 8px; }
+@media (max-width: 540px) {
+  .deployment.live-card { padding: 16px; }
+  .release-mode { width: 100%; }
+  .release-mode button { padding-inline: 6px; }
+  .deployment .btn { width: 100%; }
+  .release-totals { padding: 10px 12px; }
+  .release-totals b { font-size: 14px; }
+}
 .live-heading, .phase h2, .history-entry, dialog header { display: flex; align-items: center; gap: 10px; }
 .live-heading, .live-heading h2 { color: var(--green); }
 .live-badge { color: var(--sub); margin-left: auto; font-size: 12px; }
