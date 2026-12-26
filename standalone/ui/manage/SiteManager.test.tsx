@@ -45,6 +45,8 @@ function mount({ conflict = false, stale = false } = {}) {
     actions.push(request);
     switch (request.action) {
       case "siteSettings": return data;
+      case "siteWeekly": return { state: "ready", hours: 168, items: [{ slug: "first", views: 0 }],
+        totals: { views: { first: 127 }, updated: null } };
       case "reviewSiteSettings":
         proposed = JSON.parse(request.text!);
         return { sections: ["placements"], confirmationId: "local", health: data.health };
@@ -70,6 +72,26 @@ function mount({ conflict = false, stale = false } = {}) {
   render(<SiteManager model={model} view={{ show: vi.fn(), openArticle: vi.fn() } as unknown as View} lock={lock} />);
   return { actions, model, lock };
 }
+
+it("opens article references and fetches weekly figures only on an explicit request", async () => {
+  const { actions } = mount();
+  await ready();
+  const usage = screen.getByRole("region", { name: "Article references" });
+  fireEvent.change(within(usage).getByRole("searchbox"), { target: { value: "/blog/first/" } });
+  fireEvent.click(within(usage).getByRole("button", { name: /First/ }));
+  expect(within(usage).getByText("Daily")).toBeTruthy();
+  click("Placement");
+  fireEvent.click(screen.getByRole("button", { name: /^Popular articles/ }));
+  expect(actions).toEqual([{ action: "siteSettings", site: "blog" }]);
+  click("Load weekly list");
+  const table = await screen.findByRole("table", { name: "Projected order" });
+  expect(actions.at(-1)).toEqual({ action: "siteWeekly", site: "blog" });
+  expect(within(table).getByText("0")).toBeTruthy();
+  expect(within(table).getByText("127")).toBeTruthy();
+  expect(within(table).getByText("First")).toBeTruthy();
+  click("Overview");
+  expect(actions.length).toBe(2);
+});
 
 it("guards navigation, reviews just the changed field and saves only after approval", async () => {
   const { actions, model, lock } = mount();

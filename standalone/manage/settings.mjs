@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { atomicWrite, digest, directory, fail, fingerprint, resolveFile } from "../files.mjs";
 import { folderIdentity } from "../folders.mjs";
 import { catalog, limited, localStats, settings, siteOrigin, templates } from "./catalog.mjs";
-import { liveChecks, liveStats } from "./live-checks.mjs";
+import { liveChecks, liveStats, liveWeekly } from "./live-checks.mjs";
 import { inspectSite } from "./health.mjs";
 import { settingsSync } from "./settings-sync.mjs";
 import { maxSettings, parseSettings, serialize, settingsPath } from "./rules.mjs";
@@ -135,6 +135,7 @@ export function siteManager(site, now = Date.now) {
     remoteReview(message) { invalidate(); return sync.review(message); },
     remoteSend(message) { pending = null; return sync.send(message); },
     async stats() { const { source } = await state(); return liveStats(site, source.posts); },
+    async weekly() { const { source } = await state(); return liveWeekly(site, source.posts); },
     async liveChecks() { const { source } = await state(); return liveChecks(site, source.posts); },
     revision({ path, expected }) {
       if (!expected) changed();

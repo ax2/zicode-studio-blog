@@ -2,6 +2,7 @@ import { useState } from "react";
 import { l, readableTime } from "../api";
 import { Icon, type SymbolName } from "../Icon";
 import { LiveReport } from "./LiveReport";
+import { ArticleUsage } from "./ArticleUsage";
 import type { Finding, Health, LiveCheck, SiteConfig, SiteData, SiteSection, Statistics } from "./types";
 
 export function sections(): [SiteSection, string][] {
@@ -128,6 +129,7 @@ export function Overview(props: SummaryProps) {
   return <>
     <div className="sm-facts">{quantities.map(([section, title, count]) => <button key={section} onClick={() => go(section)}>
       <small>{title}<Icon name="right" size={14} /></small><strong>{count.toLocaleString()}</strong></button>)}</div>
+    <ArticleUsage value={value} posts={data.posts} go={go} origin={data.origin} />
     <div className="sm-grid">
       <div>
         <div className="sm-line"><h2>{l("首页编排", "Homepage")}</h2>

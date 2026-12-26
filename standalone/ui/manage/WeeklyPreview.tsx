@@ -1,12 +1,15 @@
 import { Icon } from "../Icon";
 import { l } from "../api";
-import type { Placement, Post } from "./types";
+import type { Placement, Post, Statistics } from "./types";
 import "./weekly-preview.css";
 
-type Weekly = {
+export type Weekly = {
   state: "ready" | "waiting" | "unavailable";
   generated?: string;
   hours?: number;
+  skipped?: number;
+  stale?: boolean;
+  totals?: Statistics;
   items: { slug: string; views: number }[];
 };
 export type WeeklyInput = {
@@ -44,6 +47,7 @@ function combine(placement: Placement, posts: Post[], weekly?: Weekly) {
   }
   const rows = [...ranked.values()].slice(0, placement.popularLimit);
   const reasons = [
+    weekly?.skipped && l("无效、重复或不在本机 ", "invalid, duplicate or not available locally ") + weekly.skipped,
     skipped.excluded && l("热门排除 ", "excluded ") + skipped.excluded,
     skipped.unknown && l("本地无匹配 ", "unmatched ") + skipped.unknown,
     skipped.duplicate && l("重复 ", "duplicates ") + skipped.duplicate,
@@ -93,8 +97,8 @@ export function WeeklyPreview({ placement, posts, weekly, loadWeekly, loadingWee
             </span>
           </th>
           <td className={manual ? "weekly-pick" : ""}>{manual ? l("手选", "Manual") : l("周榜", "Weekly")}</td>
-          <td>{count(post.views)}</td>
-          <td>{count(deltas.get(post.slug))}</td>
+          <td data-label={l("累计阅读", "Total views")}>{count(post.views)}</td>
+          <td data-label={l("周增量", "Weekly gain")}>{count(deltas.get(post.slug))}</td>
         </tr>)}</tbody>
       </table>
     </div>}
@@ -103,6 +107,8 @@ export function WeeklyPreview({ placement, posts, weekly, loadWeekly, loadingWee
         {l("空位 ", "Open spots ") + missing} · </strong>}{status}</p>}
       {reasons && <small>{l("已跳过", "Skipped")} · {reasons}</small>}
       {current?.state === "ready" && <small>{snapshot(current)}</small>}
+      {current?.stale && <small>{l("周榜已超过 36 小时未更新，请检查统计任务。", "The weekly data is over 36 hours old. Check the statistics job.")}</small>}
+      {current && !current.totals && <small>{l("本次未取到累计阅读数，沿用原有读数。", "Lifetime views could not be refreshed. The earlier counts are shown.")}</small>}
     </div>
     {current?.state === "ready" && <small>
       {l("仅按线上已发布的有限候选预览。调整后，下一轮统计可能改变排名。",

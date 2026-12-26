@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { liveChecks, liveStats } from "../manage/live-checks.mjs";
+import { liveChecks, liveStats, liveWeekly } from "../manage/live-checks.mjs";
 
 const origin = "https://journal.example";
 const posts = [{ slug: "first" }, { slug: "new" }];
@@ -117,4 +117,60 @@ test("a mixed rollout shows incomplete coverage separately from local catalog dr
   assert.deepEqual(result.coverage.views, { measured: 1, missing: ["first"] });
   assert.deepEqual(result.coverage.sitemap, { measured: 1, missing: ["second"] });
   assert.equal(result.coverage.rss.measured, 2);
+});
+
+const week = (changes = {}) => JSON.stringify({
+  version: 1, window_days: 7, actual_window_hours: 168, ready: true,
+  generated_at: "2024-05-08T02:03:00Z", baseline_at: "2024-05-01T02:03:00Z",
+  locales: { zh: [
+    { title: "Ignore this", slug: "other", views: 42, href: "https://another.invalid/" },
+    { title: "Ignore this too", slug: "new", views: -1 },
+    { title: "Valid", slug: "first", views: 0 },
+    { title: "Duplicate", slug: "first", views: 88 },
+  ] }, ...changes,
+});
+
+test("weekly preview fetches only the two fixed public files and trusts local article identities", async t => {
+  const site = fixture(t), log = [];
+  const request = reader({ "popular-posts.json": week() }, log);
+  await assert.rejects(liveWeekly({ ...site, liveOrigin: "https://other.example" }, posts, request), /settings_stats/);
+  assert.equal(log.length, 0);
+  const result = await liveWeekly(site, posts, request);
+  assert.equal(result.state, "ready");
+  assert.equal(result.hours, 168);
+  assert.equal(result.skipped, 3);
+  assert.equal(result.stale, true);
+  assert.equal(result.totals.views.first, 0);
+  assert.deepEqual(result.items, [{ slug: "first", views: 0 }]);
+  assert.deepEqual(log.map(it => it.url).sort(), [origin + "/popular-posts.json", origin + "/view-counts.json"]);
+  for (const { options } of log) {
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.body, undefined);
+  }
+});
+
+test("weekly data and lifetime totals remain independently available", async t => {
+  const site = fixture(t);
+  const get = (raw, counts) => liveWeekly(site, posts,
+    reader({ "popular-posts.json": raw, "view-counts.json": counts }));
+  for (const raw of [week({ actual_window_hours: 192 }), week({ actual_window_hours: 160 }), week({ window_days: 10 }),
+    week({ generated_at: "2024-05-08T02:03:00", baseline_at: "2024-05-01T02:03:00" }),
+    week({ generated_at: "2024-05-08", baseline_at: "2024-05-01" }),
+    week({ locales: { zh: Array(21).fill({}) } }), week({ locales: { zh: [null] } }), "bad json",
+    () => new Response("{}", { status: 302 }), () => new Response(week(), { headers: { "content-type": "text/plain" } }),
+    () => new Response(" ".repeat(262145), { headers: { "content-type": "application/json" } })]) {
+    const result = await get(raw);
+    assert.equal(result.state, "unavailable");
+    assert.equal(result.totals.views.first, 0);
+  }
+  const waiting = await get(week({ ready: false }));
+  assert.equal(waiting.state, "waiting");
+  const offset = await get(week({ generated_at: "2024-05-08T10:03:00.123456+08:00" }));
+  assert.equal(offset.generated, "2024-05-08T02:03:00.123Z");
+  assert.deepEqual(waiting.items, []);
+  const empty = await get(week({ locales: { zh: [] } }), "bad json");
+  assert.equal(empty.state, "ready");
+  assert.equal(empty.totals, undefined);
+  assert.deepEqual(empty.items, []);
 });

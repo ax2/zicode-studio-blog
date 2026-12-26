@@ -92,6 +92,7 @@ async function openSite(home, info, sitePort, engines, deploy) {
       case "list": case "choose": return list();
       case "siteSettings": return manager.describe();
       case "siteStatistics": return manager.stats();
+      case "siteWeekly": return manager.weekly();
       case "siteLiveChecks": return manager.liveChecks();
       case "siteRevision": return manager.revision(message);
       case "reviewSiteSettings": return manager.review(message);
@@ -310,7 +311,7 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
     }
     if (!request.site && request.action !== "list") fail("blog_site_changed");
     const id = request.site ?? selected;
-    if (id !== selected && ["prepareDeployment", "confirmDeployment", "siteStatistics", "siteLiveChecks", "reviewSiteSettings", "saveSiteSettings",
+    if (id !== selected && ["prepareDeployment", "confirmDeployment", "siteStatistics", "siteWeekly", "siteLiveChecks", "reviewSiteSettings", "saveSiteSettings",
       "siteRevision", "reviewSettingsSync", "confirmSettingsSync"].includes(request.action))
       fail("blog_site_changed");
     const site = await open(id);
@@ -337,7 +338,7 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
       // Keep the editor's save queue independent of remote availability.
       if (request.action === "deploymentStatus" && opened.has(request.site))
         return opened.get(request.site).command(request);
-      if (["siteStatistics", "siteLiveChecks"].includes(request.action) && request.site === selected && opened.has(selected))
+      if (["siteStatistics", "siteWeekly", "siteLiveChecks"].includes(request.action) && request.site === selected && opened.has(selected))
         return opened.get(selected).command(request);
       // Do not block saves from another tab while the native picker is open.
       if (request.action !== "pickFolder") return enqueue(() => dispatch(request));

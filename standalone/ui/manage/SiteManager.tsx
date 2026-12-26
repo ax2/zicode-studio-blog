@@ -8,6 +8,7 @@ import { Editorial } from "./Editorial";
 import { EditorialColumns } from "./EditorialColumns";
 import { Diagnostics, Overview, sections, sectionTitle } from "./ManagementHealth";
 import { ReviewSettings } from "./ReviewSettings";
+import type { Weekly } from "./WeeklyPreview";
 import type { Health, LiveCheck, Review, SiteConfig, SiteData, SiteSection, Statistics, SyncReview } from "./types";
 import "./management.css";
 
@@ -22,6 +23,8 @@ export function SiteManager({ model, view, lock }: Props) {
   const [draft, setDraft] = useState<SiteConfig>();
   const [live, setLive] = useState<Statistics>();
   const [online, setOnline] = useState<LiveCheck>();
+  const [weekly, setWeekly] = useState<Weekly>();
+  const [loadingWeekly, setLoadingWeekly] = useState(false);
   const [checking, setChecking] = useState(false);
   const [section, select] = useState<SiteSection>("overview");
   const [busy, setBusy] = useState(false);
@@ -55,6 +58,7 @@ export function SiteManager({ model, view, lock }: Props) {
 
   const load = useCallback(async () => {
     const id = ++listing.current;
+    setWeekly(undefined); setLoadingWeekly(false);
     setBusy(true); setError(""); setNotice("");
     try {
       const next = await invoke<SiteData>({ action: "siteSettings", site: root });
@@ -142,6 +146,21 @@ export function SiteManager({ model, view, lock }: Props) {
       reset(n => n + 1);
     });
   }
+  async function loadWeekly() {
+    if (!data?.canReadLive || loadingWeekly || readonly) return;
+    const request = listing.current;
+    setLoadingWeekly(true);
+    try {
+      const next = await invoke<Weekly>({ action: "siteWeekly", site: root });
+      if (listing.current !== request) return;
+      setWeekly(next);
+      if (next.totals) setLive(next.totals);
+    } catch {
+      if (listing.current === request) setWeekly({ state: "unavailable", items: [] });
+    } finally {
+      if (listing.current === request) setLoadingWeekly(false);
+    }
+  }
   function checkLive() {
     if (!data?.canReadLive || busy) return;
     const request = listing.current;
@@ -220,7 +239,8 @@ export function SiteManager({ model, view, lock }: Props) {
               open={locked ? undefined : view.openArticle} /> :
               section === "columns" ? <EditorialColumns key={generation} {...panel} /> :
               ["placements", "topics", "categories", "tags"].includes(section) ?
-                <Editorial key={section + generation} {...panel} /> : <ContentSettings key={section + generation} {...panel} />}
+                <Editorial key={section + generation} {...panel} weekly={weekly} loadingWeekly={loadingWeekly}
+                  loadWeekly={data.canReadLive ? loadWeekly : undefined} /> : <ContentSettings key={section + generation} {...panel} />}
           {modal && <ReviewSettings mode={modal} close={() => setModal(undefined)} data={data} value={value} review={review}
             go={go} restore={restore} confirm={confirm} busy={readonly} sync={sync} adopt={adopt} />}
         </> : busy ? <p>{l("正在读取站点配置与文章…", "Reading settings and articles…")}</p> :

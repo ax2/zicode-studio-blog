@@ -27,7 +27,8 @@ function boundOrigin(site) {
 }
 
 async function read(origin, id, request) {
-  const [path, type, max] = sources[id];
+  // The weekly ranking is requested separately from the seven health checks.
+  const [path, type, max] = id === "weekly" ? ["popular-posts.json", json, 256 * 1024] : sources[id];
   const response = await request(origin + "/" + path, {
     signal: AbortSignal.timeout(10000), redirect: "error", credentials: "omit", cache: "no-store",
   });
@@ -139,6 +140,55 @@ export async function liveStats(site, posts, request = fetch) {
     requireValid(state === "ok");
     return applyStats(posts, parse("views", text, origin));
   } catch { fail("blog_settings_stats"); }
+}
+
+// A timestamp without a timezone would change its meaning on another editor's machine.
+function weeklyTime(value) {
+  return typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(value)
+    ? Date.parse(value) : NaN;
+}
+
+async function weeklyCandidates(origin, posts, request) {
+  const { state, text } = await read(origin, "weekly", request);
+  requireValid(state === "ok");
+  const data = JSON.parse(text);
+  requireValid(data?.version === 1 && data.window_days === 7 && typeof data.ready === "boolean");
+  if (!data.ready) return { state: "waiting", items: [] };
+  const { generated_at: generated, actual_window_hours: hours } = data;
+  const generatedAt = weeklyTime(generated);
+  const baseline = weeklyTime(data.baseline_at);
+  requireValid(Number.isFinite(generatedAt) && generatedAt <= Date.now() + 300000 && Number.isFinite(baseline) &&
+    Number.isFinite(hours) && Math.abs(hours - 168) <= 12 && Math.abs((generatedAt - baseline) / 3600000 - hours) <= 0.1);
+  const weekly = data.locales?.zh;
+  requireValid(Array.isArray(weekly) && weekly.length <= 20);
+  const known = new Set(posts.map(post => post.slug));
+  const items = [];
+  let skipped = 0, invalid = 0;
+  for (const entry of weekly) {
+    // Use the editor's public catalog for titles and never follow URLs from statistics.
+    if (!validSlug(entry?.slug) || typeof entry.title !== "string" || !entry.title.trim() ||
+        !Number.isSafeInteger(entry.views) || entry.views < 0) {
+      invalid++;
+      continue;
+    }
+    if (!known.delete(entry.slug)) {
+      skipped++;
+      continue;
+    }
+    items.push({ slug: entry.slug, views: entry.views });
+  }
+  requireValid(!weekly.length || invalid < weekly.length);
+  return { state: "ready", generated: new Date(generatedAt).toISOString(), hours, items, skipped: skipped + invalid,
+    stale: Date.now() - generatedAt > 36 * 3600000 };
+}
+
+export async function liveWeekly(site, posts, request = fetch) {
+  const origin = boundOrigin(site);
+  const [weekly, totals] = await Promise.all([
+    weeklyCandidates(origin, posts, request).catch(() => ({ state: "unavailable", items: [] })),
+    liveStats(site, posts, request).catch(() => undefined),
+  ]);
+  return { ...weekly, totals };
 }
 
 export async function liveChecks(site, posts, request = fetch) {
