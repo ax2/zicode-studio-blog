@@ -6,7 +6,7 @@ import { ArticleChecklist, SourceSummary, type ArticleAudit, type SourceCheck } 
 export type Channel = { channel: string; online: boolean; host?: string };
 type Status = {
   state: "empty" | "pending" | "rejected" | "verified";
-  current?: string; previous?: string; version?: string;
+  id?: string; current?: string; previous?: string; version?: string;
   at?: number; expires?: number; error?: string; probe?: "loopback" | "https"; sequence?: number;
   checks?: number; failedCheck?: number;
 };
@@ -22,7 +22,7 @@ type Review = {
 };
 type Job = Review | {
   phase: "idle" | "scanning" | "uploading" | "submitting" | "submitted" | "error";
-  completed?: number; total?: number; error?: string;
+  completed?: number; total?: number; error?: string; id?: string;
 };
 type Props = { site: string; channel: Channel; blocked: boolean; buildId?: string; output: boolean;
   openArticle?: (path: string) => void };
@@ -147,6 +147,7 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
   const review = job.phase === "review" ? job : null;
   async function request(action: string, fields: Partial<Action> = {}) {
     const id = ++generation.current;
+    let unresolved: Exclude<Job, Review> | undefined;
     setRequesting(true);
     setError("");
     try {
@@ -155,15 +156,18 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
       setJob(typeof answer === "boolean" ? { phase: "idle" } : answer);
       if (online && typeof answer !== "boolean" &&
           !["scanning", "uploading", "submitting"].includes(answer.phase)) {
-        if (answer.phase === "submitted") setStatus(undefined);
+        if (answer.phase === "error" && answer.error === "blog_deploy_uncertain") unresolved = answer;
+        if (answer.phase === "submitted" || unresolved) setStatus(undefined);
         const value = await invoke<Status>({ action: "deploymentStatus", site });
-        if (generation.current === id) setStatus(value);
+        if (generation.current !== id) return;
+        setStatus(value);
+        if (unresolved?.id && value.id === unresolved.id) setJob({ phase: "submitted" });
       }
       return generation.current === id;
     } catch (reason) {
       if (id === generation.current) {
         setError(reason instanceof Error ? reason.message : l("读取失败", "Read failed"));
-        setJob({ phase: "idle" });
+        setJob(unresolved ?? { phase: "idle" });
         setStatus(undefined);
       }
     } finally {
@@ -224,7 +228,11 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
         {!!job.total && " " + job.completed + " / " + job.total}</span>
       {job.phase !== "submitting" && <button className="text-btn" onClick={() => void request("cancelDeployment")}>{l("取消", "Cancel")}</button>}
     </div>}
-    {job.phase === "error" && job.error && <p role="alert">{explain(job.error)}</p>}
+    {job.phase === "error" && job.error && <p role="alert">
+      {job.error === "blog_deploy_uncertain" && status?.id && job.id !== status.id &&
+        l("当前通道显示的是另一条指令。", "The channel shows a different command. ")}
+      {explain(job.error)}
+    </p>}
     {error && <p role="alert">{error}</p>}
     {!online && <details><summary>{l("如何连接中转存储", "Connect a relay")}</summary>
       <p>{l("建议使用独立的私有 GitHub 仓库。通过 --delivery 为本站加载配置，服务器会主动拉取，无需从本机登录。配置步骤见 docs/https-delivery.md。", "Use a private GitHub repository and load the site profile with --delivery. The server pulls independently. See docs/https-delivery.md.")}</p></details>}

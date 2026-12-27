@@ -107,6 +107,8 @@ export async function runAuthor({ action, approve, files }, config, data, worker
     writeJson(data, recordName, null);
     writer.confirm({ confirmationId: review.confirmationId, approved: true });
     const result = await writer.settled();
+    if (result.error === "blog_deploy_uncertain" && isDigest(result.id))
+      throw Object.assign(Error(result.error), { id: result.id });
     if (result.phase === "error") fail(result.error);
     if (result.phase !== "submitted") changed();
     return result;

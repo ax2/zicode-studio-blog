@@ -40,6 +40,7 @@ function fixture(online = true, overrides: object = {}) {
     render: (openArticle?: (path: string) => void) =>
       render(<Deployment site="test" channel={{ ...channel, online }} output blocked={false} openArticle={openArticle} />),
     remote: (value: object) => { status = value; },
+    job: (value: object) => { state = value; },
   };
 }
 
@@ -148,6 +149,24 @@ it("submits only a checked review tied to the current site and distinguishes pen
   test.remote({ state: "verified", current: version, previous, probe: "https", checks: 3, at: Date.now() });
   fireEvent.click(page.getByText("Refresh receipt"));
   await page.findByText(/Checked 3 paths over HTTPS/);
+});
+
+it("clears an interrupted submission only for the exact command, even when the other author sent the same files", async () => {
+  const test = fixture();
+  const id = "c".repeat(64);
+  test.job({ phase: "error", error: "blog_deploy_uncertain", id });
+  test.remote({ state: "pending", version, id: "b".repeat(64) });
+  const page = test.render();
+  await page.findByText("Awaiting receipt");
+  expect(page.getByRole("alert").textContent).toMatch(/different command/);
+  expect(page.getByRole("alert").textContent).toMatch(/Submission unconfirmed/);
+  expect(page.getByText("Review prebuilt files").hasAttribute("disabled")).toBe(true);
+  test.remote({ state: "pending", version, id });
+  fireEvent.click(page.getByText("Refresh receipt"));
+  await waitFor(() => expect(page.queryByRole("alert")).toBeNull());
+  expect(page.getByText("Awaiting receipt")).toBeTruthy();
+  expect(page.queryByText("Server verified")).toBeNull();
+  expect(test.calls.every(c => ["deploymentProgress", "deploymentStatus"].includes(c.action))).toBe(true);
 });
 
 it("displays an authenticated rejection and allows reviewing again after failed readback", async () => {

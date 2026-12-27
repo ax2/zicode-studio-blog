@@ -71,3 +71,5 @@ node standalone/deploy/author.mjs status $profilePath --github-cli
 `submitted` 表示已提交指令。查询返回 `pending` 时等待接收端处理，`rejected` 时查看错误并核对原站。收到 `verified` 后检查 `current` 与预期 `target` 完全相同，`probe` 为 `https`，核对回读项数量和实际公开页面。仅回环回读不能证明公网已更新。查询期间保留配置和源码目录。
 
 错误以 `phase: "error"` 和简短错误码返回，退出码为 1。网络超时或进程中断后先查询状态，避免在提交结果尚不明确时重复发布。
+
+最终提交响应丢失时，作者端会先只读核对通道。若返回 `blog_deploy_uncertain`，保留错误中的 `id`，运行上面的 `status` 命令。只有完整 `id` 相同，才能把通道结果归到这次提交。另一位作者也可能交付同一个 `target`。指令匹配后仍要核对服务器回执。不要重复使用已消耗的 `approval`。

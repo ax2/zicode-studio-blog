@@ -88,6 +88,10 @@ export function storage({ endpoint, channel, region, ca, credentials, role }) {
       if (put && status === 412) return null;
       if (put && status === 409 && key !== probeKey) return null;
       if (status === 401 || status === 403) fail("blog_deploy_denied");
+      // Resolve a lost channel response by reading the signed command. Repeating
+      // the PUT here would hide the uncertain result from the publisher.
+      if (put && key === "channel.json")
+        fail(!status || status >= 500 ? "blog_deploy_uncertain" : "blog_deploy_network");
       if (status && status < 500 && status !== 429) fail("blog_deploy_network");
       if (i < 2) await delay(250 * (i + 1), null, { signal });
     }
