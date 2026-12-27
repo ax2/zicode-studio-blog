@@ -1,5 +1,7 @@
 # ZiCode Studio Blog
 
+[开发计划](docs/PLAN.md) · [跨机交接](docs/HANDOFF.md) · [开放事项](https://github.com/ax2/zicode-studio-blog/issues) · [待评审改动](https://github.com/ax2/zicode-studio-blog/pulls)
+
 在自己的电脑上写作、管理多个 Astro 或 Hugo 站点、核对 Git 改动和预览整站。确认发布后，两台作者电脑都能通过私有 GitHub 仓库交付静态文件。服务器主动拉取，不需要作者能登录服务器。独立版只需要这个仓库。编辑器和桌面内置博客共用文章处理逻辑，Windows 构建和 GitHub 适配代码取自 [ZiCode Studio Desktop 47c8d521](https://github.com/ax2/zicode-studio-desktop/tree/47c8d521/src-tauri/src/blog_workspace)，采用 MIT 许可。
 
 ## 在 Windows 上打开
