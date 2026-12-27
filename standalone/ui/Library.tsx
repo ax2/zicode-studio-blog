@@ -8,10 +8,11 @@ import { Icon, type SymbolName } from "./Icon";
 import mark from "./mark.svg";
 
 export type Filter = "articles" | "draft" | "changes" | "star";
-export type Panel = "editor" | "tags" | "images" | "sync" | "publish" | "settings";
+export type Panel = "editor" | "tags" | "images" | "sync" | "publish" | "settings" | "manage";
 export type View = {
   panel: Panel; filter: Filter; show(panel: Panel): void; browse(filter: Filter, search?: string): void;
   create(): void; openArticle(path: string): void; mobile: "list" | "editor" | "nav";
+  locked?: boolean;
 };
 
 export function selectFilter(model: BlogWorkspace, filter: Filter, path: string) {
@@ -41,12 +42,13 @@ export function Navigation({ model, view, theme, toggleTheme }: {
   const [picker, setPicker] = useState(false);
   const { site } = model;
   const tools: [Panel, SymbolName, string][] = [
-    ["tags", "tag", l("标签管理", "Tags")], ["images", "image", l("图片资源", "Images")],
+    ...(site?.siteSettings ? [["manage", "globe", l("站点管理", "Site manager")] as [Panel, SymbolName, string]] : []),
+    ["tags", "tag", site?.siteSettings ? l("原文标签", "Source tags") : l("标签管理", "Tags")], ["images", "image", l("图片资源", "Images")],
     ["sync", "sync", l("版本同步", "Git sync")], ["publish", "send", l("发布中心", "Publishing")],
   ];
   return <nav className="navigation" aria-label={l("博客导航", "Blog navigation")}>
     <div className="brand"><img src={mark} alt="" />ZiCode <span>Blog</span></div>
-    <button className="site-switch" onClick={() => setPicker(true)} disabled={model.busy || !!model.currentBuild?.active}
+    <button className="site-switch" onClick={() => setPicker(true)} disabled={model.busy || view.locked || !!model.currentBuild?.active}
       aria-haspopup="dialog" title={l("切换站点", "Switch site")}>
       <span className="site-avatar">{site?.name?.slice(0, 1) || "Z"}</span>
       <span><b>{site?.name || l("选择站点", "Select site")}</b><small>{site?.framework === "hugo" ? "Hugo" : "Astro"}</small></span>

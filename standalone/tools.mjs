@@ -39,7 +39,8 @@ export function prepare() {
   const temp = join(project, ".cache/blog-temp");
   mkdirSync(temp, { recursive: true });
   Object.assign(process.env, { TEMP: temp, TMP: temp, TMPDIR: temp });
-  if (!existsSync(join(project, "node_modules/vite/package.json"))) run("bun", ["install", "--frozen-lockfile"]);
+  if (["vite", "aws4fetch"].some(name => !existsSync(join(project, "node_modules", name, "package.json"))))
+    run("bun", ["install", "--frozen-lockfile"]);
   run(process.execPath, ["scripts/studio-sdk.mjs", "restore"]);
   run("cargo", ["build", "--locked", "--manifest-path", "native/Cargo.toml"]);
   pinWorker();

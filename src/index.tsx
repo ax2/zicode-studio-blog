@@ -49,6 +49,8 @@ export type Site = {
   defaultHomepage?: DefaultHomepage;
   localPublishing?: boolean;
   homepagePicks: boolean;
+  siteSettings?: boolean;
+  managedPicks?: string[];
   changedPaths: string[];
   pendingPush: boolean;
   pendingReview?: { reviewId: string; repository: string | null; branch: string; commit: string } | null;
@@ -56,6 +58,7 @@ export type Site = {
 };
 type ArticleSummary = {
   title: string;
+  lang?: string;
   description?: string;
   heroImage?: string;
   pubDate?: string;
@@ -77,6 +80,7 @@ export type Request = {
   text?: string;
   expected?: string | null;
   confirmationId?: string;
+  approved?: boolean;
   buildId?: string;
   previewDraft?: boolean;
   confirmDirect?: boolean;
@@ -408,7 +412,7 @@ export function useBlogWorkspace(host: Invoke) {
     setBuiltSite({ siteKey, id, previewId, active }), [siteKey]);
   const currentBuild = builtSite?.siteKey === siteKey ? builtSite : null;
   const previewBuildId = currentBuild?.previewId ?? currentBuild?.id ?? null;
-  const homes = useMemo(() => new Set(picks ? homepagePicks(picks).slugs : []), [picks]);
+  const homes = useMemo(() => new Set(site?.managedPicks ?? (picks ? homepagePicks(picks).slugs : [])), [site?.managedPicks, picks]);
   const workingChanges = useMemo(() => new Set(site?.changedPaths), [site?.changedPaths]);
   const localCommits = useMemo(() => new Set(site?.localCommitPaths), [site?.localCommitPaths]);
   const upstreamChanges = useMemo(() => new Set(site?.upstreamChangedPaths), [site?.upstreamChangedPaths]);

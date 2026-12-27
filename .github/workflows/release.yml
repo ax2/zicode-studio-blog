@@ -7,6 +7,29 @@ on:
 permissions:
   contents: read
 jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check the Linux package behind an isolated Nginx HTTPS prefix
+        run: |
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get update -qq
+            (cd "$RUNNER_TEMP" && apt-get download nginx && dpkg-deb -x nginx_*.deb server)
+            export PATH="$RUNNER_TEMP/server/usr/sbin:$PATH"
+          fi
+          bun run test:receiver-linux
+          (cd .cache/blog-receiver && sha256sum -c SHA256SUMS)
   verify:
     runs-on: windows-2022
     timeout-minutes: 20
@@ -34,7 +57,7 @@ jobs:
           if-no-files-found: error
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: verify
+    needs: [verify, receiver]
     permissions:
       contents: write
     runs-on: windows-2022

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "../../src";
 import { ArticlesConfigTab } from "../../src/ArticlesConfigTab";
@@ -14,7 +14,8 @@ import { TagAliases } from "../../src/TagAliases";
 import { asset, explain, l } from "./api";
 import { Icon } from "./Icon";
 import type { View } from "./Library";
-import { Publishing } from "./Publishing";
+
+const Publishing = lazy(() => import("./Publishing").then(module => ({ default: module.Publishing })));
 
 type Props = { model: BlogWorkspace; view: View };
 
@@ -212,13 +213,14 @@ function Settings({ model, locale }: { model: BlogWorkspace; locale(language: st
 
 export function Tools({ model, view, locale }: Props & { locale(language: string): void }) {
   const title = {
-    tags: l("标签管理", "Tags"), images: l("图片资源", "Images"), sync: l("版本同步", "Version sync"),
-    settings: l("设置", "Settings"), publish: l("发布中心", "Publishing"), editor: "",
+    tags: model.site?.siteSettings ? l("原文标签", "Source tags") : l("标签管理", "Tags"),
+    images: l("图片资源", "Images"), sync: l("版本同步", "Version sync"),
+    settings: l("设置", "Settings"), publish: l("发布中心", "Publishing"), editor: "", manage: "",
   }[view.panel];
   return <section className="tool-page">
     <header className="editor-bar"><button className="text-btn" onClick={() => view.show("editor")}>
       <Icon name="back" size={16} />{l("返回编辑器", "Back to editor")}</button>
-      <span className="local-indicator">{model.site?.github && view.panel === "sync" ? "GitHub · HTTPS" : l("仅本机", "Local only")}</span>
+      {view.panel !== "publish" && <span className="local-indicator">{model.site?.github && view.panel === "sync" ? "GitHub · HTTPS" : l("仅本机", "Local only")}</span>}
     </header>
     <div className="tool-scroll"><div className="tool-content">
       <h1>{title}</h1>
@@ -226,7 +228,9 @@ export function Tools({ model, view, locale }: Props & { locale(language: string
       {view.panel === "images" && <Images model={model} view={view} />}
       {view.panel === "sync" && <Sync model={model} />}
       {view.panel === "settings" && <Settings model={model} locale={locale} />}
-      {view.panel === "publish" && <Publishing model={model} />}
+      {view.panel === "publish" && <Suspense fallback={<p role="status">{l("正在打开发布中心…", "Opening publishing…")}</p>}>
+        <Publishing model={model} openArticle={view.openArticle} />
+      </Suspense>}
     </div></div>
   </section>;
 }

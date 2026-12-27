@@ -27,15 +27,27 @@ export function directory(root) {
   return root;
 }
 
-export function resolveFile(root, relative) {
+function regularFile(root, relative) {
   const parts = safeName(relative).split("/");
   let path = root;
   for (const part of parts) {
     if (!lstatSync(path).isDirectory()) fail("blog_invalid_path");
     path = join(path, part);
   }
-  const info = lstatSync(path);
-  if (!info.isFile() || info.nlink !== 1) fail("blog_invalid_path");
+  if (!lstatSync(path).isFile()) fail("blog_invalid_path");
+  return path;
+}
+
+export function resolveFile(root, relative, publicRoot) {
+  const path = regularFile(root, relative);
+  const info = lstatSync(path, { bigint: true });
+  if (info.nlink !== 1n) {
+    // Astro can hard-link public assets into dist. Only accept a verified twin
+    // at the identical safe path. Normal editor, preview and receiver reads stay strict.
+    if (!publicRoot || !info.ino) fail("blog_invalid_path");
+    const source = lstatSync(regularFile(publicRoot, relative), { bigint: true });
+    if (source.dev !== info.dev || source.ino !== info.ino) fail("blog_invalid_path");
+  }
   if (info.size > limits.file) fail("blog_file_too_large");
   return path;
 }
@@ -102,8 +114,8 @@ export function mediaType(path) {
   return types[extname(path).toLowerCase()];
 }
 
-export function checkFiles(files, maxTotal = limits.total) {
-  if (!Array.isArray(files) || !files.length || files.length > limits.files) fail("blog_invalid_manifest");
+export function checkFiles(files, maxTotal = limits.total, maxFiles = limits.files) {
+  if (!Array.isArray(files) || !files.length || files.length > maxFiles) fail("blog_invalid_manifest");
   let total = 0;
   const seen = new Set();
   for (const entry of files) {

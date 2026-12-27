@@ -1,4 +1,5 @@
-// All Git operations are confined to newly created local sites and their private file-only replicas.
+// Git writes are confined to newly created local sites and their private file-only replicas.
+// Delivery may inspect an explicitly configured checkout with read-only commands.
 // Neither the application repository nor a user's Git remotes are used as a transport.
 import { execFile } from "node:child_process";
 import { constants, copyFileSync, existsSync, lstatSync, renameSync, unlinkSync } from "node:fs";
@@ -6,7 +7,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { bytes, digest, directory, fail, fingerprint, safeName } from "./files.mjs";
 
-const execute = promisify(execFile);
+// Allow the receiver bundle to drop this client-only helper and its imports.
+const execute = /* @__PURE__ */ promisify(execFile);
 // Git for Windows recognises /dev/null but rejects Node's Windows device path.
 const devNull = "/dev/null";
 const ref = "refs/heads/main";
@@ -17,7 +19,7 @@ const split = text => text.split("\0").filter(Boolean);
 const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
   [...a].sort().every((value, i) => value === [...b].sort()[i]);
 
-export async function git(cwd, args, { index, binary = false } = {}) {
+export async function git(cwd, args, { index, binary = false, signal } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
   Object.assign(env, {
     GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
@@ -31,7 +33,7 @@ export async function git(cwd, args, { index, binary = false } = {}) {
       "-c", "core.autocrlf=false", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + devNull,
       "-c", "user.name=Studio Blog", "-c", "user.email=local@blog.invalid",
       "-c", "commit.gpgSign=false", ...args,
-    ], { cwd, env, windowsHide: true, timeout: 30000, maxBuffer: 105 * 1024 * 1024, encoding: binary ? "buffer" : "utf8" });
+    ], { cwd, env, signal, windowsHide: true, timeout: 30000, maxBuffer: 105 * 1024 * 1024, encoding: binary ? "buffer" : "utf8" });
     return binary ? result.stdout : result.stdout.trimEnd();
   } catch (error) {
     throw Error(error.killed ? "blog_git_timeout" : "blog_local_git_failed", { cause: error });
