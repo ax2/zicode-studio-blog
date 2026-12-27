@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { Invoke } from "./index";
 import { messageForError } from "./messages";
@@ -10,57 +10,65 @@ function previewUrl(value: unknown): string {
   return value;
 }
 
-export function BlogSitePreview({ site, buildId, invoke, publishing = false }: {
+type PreviewProps = {
   site: string;
   buildId: string | null;
   invoke: Invoke;
   publishing?: boolean;
-}) {
+};
+
+export function BlogSitePreview(props: PreviewProps) {
+  const identity = JSON.stringify([props.site, props.buildId, !!props.publishing]);
+  return <PreviewSession key={identity} {...props} />;
+}
+
+function PreviewSession({ site, buildId, invoke, publishing = false }: PreviewProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const active = useRef(false);
-  const session = useRef<string | null>(null);
+  const session = useRef<{ release?: () => void } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (url && publishing) dialog.current?.showModal();
   }, [url, publishing]);
 
-  function end(text: string) {
-    void invoke({ action: "closeBlogSitePreview", text, ...(publishing && { site }) }).catch(() => {});
-  }
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-      if (session.current) end(session.current);
-    };
-  }, [invoke, publishing, site]);
+  const release = useCallback(() => {
+    const current = session.current;
+    session.current = null;
+    current?.release?.();
+  }, []);
+  useEffect(() => release, [release]);
 
   const close = () => {
     dialog.current?.close();
     setUrl(null);
-    if (session.current) end(session.current);
-    session.current = null;
+    release();
   };
 
   const open = async () => {
-    if (pending) return;
+    if (session.current) return;
+    const request: { release?: () => void } = {};
+    session.current = request;
     setError("");
     setPending(true);
     try {
       const next = previewUrl(await invoke<unknown>({ action: "openBlogSitePreview", site, buildId: buildId ?? undefined }));
-      if (active.current) {
-        session.current = next;
-        setUrl(next);
-      } else {
-        end(next);
+      // Always return the session to the host that created it, even if the
+      // editor has already moved to another site or build while awaiting it.
+      request.release = () => {
+        void invoke({ action: "closeBlogSitePreview", text: next, ...(publishing && { site }) }).catch(() => {});
+      };
+      if (session.current !== request) {
+        request.release();
+        return;
       }
+      setUrl(next);
     } catch (cause) {
-      if (active.current) setError(messageForError(cause));
-    } finally {
-      if (active.current) setPending(false);
+      if (session.current !== request) return;
+      session.current = null;
+      setError(messageForError(cause));
     }
+    setPending(false);
   };
 
   return (
