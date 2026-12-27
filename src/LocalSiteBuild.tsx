@@ -83,13 +83,16 @@ export function LocalSiteBuild({
   // Every edit creates a new BlogEdit, including when a dirty draft stays dirty.
   const stale = pending !== null &&
     (pending.revision !== revision || (pending.draft !== undefined && pending.draft !== previewDraft));
-  const [status, setStatus] = useState<Status | null>(null);
+  // Keep an in-progress build cancellable, but never offer results from a
+  // previous local revision while waiting for the new status to arrive.
+  const localRevision = localTheme || fixedTool ? revision : 0;
+  const [observed, setObserved] = useState<{ value: Status; revision: number } | null>(null);
+  const active = observed?.value.state === "running" || observed?.value.state === "cancelling";
+  const status = observed && (active || observed.revision === localRevision) ? observed.value : null;
   const missing = review ? review.missingImages : status?.missingImages;
   const updates = useRef(0);
   const [refreshError, setRefreshError] = useState(false);
-  const active = status?.state === "running" || status?.state === "cancelling";
   const engine = framework === "astro" ? "Astro" : "Hugo";
-  const localRevision = localTheme || fixedTool ? revision : 0;
   const files = review
     ? review.files.includes(review.configName)
       ? review.files
@@ -108,7 +111,7 @@ export function LocalSiteBuild({
             if (active) timer = setTimeout(refresh, 450);
             return;
           }
-          setStatus(next);
+          setObserved({ value: next, revision: localRevision });
           onBuild(next.buildId, next.state === "running" || next.state === "cancelling", next.previewBuildId ?? null);
           setRefreshError(false);
           if (next.state === "running" || next.state === "cancelling") {
@@ -132,7 +135,7 @@ export function LocalSiteBuild({
   function applyStatus(next: Status) {
     updates.current++;
     setRefreshError(false);
-    setStatus(next);
+    setObserved({ value: next, revision: localRevision });
     onBuild(next.buildId, next.state === "running" || next.state === "cancelling", next.previewBuildId ?? null);
   }
   function finish(confirm: boolean) {
