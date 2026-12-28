@@ -42,7 +42,7 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
     await pause(0);
     assert(el.value === next, "value did not update");
   };
-  const idle = () => wait(() => one(".blog-filter button:not(:disabled)"), "idle");
+  const idle = () => wait(() => one(".navigation .create:not(:disabled)"), "idle");
   const open = async (path) => {
     const button = `.blog-files button[title="${path}"]`;
     await press(button);
@@ -65,7 +65,7 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
     await change(input(), "");
     await wait(() => all(".blog-files button").length === 11, "restored list");
   };
-  const preview = () => press("header > button[aria-pressed]");
+  const preview = () => press(".editor-bar .preview-toggle");
   const selected = (editor) => editor.value.slice(editor.selectionStart, editor.selectionEnd);
   const checkSelection = async (editor, text) => {
     await wait(
@@ -78,14 +78,19 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   assert(norm(one(".blog-site").title) === norm(root), "wrong site");
   assert(
     all(".blog-files button").length === 11 &&
-      one('.blog-files button[title="guide/post.md"]').textContent === "StudioFixtureTarget",
+      one('.blog-files button[title="guide/post.md"] strong').textContent === "StudioFixtureTarget",
     "wrong fixture",
   );
   results.framework = one(".blog-framework").textContent;
   const restart = phase === "restart";
   await idle();
 
+  const page = async (key) => {
+    await press(key === "editor" ? ".tool-page .editor-bar button" : `.navigation [data-tool="${key}"]`);
+    await exact(`.studio[data-panel="${key}"]`);
+  };
   stage = "asset usage";
+  await page("images");
   await press(".blog-image-usage > button");
   await wait(() => all(".blog-image-usage details").length === 3, "image scan");
   const [unused, dynamic, used] = all(".blog-image-usage details");
@@ -105,8 +110,7 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   results.assets = { unused: names(unused), used: names(used), dynamic: all("li", dynamic).length };
 
   stage = "permalink";
-  const details = await exact(".blog-site-operations .blog-site-details");
-  if (!details.open) await press("summary", details);
+  await page("tags");
   await press(".blog-permalinks > button");
   await exact(".blog-permalinks > small");
   const conflictFiles = all(".blog-permalinks code")
@@ -118,7 +122,7 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   );
   if (!restart) assert(one(".blog-permalinks strong").textContent.includes("/guide/start"), "conflict route");
   results.conflicts = conflictFiles;
-  await press("summary", details);
+  await page("editor");
 
   if (restart) {
     stage = "reload";
@@ -173,16 +177,17 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   assert((await checkImages()) === 1, "corrected count");
   await press(".blog-image-review li button");
   await checkSelection(pictures, '<img alt="" src="/shared.png">');
-  await press(".blog-editor footer button[type=submit]");
+  await press(".blog-editor .save-btn");
   await idle();
-  await exact(".blog-editor .blog-incoming");
+  await exact(".blog-editor .save-btn:disabled");
   results.alt = [3, 1];
 
   stage = "review tags and links";
   await open("guide/post.md");
-  const tags = one(".blog-tag-alias"),
-    incoming = one(".blog-editor .blog-incoming");
-  await press("summary", tags);
+  await press(".blog-editor .properties-btn");
+  assert(one(".properties-btn").getAttribute("aria-expanded") === "true", "article properties are still closed");
+  assert(one(".save-btn").disabled, "article unexpectedly changed");
+  const incoming = await exact(".blog-editor .blog-incoming");
   await press("summary", incoming);
   await change(one("label > input", incoming), "/guide/reference.html");
   await press(".blog-incoming-actions button", incoming);
@@ -190,6 +195,9 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   await exact("[role=alert]", incoming);
   assert(all("li input:disabled", incoming).length === 3, "occupied custom URL");
   checkWrites(1);
+  await page("tags");
+  const tags = await exact(".tool-page .blog-tag-alias");
+  await press("summary", tags);
   const previewTags = async () => {
     await change(await exact("select", tags), "LegacyABC");
     await change(one("label > input", tags), "CanonicalXYZ");
@@ -214,6 +222,7 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
     await exact("button.ui-button--primary", tags);
   };
   const previewLinks = async (stale) => {
+    await page("editor");
     await change(one("label > input", incoming), "/news/moved");
     await press(".blog-incoming-actions button", incoming);
     await idle();
@@ -243,6 +252,7 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   await idle();
   await wait(() => one("[role=status]", incoming)?.textContent.includes("guide/ref.md"), "link saved");
   stage = "stale tags";
+  await page("tags");
   await press("button.ui-button--primary", tags);
   await idle();
   await exact("[role=alert]", tags);
@@ -252,10 +262,12 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   await previewLinks(true);
   checkWrites(2);
   stage = "apply selected tag";
+  await page("tags");
   await press("button.ui-button--primary", tags);
   await idle();
   await wait(() => one("[role=status]", tags)?.textContent.includes("guide/ref.md"), "tag saved");
   stage = "stale links";
+  await page("editor");
   await press("button.ui-button--primary", incoming);
   await idle();
   await exact("[role=alert]", incoming);

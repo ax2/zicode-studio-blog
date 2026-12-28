@@ -47,14 +47,12 @@ it.each(["astro", "hugo"] as const)("keeps %s article metadata, Git changes and 
     pendingPush: false, homepagePicks: false,
   };
   const view = render(<Blog invoke={vi.fn(async () => site) as Invoke} />);
-  const row = (await view.findByRole("button", { name: "Article" })).closest("li");
-  if (!row) throw Error("Missing article row");
-  expect(within(row).getAllByRole("img").map(icon => icon.getAttribute("aria-label"))).toEqual([
+  const row = await view.findByRole("button", { name: "Article" });
+  expect(within(row).getAllByRole("img").map(icon => icon.getAttribute("aria-label")).sort()).toEqual([
     "Draft article", "Local article changes", "Local article commits awaiting push", "Article changed in last fetched upstream",
     "Pinned article", "Recommended article", "Article marked offline in source", "Article deployment unknown",
-  ]);
-  const other = view.getByRole("button", { name: "Other article" }).closest("li");
-  if (!other) throw Error("Missing second article row");
+  ].sort());
+  const other = view.getByRole("button", { name: "Other article" });
   expect(within(other).getAllByRole("img").map(icon => icon.getAttribute("aria-label"))).toEqual(["Article deployment unknown"]);
 });
 
@@ -91,9 +89,10 @@ it.each(["astro", "hugo"] as const)("builds a reviewed preview of the unsaved %s
   fireEvent.click(await view.findByRole("button", { name: "first.md" }));
   const draft = (await view.findByRole("textbox", { name: "Markdown text" })) as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: "Unsaved article body" } });
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   const tags = view.getByLabelText("Tags (comma separated)") as HTMLInputElement;
   fireEvent.change(tags, { target: { value: tags.value + ", Maps" } });
-  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(view.getByRole("button", { name: "Review current article for site preview" }));
   const confirm = await view.findByRole("button", { name: "Confirm preview build" });
   const prepare = invoke.mock.calls.find(([request]) => request.action === `prepare${engine}Build`)?.[0];
@@ -109,6 +108,7 @@ it.each(["astro", "hugo"] as const)("builds a reviewed preview of the unsaved %s
   await view.findByTitle("Site preview");
   expect(invoke).toHaveBeenCalledWith({ action: "openBlogSitePreview", site: root, buildId: "preview-id" });
   fireEvent.click(view.getByRole("button", { name: "Return to article editor" }));
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   expect(draft.value).toBe("Unsaved article body");
   expect(invoke.mock.calls.some(([request]) => ["save", "prepareLocalPublish", "confirmLocalPublish"].includes(request.action))).toBe(false);
 });
@@ -135,6 +135,7 @@ it.each(["astro", "hugo"] as const)("previews the %s site separately and restore
   fireEvent.click(await view.findByRole("button", { name: "first.md" }));
   const draft = (await view.findByRole("textbox", { name: "Markdown text" })) as HTMLTextAreaElement;
   fireEvent.change(draft, { target: { value: "Unpublished edit" } });
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(view.getByRole("button", { name: "Site preview" }));
   const iframe = await view.findByTitle("Site preview");
   expect(iframe.getAttribute("src")).toBe(url);
@@ -142,6 +143,7 @@ it.each(["astro", "hugo"] as const)("previews the %s site separately and restore
   expect(iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
   expect(invoke).toHaveBeenCalledWith({ action: "openBlogSitePreview", site: root, buildId: undefined });
   fireEvent.click(view.getByRole("button", { name: "Return to article editor" }));
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   expect(view.queryByTitle("Site preview")).toBeNull();
   expect(draft.value).toBe("Unpublished edit");
   expect(invoke).toHaveBeenCalledWith({ action: "closeBlogSitePreview", text: url });
@@ -159,6 +161,7 @@ it("leaves the article visible when site preview fails or returns an unrelated l
     throw Error("unexpected action");
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(await view.findByRole("button", { name: "Site preview" }));
   expect((await view.findByRole("alert")).textContent).toContain("The site preview is unavailable");
   expect(view.queryByTitle("Site preview")).toBeNull();
@@ -180,14 +183,16 @@ it.each(["astro", "hugo"] as const)("guides site selection and preserves the cur
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
   const button = await view.findByRole("button", { name: "Choose blog folder" });
+  fireEvent.click(await view.findByRole("button", { name: "Settings" }));
   const help = view.getByText("Which folder should I choose?");
   fireEvent.click(help);
   expect(help.closest("details")?.open).toBe(true);
-  expect(view.getByText(/if the site is inside a Git repository/i)).toBeTruthy();
+  expect(within(help.closest("details")!).getByText(/if the site is inside a Git repository/i)).toBeTruthy();
   expect(view.getByText(/Astro uses astro/)).toBeTruthy();
   expect(view.getByText(/Hugo uses hugo/)).toBeTruthy();
   expect(invoke.mock.calls.filter(([call]) => call.action === "choose")).toHaveLength(0);
 
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.click(button);
   await view.findByText(/Select the folder containing the Astro or Hugo configuration/);
   expect(view.getByRole("button", { name: "current.md" })).toBeTruthy();
@@ -209,6 +214,7 @@ it.each([true, false])("explains unavailable Git while keeping local writing ava
     throw Error("unexpected request");
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(await view.findByText("Site details"));
   expect(view.getByText("Git sync is unavailable. Check Git and the repository, then reopen this folder. You can still edit articles locally.")).toBeTruthy();
   expect(view.queryByRole("button", { name: "Pull changes" })).toBeNull();
@@ -230,6 +236,7 @@ it("keeps the unsaved Astro draft and explains recovery when the file changed ex
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByRole("button", { name:"original.md" }));
   fireEvent.change(await view.findByLabelText("Title"), { target:{value:"My unsaved title"} });
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   fireEvent.change(view.getByLabelText("Categories (comma separated)"), { target:{value:"Research, Notes"} });
   fireEvent.change(view.getByLabelText("Tags (comma separated)"), { target:{value:"one, two"} });
   fireEvent.change(view.getByLabelText("Markdown text"), { target:{value:"My unsaved body"} });
@@ -314,6 +321,7 @@ it.each(["astro", "hugo"] as const)("keeps untouched %s categories and tags byte
   fireEvent.click(view.getByText("Save article"));
   await view.findByText("Article saved locally");
   expect(invoke.mock.calls.find(([r]) => r.action === "save")?.[0].text).toBe(original.replace("Old body", "New body"));
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   fireEvent.change(view.getByLabelText("Tags (comma separated)"), { target: { value: "Maps， Travel, Maps" } });
   fireEvent.click(view.getByText("Save article"));
   await waitFor(() => expect(invoke.mock.calls.filter(([r]) => r.action === "save")).toHaveLength(2));
@@ -342,6 +350,7 @@ it("restores untouched comma names from an older draft without replacing edited 
   const view = render(<Blog invoke={invoke as Invoke} />);
   fireEvent.click(await view.findByText("guide.md"));
   fireEvent.click(await view.findByText("Restore local copy"));
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   const categories = view.getByLabelText("Categories (comma separated)") as HTMLInputElement;
   expect(categories.value).toBe('"Travel, USA"');
   fireEvent.change(categories, { target: { value: categories.value + ", Guides" } });
@@ -397,13 +406,18 @@ it.each(["completed", "pending"])("discards a %s image report when a draft start
   const view = render(<Blog invoke={invoke as Invoke} />);
   fireEvent.click(await view.findByText("guide.md"));
   const body = await view.findByLabelText("Markdown text");
+  fireEvent.click(await view.findByRole("button", { name: "Images" }));
   fireEvent.click(view.getByText("Check image references"));
   if (scan === "completed") await view.findByText("public/map.png");
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.change(body, { target: { value: "![Map](/map.png)" } });
   if (scan === "pending") await act(async () => finish());
+  fireEvent.click(await view.findByRole("button", { name: "Images" }));
   expect(view.queryByText("public/map.png")).toBeNull();
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.click(view.getByText("Save article"));
   await view.findByText("Article saved locally");
+  fireEvent.click(await view.findByRole("button", { name: "Images" }));
   expect(view.queryByText("public/map.png")).toBeNull();
   expect(invoke.mock.calls.filter(([r]) => r.action === "imageUsage")).toHaveLength(1);
 });
@@ -429,6 +443,7 @@ it("reports a saved Astro article even when the subsequent site refresh fails", 
   fireEvent.click(await view.findByRole("button", { name:"Choose blog folder" }));
   fireEvent.click(await view.findByRole("button", { name:"test.mdx" }));
   fireEvent.change(await view.findByLabelText("Title"), { target:{value:"更新标题"} });
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   fireEvent.change(view.getByLabelText("Tags (comma separated)"), { target:{value:"一, 二"} });
   fireEvent.click(view.getByRole("button", { name:"Markdown preview" }));
   expect(view.getByRole("article", { name:"Markdown preview" }).textContent).toContain("更新标题");
@@ -490,7 +505,8 @@ it.each([
     }
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
-  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+  fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   // The controls can render before the initial status and history effects run.
   await waitFor(() =>
     expect(requests.map((request) => request.action)).toEqual([
@@ -565,7 +581,8 @@ it("reads saved publication results after reopening the blog without publishing"
 
   for (let mount = 0; mount < 2; mount += 1) {
     const view = render(<Blog invoke={invoke} />);
-    fireEvent.click(await view.findByText("Site details"));
+    fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+    fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
     fireEvent.click(view.getByText("Recent local publications"));
     fireEvent.click(await view.findByText("Published and verified locally", { exact: false }));
     expect(view.getByText(entry.destination)).toBeTruthy();
@@ -640,7 +657,8 @@ it.each([
       }
     }) as Invoke;
     const view = render(<Blog invoke={invoke} />);
-    fireEvent.click(await view.findByText("Site details"));
+    fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+    fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
     fireEvent.click(
       view.getByText(framework === "astro" ? "Choose Astro toolchain and review build" : "Choose Hugo and review build"),
     );
@@ -710,6 +728,7 @@ it.each([
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
   expect(await view.findByText(fixture.label)).toBeTruthy();
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   const details = (await view.findByText("Site details")).closest("details");
   const operations = view.getByRole("region", { name: "Site operations" });
   expect(operations.contains(details)).toBe(true);
@@ -748,12 +767,17 @@ it("reviews image-only changes for the open article and clears review when switc
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByText("one.md"));
+  await view.findByLabelText("Markdown text");
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(await view.findByText("Sync articles to GitHub"));
   fireEvent.click(view.getByRole("checkbox", { name: "one.md" }));
   fireEvent.click(view.getByText("Review files to sync"));
   expect(await view.findByText("public/heroes/one-hero.png")).toBeTruthy();
   expect(requests.at(-1)).toMatchObject({ action: "preview", paths: ["one.md"] });
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.click(view.getByText("two.md"));
+  await view.findByRole("button", { name: "two.md", current: "page" });
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   await waitFor(() => expect(view.queryByText("public/heroes/one-hero.png")).toBeNull());
   expect(requests.some((r) => r.action === "push")).toBe(false);
 });
@@ -783,6 +807,7 @@ it("keeps an unsaved edit when switching is declined and prevents pulling", asyn
     expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toBe(
       "draft-in-progress",
     );
+    fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
     expect((view.getByText("Pull changes") as HTMLButtonElement).disabled).toBe(true);
   } finally {
     confirm.mockRestore();
@@ -816,12 +841,12 @@ it.each(["astro", "hugo"] as const)("searches across %s article metadata without
   expect(view.getByText("No matching articles")).toBeTruthy();
   expect(view.getByRole("article", { name: "Markdown preview" }).textContent).toContain("Draft stays open");
 
-  const listToggle = view.getByRole("button", { name: "Article list" });
-  const listPanel = document.getElementById(listToggle.getAttribute("aria-controls")!)!;
+  const listToggle = view.getByRole("button", { name: "Focus mode" });
+  const listPanel = document.getElementById(listToggle.getAttribute("aria-controls")!)!.querySelector<HTMLElement>(".entries")!;
   listPanel.scrollTop = 42;
   fireEvent.click(listToggle);
   expect(listToggle.getAttribute("aria-expanded")).toBe("false");
-  expect(listPanel.parentElement?.classList.contains("blog-layout--hide-articles")).toBe(true);
+  expect(listPanel.parentElement?.hidden).toBe(true);
   expect(view.getByRole("article", { name: "Markdown preview" }).textContent).toContain("Draft stays open");
   listPanel.scrollTop = 0;
   fireEvent.click(listToggle);
@@ -871,6 +896,7 @@ it("shows shared edits on a divergent pull and keeps the open draft until a succ
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByRole("button", { name: "draft.md" }));
   await view.findByLabelText("Title");
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(view.getByRole("button", { name: "Pull changes" }));
   const label = await view.findByText("Files changed in both branches (2)");
   expect(view.getByRole("status").textContent).toContain("Review them in Git before syncing again.");
@@ -883,9 +909,11 @@ it("shows shared edits on a divergent pull and keeps the open draft until a succ
   expect(within(list).getAllByRole("listitem").map(item => item.textContent)).toEqual(paths);
 
   fireEvent.click(view.getByRole("button", { name: "Pull changes" }));
-  await view.findByRole("button", { name: "updated.md" });
+  await view.findByText("Pulled latest articles");
   expect(view.getByRole("status").textContent).toBe("Pulled latest articles");
   expect(view.queryByText("Files changed in both branches (2)")).toBeNull();
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
+  await view.findByRole("button", { name: "updated.md" });
   expect(view.queryByLabelText("Title")).toBeNull();
 });
 
@@ -897,6 +925,7 @@ it("distinguishes an empty overlap from unavailable detail in Chinese", async ()
     .mockRejectedValueOnce(new Error("blog_git_dirty"));
   const invoke = vi.fn(async request => request.action === "list" ? pullSite : pull()) as Invoke;
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "版本同步" }));
   const pullButton = await view.findByRole("button", { name: "\u62c9\u53d6\u66f4\u6539" });
   fireEvent.click(pullButton);
   await view.findByText(/\u7ad9\u70b9\u5185\u672a\u53d1\u73b0\u4e24\u8fb9\u90fd\u4fee\u6539\u8fc7\u7684\u6587\u4ef6/);
@@ -923,6 +952,7 @@ it("bounds truncated pull details and never shows absolute or malformed paths", 
     .mockRejectedValueOnce('blog_git_diverged:{"paths":"D:/private/parser-secret.txt"');
   const invoke = vi.fn(async request => request.action === "list" ? pullSite : pull()) as Invoke;
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   const pullButton = await view.findByRole("button", { name: "Pull changes" });
   fireEvent.click(pullButton);
   const heading = await view.findByText("Files changed in both branches (17)");
@@ -985,6 +1015,7 @@ it("writes locally, then pushes only the article the author selects", async () =
     site: site.root,
   });
   expect(requests.some((r) => r.action === "push")).toBe(false);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(view.getByText("Sync articles to GitHub"));
   fireEvent.click(view.getByRole("checkbox", { name: "sample.md" }));
   fireEvent.click(view.getByText("Review files to sync"));
@@ -1047,6 +1078,7 @@ it("uses Hugo fields for newly saved articles and previews the matching sync pat
   expect(savedText).toMatch(/^categories:/m);
   expect(savedText).toMatch(/^date:/m);
   expect(savedText).not.toMatch(/^category:|^pubDate:/m);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(view.getByText("Sync articles to GitHub"));
   fireEvent.click(view.getByRole("checkbox", { name: "note.md" }));
   fireEvent.click(view.getByText("Review files to sync"));
@@ -1161,6 +1193,7 @@ it("requires a fresh review after commit and status checks fail, keeping the sav
   fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: "First version" } });
   fireEvent.click(view.getByText("Save article"));
   await view.findByText("Article saved locally");
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   async function review() {
     fireEvent.click(view.getByText("Sync articles to GitHub"));
     fireEvent.click(view.getByRole("checkbox", { name: "sample.md" }));
@@ -1178,6 +1211,7 @@ it("requires a fresh review after commit and status checks fail, keeping the sav
   expect(view.queryByRole("button", submit)).toBeNull();
   expect(view.queryByRole("checkbox", deletion)).toBeNull();
   expect(view.queryByRole("button", { name: "Retry push" })).toBeNull();
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: "Latest version" } });
   fireEvent.click(view.getByText("Save article"));
   await view.findByText(/Article saved locally/);
@@ -1185,6 +1219,7 @@ it("requires a fresh review after commit and status checks fail, keeping the sav
   expect(saves[1].expected).toBe(saves[0].text);
   expect(saves[1].text).toContain("Latest version");
   offline = false;
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(view.getByRole("button", { name: "Refresh blog Git status" }));
   await view.findByText("Sync articles to GitHub");
   expect(pushes).toHaveLength(1);
@@ -1224,12 +1259,14 @@ it("checks the same site before retrying an uncertain push as an existing commit
     throw Error("Unexpected action " + request.action);
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(await view.findByText("Sync articles to GitHub"));
   fireEvent.click(view.getByRole("checkbox", { name: "a.md" }));
   fireEvent.click(view.getByText("Review files to sync"));
   fireEvent.click(await view.findByRole("checkbox", approval));
   fireEvent.click(view.getByText("Commit and push selected changes"));
-  const refresh = await view.findByRole("button", { name: "Refresh blog Git status" });
+  const recovery = await view.findByRole("region", { name: "Sync articles to GitHub" });
+  const refresh = await within(recovery).findByRole("button", { name: "Refresh blog Git status" });
   fireEvent.click(view.getByText("Publish with GitHub Actions"));
   expect(view.queryByText("Verify pushed commit")).toBeNull();
   fireEvent.click(refresh);
@@ -1260,6 +1297,7 @@ it("lets a pending commit recover without a second push and requires a fresh rel
     .mockResolvedValueOnce({ ...site, pendingPush: false })
     .mockResolvedValueOnce({ repository: "example/fixture", branch: "main", commit: "b".repeat(40), workflows: [] });
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   const retry = await view.findByRole("button", { name: "Retry push" });
   expect(retry.hasAttribute("disabled")).toBe(true);
   expect(view.queryByRole("checkbox", { name: "I approve this push and any deployment it triggers." })).toBeNull();
@@ -1295,6 +1333,7 @@ it("retires old Git and release information if listing fails after saving a new 
     .mockRejectedValueOnce(Error("blog_read_failed"))
     .mockResolvedValueOnce({ ...site, paths: ["notes.md"], changedPaths: ["notes.md"] });
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(await view.findByText("Publish with GitHub Actions"));
   fireEvent.click(view.getByText("Verify pushed commit"));
   await view.findByText("site.yml");
@@ -1303,6 +1342,7 @@ it("retires old Git and release information if listing fails after saving a new 
   fireEvent.change(view.getByLabelText("Article slug"), { target: { value: "notes" } });
   fireEvent.click(view.getByText("Save article"));
   await view.findByText(/Article saved locally/);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   expect(view.queryByText("site.yml")).toBeNull();
   expect(view.queryByText("Verify pushed commit")).toBeNull();
   expect(view.queryByText("Sync articles to GitHub")).toBeNull();
@@ -1329,6 +1369,7 @@ it("requires new approval after the retry destination changes", async () => {
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
   const approval = { name: "I approve this push and any deployment it triggers." };
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(await view.findByRole("checkbox", approval));
   fireEvent.click(view.getByRole("button", { name: "Retry push" }));
   expect(await view.findByText("example/other")).toBeTruthy();
@@ -1362,6 +1403,7 @@ it("shows a pending push outside the disclosure on failure, reopening, and retur
     }
   }) as Invoke;
   const firstView = render(<Blog invoke={invoke} />);
+  fireEvent.click(await firstView.findByRole("button", { name: "Version sync" }));
   const sync = await firstView.findByText("Sync articles to GitHub");
   fireEvent.click(sync);
   fireEvent.click(firstView.getByRole("checkbox", { name: "a.md" }));
@@ -1375,9 +1417,10 @@ it("shows a pending push outside the disclosure on failure, reopening, and retur
   firstView.unmount();
 
   const reopened = render(<Blog invoke={invoke} />);
+  fireEvent.click(await reopened.findByRole("button", { name: "Version sync" }));
   expect(await reopened.findByText("Retry sends the existing commit.")).toBeTruthy();
   fireEvent.click(reopened.getByRole("button", { name: "Choose blog folder" }));
-  expect(await reopened.findByRole("button", { name: "b.md" })).toBeTruthy();
+  expect(await reopened.findByText("b.md")).toBeTruthy();
   expect(reopened.queryByRole("button", { name: "Retry push" })).toBeNull();
   fireEvent.click(reopened.getByRole("button", { name: "Choose blog folder" }));
   fireEvent.click(await reopened.findByRole("checkbox", {name:"I approve this push and any deployment it triggers."}));
@@ -1405,6 +1448,7 @@ it.each([
     throw new Error(`Unexpected action ${request.action}`);
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(await view.findByRole("checkbox", {name:"I approve this push and any deployment it triggers."}));
   fireEvent.click(await view.findByRole("button", { name: "Retry push" }));
   await waitFor(() => expect(view.getByRole("status").textContent).toContain(description));
@@ -1599,6 +1643,7 @@ it("opens the legacy publishing profile and switches sites without publishing or
     fireEvent.click(await view.findByRole("button", { name: "New article" }));
     const body = await view.findByLabelText("Markdown text") as HTMLTextAreaElement;
     fireEvent.change(body, { target: { value: "unsaved" } });
+    fireEvent.click(await view.findByRole("button", { name: "Settings" }));
     fireEvent.click(view.getByRole("button", { name: "Publishing settings" }));
     // The profile selector can show the folder before its configuration arrives.
     const expectHost = (value: string) =>
@@ -1627,6 +1672,7 @@ it("opens the legacy publishing profile and switches sites without publishing or
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   try {
     const view = render(<Blog invoke={vi.fn(async () => site) as Invoke} sceneId="writing" />);
+    fireEvent.click(await view.findByRole("button", { name: "Settings" }));
     fireEvent.click(await view.findByRole("button", { name: "Publishing settings" }));
     await view.findByDisplayValue("fixture.invalid");
     const upload = view.getByRole("button", { name: "Upload Articles library to this server" }) as HTMLButtonElement;
@@ -1659,6 +1705,7 @@ it("distinguishes a verified GitHub commit from the blog edits still on disk", a
     throw Error("Unexpected action");
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   const summary = await view.findByText("Publish with GitHub Actions");
   summary.closest("details")!.open = true;
   fireEvent.click(view.getByRole("button", { name: "Verify pushed commit" }));

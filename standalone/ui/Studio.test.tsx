@@ -68,8 +68,8 @@ it("selects a cover, inserts a local image and saves a recovered article in the 
   expect((await next.findByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("Lamp on a desk");
   fireEvent.click(next.getByText("Preview"));
   expect((await next.findByAltText("Lamp on a desk")).getAttribute("src")).toContain("/__studio/image?");
-  fireEvent.click(next.getByRole("button", { name: "Edit" }));
-  fireEvent.keyDown(document, { key: "s", ctrlKey: true });
+  fireEvent.click(next.getByRole("button", { name: "Markdown preview", pressed: true }));
+  fireEvent.keyDown(next.getByLabelText("Markdown text"), { key: "s", ctrlKey: true });
   await waitFor(() => expect(source).toContain("heroImage: /images/hill.png"));
   expect(readArticle(source, "lantern.md").article.body).toContain("/images/lamp.png");
   const writes = history.filter(request => request.action === "save");

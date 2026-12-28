@@ -60,7 +60,8 @@ it("checks a selected publication from site details and locates it without rewri
   }) as Invoke;
 
   const view = render(<Blog invoke={invoke} />);
-  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+  fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   fireEvent.click(view.getByText("Recent local publications"));
   const [recentReceipt, legacyReceipt] = await view.findAllByText(/Published and verified locally/);
   const recentPanel = recentReceipt.closest("details");
@@ -165,7 +166,8 @@ it("previews and separately confirms a selected historical artifact, with cancel
     }
   }) as Invoke;
   const view = render(<Blog invoke={invoke} />);
-  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+  fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   fireEvent.click(view.getByText("Recent local publications"));
   fireEvent.click(await view.findByText(/Published and verified locally/));
   const republish = view.getByRole("button", { name: "Republish to a new folder" });
@@ -202,6 +204,7 @@ it("previews and separately confirms a selected historical artifact, with cancel
   expect(confirm.disabled).toBe(false);
   fireEvent.click(view.getByText("Save article"));
   await view.findByText("Article saved locally");
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   expect(confirm.disabled).toBe(false);
   fireEvent.click(confirm);
   expect(await view.findByText(target)).toBeTruthy();

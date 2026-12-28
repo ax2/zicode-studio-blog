@@ -113,7 +113,7 @@ it("guards navigation, reviews just the changed field and saves only after appro
   await screen.findByText(/Saved locally/);
   expect(actions.at(-1)).toEqual({ action: "saveSiteSettings", site: "blog", expected: "source", confirmationId: "local", approved: true });
   expect(model.refreshAfterWrite).toHaveBeenCalledTimes(1);
-  expect(lock).toHaveBeenLastCalledWith(false);
+  await waitFor(() => expect(lock).toHaveBeenLastCalledWith(false));
 });
 
 it("preserves a stale draft, confirms discard and opens history without writing", async () => {

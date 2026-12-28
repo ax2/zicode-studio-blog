@@ -38,7 +38,7 @@ it.each(["astro", "hugo"] as const)("reports custom %s paths by language and ref
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
-  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Tags" }));
   const review = await view.findByRole("region", { name: "Permalink review" });
   const check = view.getByRole("button", { name: "Check duplicate permalinks" });
   expect(invoke.mock.calls.some(([request]) => request.action === "read")).toBe(false);
@@ -75,11 +75,13 @@ it("drops an old conflict report after pulling a new site revision without resca
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
-  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Tags" }));
   fireEvent.click(view.getByText("Check duplicate permalinks"));
   await view.findByText("/blog/same");
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(view.getByText("Pull changes"));
   await view.findByText("Pulled latest articles");
+  fireEvent.click(await view.findByRole("button", { name: "Tags" }));
   expect(view.queryByText("/blog/same")).toBeNull();
   expect(invoke.mock.calls.filter(([request]) => request.action === "read")).toHaveLength(2);
 });

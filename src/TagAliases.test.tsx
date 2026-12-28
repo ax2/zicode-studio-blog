@@ -40,7 +40,9 @@ it.each(["astro", "hugo"] as const)("reviews %s tags, cancels and explicitly sav
   const initial = { ...files };
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByRole("button", { name: "First" }));
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   await view.findByDisplayValue("JS, web");
+  fireEvent.click(await view.findByRole("button", { name: "Tags" }));
   fireEvent.click(view.getByText("Merge tag aliases"));
   fireEvent.change(await view.findByLabelText("Current tag"), { target: { value: "JS" } });
   fireEvent.change(view.getByLabelText("Replace with tag"), { target: { value: "JavaScript" } });
@@ -59,9 +61,10 @@ it.each(["astro", "hugo"] as const)("reviews %s tags, cancels and explicitly sav
   fireEvent.click(view.getByText(/Confirm local tag changes/));
   await view.findByText(/Local articles updated/);
   expect(files).toEqual({ ...initial, "one.md": initial["one.md"].replace("[JS,", '["JavaScript",') });
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   await view.findByDisplayValue("JavaScript, web");
   fireEvent.change(view.getByRole("searchbox"), { target: { value: "JavaScript" } });
-  await waitFor(() => expect(view.container.querySelectorAll(".blog-files li").length).toBe(2));
+  await waitFor(() => expect(view.container.querySelectorAll(".blog-files .entry").length).toBe(2));
   expect(view.getByRole("button", { name: "First" })).toBeTruthy();
   expect(calls.mock.calls.every(([r]) => ["read", "list", "save"].includes(r.action))).toBe(true);
 });

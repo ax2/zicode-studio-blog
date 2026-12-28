@@ -37,15 +37,17 @@ it.each([
   fireEvent.click(await view.findByText("one.md"));
   const body = await view.findByLabelText("Markdown text") as HTMLTextAreaElement;
   if (operation === "edit") fireEvent.change(body, { target: { value: "Earlier text" } });
-  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(view.getByText("Review current article for site preview"));
   const confirm = await view.findByText("Confirm preview build") as HTMLButtonElement;
   expect(confirm.disabled).toBe(false);
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   if (operation === "edit") fireEvent.change(body, { target: { value: "Latest text" } });
   else {
     fireEvent.click(view.getByText("two.md"));
     await waitFor(() => expect(body.value).toBe("Body of two.md"));
   }
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   expect(confirm.disabled).toBe(true);
   expect(view.getByRole("alert").textContent).toContain("Cancel this review");
   fireEvent.click(confirm);
@@ -88,14 +90,16 @@ it.each([true, false])("invalidates a normal build review after saving (refresh 
   const view = render(<Blog invoke={calls as Invoke} />);
   fireEvent.click(await view.findByText("one.md"));
   const body = await view.findByLabelText("Markdown text");
-  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(view.getByText("Choose Astro toolchain and review build"));
   const confirm = await view.findByText("Confirm local build") as HTMLButtonElement;
   expect(confirm.disabled).toBe(false);
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.change(body, { target: { value: "New content" } });
   expect(confirm.disabled).toBe(true);
   fireEvent.click(view.getByText("Save article"));
   await view.findByText(/Article saved locally/);
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   expect(confirm.disabled).toBe(true);
   expect(view.getByRole("alert").textContent).toContain("Cancel this review");
   expect(calls.mock.calls.some(([request]) => request.action === "startAstroBuild")).toBe(false);
@@ -212,12 +216,13 @@ it("explains rejected Astro configurations in the blog with the current locale",
     throw new Error("unexpected action");
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
-  fireEvent.click(await view.findByText("站点详情"));
+  fireEvent.click(await view.findByRole("button", { name: "发布中心" }));
+  fireEvent.click(view.getByText("导出到本地目录与历史复查"));
   expect(view.getByText("请在外部构建 Astro，然后在这里发布现有静态文件。")).toBeTruthy();
   expect(view.getByRole("button", { name: "将已构建站点发布到目录" })).toBeTruthy();
   fireEvent.click(view.getByText("选择 Astro 工具链并核对构建范围"));
   const notice = await view.findByText(/使用集成、服务端适配器或自定义路径的站点请在外部构建/);
-  expect(notice.getAttribute("role")).toBe("status");
+  expect(notice.closest('[role="status"]')).not.toBeNull();
   expect(view.getByText("请在外部构建 Astro，然后在这里发布现有静态文件。")).toBeTruthy();
   expect(view.getByRole("button", { name: "将已构建站点发布到目录" })).toBeTruthy();
   expect(invoke.mock.calls.some(([request]) => request.action === "startAstroBuild")).toBe(false);
@@ -279,7 +284,7 @@ it("shows a readable real Astro failure and keeps the article editable", async (
   const view = render(<Blog invoke={invoke as Invoke} />);
   fireEvent.click(await view.findByRole("button", { name: "original.md" }));
   await view.findByLabelText("Markdown text");
-  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(view.getByRole("button", { name: "Choose Astro toolchain and review build" }));
   fireEvent.click(await view.findByRole("button", { name: "Confirm local build" }));
   await waitFor(() => expect(view.getByText("Build output log")).toBeTruthy());
@@ -288,10 +293,10 @@ it("shows a readable real Astro failure and keeps the article editable", async (
   expect(log?.textContent).toContain("Astro process exited (0xC0000409).");
   expect(log?.textContent).toContain("[WARN] [vite] Building static entrypoints...");
   expect(log?.textContent).not.toContain("\u001b");
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.change(view.getByLabelText("Markdown text"), {
     target: { value: "Unsaved after failure" },
   });
-  fireEvent.click(view.getByText("Site details"));
   expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toBe(
     "Unsaved after failure",
   );
