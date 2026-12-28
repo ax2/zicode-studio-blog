@@ -59,6 +59,7 @@ export function explain(error: unknown) {
     blog_deploy_busy: l("已有交付任务在运行，请稍后刷新。", "A delivery is in progress. Refresh shortly."),
     blog_deploy_cancelled: l("已取消，未提交发布指令。", "Cancelled before submitting a release."),
     blog_deploy_network: l("中转服务暂时不可用。请先刷新回执，再决定是否重试。", "Relay unavailable. Refresh the receipt before retrying."),
+    blog_deploy_uncertain: l("本次指令的提交结果未确认。请先刷新回执，避免重复提交。", "Submission unconfirmed. Refresh the receipt before submitting again."),
     blog_deploy_timeout: l("等待超时，请刷新回执后再操作。", "Timed out. Refresh the receipt before continuing."),
     blog_deploy_invalid: l("无法核实发布指令或回执，请检查站点、签名与版本顺序。", "Check site identity, signatures and release order."),
     blog_deploy_conditions: l("中转服务未通过版本标识和条件写入检查，已停止交付。", "The relay failed its ETag and conditional write checks."),

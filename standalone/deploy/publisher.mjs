@@ -14,6 +14,34 @@ function errorCode(reason) {
   return /^blog_[a-z_]+$/.test(reason?.message) ? reason.message : "blog_deploy_failed";
 }
 
+// A lost response and an explicit conditional conflict both need a fresh,
+// authenticated read. Identical static files can have different authors.
+async function submitCommand(config, base, body, id, prepared, signal) {
+  let uncertain = false;
+  try {
+    if (await config.store.write("channel.json", body, signal, base.etag, prepared)) return;
+  } catch (error) {
+    if (error.message !== "blog_deploy_uncertain") throw error;
+    uncertain = true;
+  }
+  // The upload deadline may have caused the lost response. No more writes
+  // are permitted here, but the final read still needs its own short budget.
+  const read = AbortSignal.timeout(30000);
+  let current;
+  try {
+    current = await command(config, read);
+    read.throwIfAborted();
+  } catch (error) {
+    // Even an unreadable or untrusted response cannot disprove a commit.
+    // Preserve its ID. A later status request must validate everything again.
+    if (uncertain) fail("blog_deploy_uncertain");
+    throw error;
+  }
+  if (current?.id === id) return;
+  if (uncertain && (current?.id ?? null) === base.id) fail("blog_deploy_uncertain");
+  fail("blog_publish_changed");
+}
+
 function changes(previous, files) {
   const delta = compareFiles(previous, files);
   const old = new Set(previous.map(entry => entry.sha256));
@@ -73,7 +101,10 @@ export function publisher(site, config) {
     const done = Promise.resolve().then(() => work(signal)).then(result => {
       progress = result;
     }, error => {
-      progress = { phase: "error", error: errorCode(signal.aborted ? signal.reason : error) };
+      const final = progress.phase === "submitting" &&
+        (error?.message === "blog_deploy_uncertain" || error?.message === "blog_publish_changed");
+      const code = errorCode(signal.aborted && !final ? signal.reason : error);
+      progress = { phase: "error", error: code, ...(final && { id: progress.id }) };
     }).finally(() => { task = null; });
     task = { controller, done };
     return progress;
@@ -157,13 +188,12 @@ export function publisher(site, config) {
         sequence: base.sequence + 1, parent: base.id, before: base.current, version: target,
         operation: rollbackId ? "rollback" : "publish", issued, expires: issued + validity,
       });
-      progress = { phase: "submitting" };
-      // The compare-and-swap is the only publication point. From here a timeout
-      // is ambiguous, so users must query the channel before attempting a retry.
-      const committed = await store.write("channel.json", body, signal, base.etag, prepared);
-      if (!committed && (await command(config, signal))?.id !== digest(body)) fail("blog_publish_changed");
-      remember({ sequence: base.sequence + 1, id: digest(body), state: "pending" });
-      return { phase: "submitted", target, id: digest(body) };
+      const id = digest(body);
+      progress = { phase: "submitting", id };
+      await submitCommand(config, base, body, id, prepared, signal);
+      // A concurrent receipt refresh may already have acknowledged this command.
+      if (seen?.id !== id) remember({ sequence: base.sequence + 1, id, state: "pending" });
+      return { phase: "submitted", target, id };
     });
   }
 
@@ -192,7 +222,10 @@ export function publisher(site, config) {
     },
     async status() {
       if (!online) return { state: "offline" };
-      return publicStatus(await status(AbortSignal.timeout(30000)));
+      const latest = await status(AbortSignal.timeout(30000));
+      if (progress.error === "blog_deploy_uncertain" && progress.id === latest.id)
+        progress = { phase: "submitted", target: latest.version, id: latest.id };
+      return publicStatus(latest);
     },
     async close() {
       if (task && progress.phase !== "submitting") task.controller.abort();

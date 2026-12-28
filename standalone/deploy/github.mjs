@@ -219,11 +219,19 @@ export function githubStorage(config, transport) {
     } });
     const sha = oid(commit.sha);
     // A sibling commit cannot fast-forward the branch. Never force push.
-    const result = parent
-      ? await api("/git/refs/" + ref, signal, { method: "PATCH", data: { sha, force: false }, conflict: true })
-      : await api("/git/refs", signal, { method: "POST", data: { sha, ref: "refs/" + ref }, conflict: true });
+    let result;
+    try {
+      result = parent
+        ? await api("/git/refs/" + ref, signal, { method: "PATCH", data: { sha, force: false }, conflict: true })
+        : await api("/git/refs", signal, { method: "POST", data: { sha, ref: "refs/" + ref }, conflict: true });
+    } catch (error) {
+      // Only the ref update can make this commit visible to the receiver.
+      if (["blog_deploy_network", "blog_deploy_invalid", "blog_pull_mismatch"].includes(error.message))
+        fail("blog_deploy_uncertain");
+      throw error;
+    }
     if (!result) return null;
-    if (result.object?.sha !== sha || result.ref !== "refs/" + ref) invalid();
+    if (result.object?.sha !== sha || result.ref !== "refs/" + ref) fail("blog_deploy_uncertain");
     return true;
   }
   return {

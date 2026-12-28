@@ -18,6 +18,7 @@ async function main() {
 
 main().catch(error => {
   const code = /^blog_[a-z_]{1,48}$/.test(error?.message) ? error.message : "blog_deploy_config";
-  console.error(JSON.stringify({ phase: "error", error: code }));
+  const id = code === "blog_deploy_uncertain" ? error.id : undefined;
+  console.error(JSON.stringify({ phase: "error", error: code, id }));
   process.exitCode = 1;
 });

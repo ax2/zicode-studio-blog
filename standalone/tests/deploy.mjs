@@ -312,7 +312,7 @@ test("both authors can disconnect after handoff, receiver verifies once, next up
 });
 
 test("single-use review, changed output, cancellation, concurrent authors and ambiguous object commit", async t => {
-  const { site, writer, other, origin, behavior, objects } = await setup(t);
+  const { site, writer, other, origin, behavior, objects, calls } = await setup(t);
   writer.prepare({ external: true });
   const first = await wait(writer, "review");
   assert.throws(() => writer.confirm(first), /publish_changed/);
@@ -328,6 +328,7 @@ test("single-use review, changed output, cancellation, concurrent authors and am
   const stale = await wait(writer, "review");
   behavior.disconnect = key => key === "channel.json";
   const winner = await submit(other);
+  assert.equal(calls.filter(call => call.method === "PUT" && call.key === "channel.json").length, 1);
   writer.confirm({ ...stale, approved: true });
   assert.equal((await wait(writer, "error")).error, "blog_publish_changed");
   assert.equal((await origin.poll()).current, winner.target);
@@ -845,13 +846,16 @@ test("GitHub enforces a single fast-forward winner and keeps serving the last ve
 });
 
 test("GitHub interrupted final push is reconciled through the channel without publishing twice", async t => {
-  const { writer, origin, behavior, deployments } = await setup(t, githubFixture);
+  const { writer, origin, behavior, deployments, calls } = await setup(t, githubFixture);
   behavior.disconnect = true;
-  writer.prepare({ external: true });
-  const review = await wait(writer, "review");
-  writer.confirm({ ...review, approved: true });
-  assert.equal((await wait(writer, "error")).error, "blog_deploy_network");
-  assert.equal((await writer.status()).state, "pending");
+  const review = await submit(writer);
+  const offset = calls.findIndex(call => call.path === "/git/refs");
+  assert.ok(offset >= 0 && calls.length > offset + 1);
+  assert.ok(calls.slice(offset + 1).every(call => call.method === "GET"));
+  const status = await writer.status();
+  assert.equal(status.id, writer.progress().id);
+  assert.equal(status.state, "pending");
+  assert.throws(() => writer.confirm({ ...review, approved: true }), /publish_changed/);
   writer.prepare({ external: true });
   assert.equal((await wait(writer, "error")).error, "blog_deploy_pending");
   assert.equal((await origin.poll()).current, review.target);

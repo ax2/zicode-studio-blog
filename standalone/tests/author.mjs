@@ -141,15 +141,42 @@ test("external review and one-use approval work with the real worker, local GitH
   for (const name of readdirSync(data)) assert.doesNotMatch(readFileSync(join(data, name), "utf8"), /draft|\.md|blog\/public/);
   await assert.rejects(run("publish", review.target), /publish_changed/);
   assert.equal(relay.calls.some(c => c.method !== "GET"), false);
+  relay.behavior.disconnect = true;
   const submitted = await run("publish", review.approval);
   assert.equal(submitted.phase, "submitted");
   await assert.rejects(run("publish", review.approval), /publish_changed/);
-  assert.equal((await run("status")).state, "pending");
+  const pending = await run("status");
+  assert.equal(pending.state, "pending");
+  assert.equal(pending.id, submitted.id);
+  assert.equal(relay.calls.filter(c => c.path === "/git/refs").length, 1);
   assert.equal((await agent.poll()).state, "verified");
   assert.equal((await run("status")).current, review.target);
   const identical = await run("review");
   assert.equal(identical.unchanged, true);
   assert.equal(identical.approval, undefined);
+});
+
+test("a rate-limited read after a lost push returns only the command ID for later author status checks", async t => {
+  const { run, relay } = await scenario(t);
+  const review = await run("review");
+  relay.behavior.disconnect = true;
+  relay.behavior.beforeCommit = () => {
+    relay.behavior.limited = true;
+  };
+  let id;
+  await assert.rejects(run("publish", review.approval), error => {
+    assert.equal(error.message, "blog_deploy_uncertain");
+    assert.match(error.id, /^[a-f0-9]{64}$/);
+    id = error.id;
+    return true;
+  });
+  delete relay.behavior.limited;
+  const offset = relay.calls.length;
+  await assert.rejects(run("publish", review.approval), /publish_changed/);
+  const pending = await run("status");
+  assert.equal(pending.id, id);
+  assert.equal(pending.state, "pending");
+  assert.ok(relay.calls.slice(offset).every(c => c.method === "GET"));
 });
 
 test("collection paths require a verified receipt and include only live categories, pages and tags", async t => {
