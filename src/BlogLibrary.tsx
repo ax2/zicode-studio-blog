@@ -3,6 +3,10 @@ import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "./index";
 import { Icon, type SymbolName } from "./BlogIcon";
 
+// Fixed Astro front matter token (U+79C1 U+5BC6), independent of UI locale.
+// Keep in sync with standalone/visibility.mjs. Only the badge uses t("Private").
+const ASTRO_PRIVATE_TAG = "\u79c1\u5bc6";
+
 export type Filter = "articles" | "draft" | "changes" | "star";
 export type Panel = "editor" | "tags" | "images" | "sync" | "publish" | "settings" | "manage";
 export type View = {
@@ -54,7 +58,7 @@ export function Navigation({ model, view, theme, toggleTheme, SitePicker, isolat
     ["sync", "sync", t("Version sync")], ["publish", "send", t("Publishing")],
   ];
   return <nav className="navigation" aria-label={t("Blog navigation")}>
-    <div className="brand"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#126353"/><path fill="#fff" d="M8 12a3 3 0 0 1 3-3h20L16 26h14v2a3 3 0 0 1-3 3H7l15-17H8z"/><path fill="#badb8c" d="M33 14c-6 1-10 5-11 10 7-1 10-4 11-10Z"/></svg>ZiCode <span>Blog</span></div>
+    <div className="brand"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#126353"/><path fill="#fff" d="M8 12a3 3 0 0 1 3-3h20L16 26h14v2a3 3 0 0 1-3 3H7l15-17H8z"/><path fill="#badb8c" d="M33 14c-6 1-10 5-11 10 7-1 10-4 11-10Z"/></svg>ZiCode <span>{t("Blog")}</span></div>
     <button className="site-switch" onClick={() => SitePicker ? setPicker(true) : model.choose()}
       disabled={isolated || model.busy || view.locked || !!model.currentBuild?.active}
       aria-haspopup={SitePicker ? "dialog" : undefined} aria-label={SitePicker ? undefined : t("Choose blog folder")}
@@ -128,7 +132,7 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
           <span className="excerpt">{item?.description || (item?.title ? path : "")}</span>
           <span className="entry-foot"><time>{item?.pubDate?.slice(0, 10) || "—"}</time>
             {item?.offline ? <em role="img" aria-label={t("Article marked offline in source")}>{t("Offline article")}</em> : item?.draft ? <em role="img" aria-label={t("Draft article")} className="draft-chip">{t("Draft")}</em> :
-              item && site?.framework === "astro" && item.tags?.some(tag => tag.trim() === "私密") ? <em>{t("Private")}</em> :
+              item && site?.framework === "astro" && item.tags?.some(tag => tag.trim() === ASTRO_PRIVATE_TAG) ? <em>{t("Private")}</em> :
               item?.categories?.[0] && <span>{item.categories[0]}</span>}
             <span className="blog-article-statuses">
               <span className="deployment-status" role="img" aria-label={t("Article deployment unknown")} title={t("Article deployment unknown")}><Icon name="cloud" size={13} /></span>
