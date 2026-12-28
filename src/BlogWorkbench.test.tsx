@@ -39,6 +39,17 @@ function fixture(framework: "astro" | "hugo" = "astro") {
   return { site, requests, invoke, disk };
 }
 
+it.each(["astro", "hugo"] as const)("interprets the reserved tag independently of English display text in %s", async framework => {
+  const { site, invoke } = fixture(framework);
+  site.catalog!["b.md"].tags = [" 私密 "];
+  const view = render(<Blog invoke={invoke} />);
+  await view.findByLabelText("Markdown text");
+  expect(view.container.querySelector(".brand span")?.textContent).toBe("Blog");
+  expect(view.container.querySelector(".editor-foot")?.textContent).toContain("Markdown text");
+  expect(view.getByRole("button", { name: "Bridge" }).textContent)
+    .toContain(framework === "astro" ? "Private" : "Places");
+});
+
 it.each(["astro", "hugo"] as const)("shares the %s library, draft, focus and preview across tools without publishing", async framework => {
   const { invoke, requests } = fixture(framework);
   const view = render(<Blog invoke={invoke} />);

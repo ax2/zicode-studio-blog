@@ -174,7 +174,7 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
         const change = insertMarkdownBlock(input.value, picker.start, picker.end, { next, cursor: next.length });
         applyMarkdownTextareaEdit(input, change, body => field("body", body));
       }} />}
-    <footer className="editor-foot"><span><i />Markdown</span>
+    <footer className="editor-foot"><span><i />{t("Markdown text")}</span>
       <span>{count.toLocaleString()} {t("characters")}</span><span>{t("About {minutes} min read").replace("{minutes}", String(duration))}</span>
       <span title={edit.path}>{edit.path || t("New article")}</span>
     </footer>
