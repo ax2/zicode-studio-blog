@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -22,8 +22,9 @@ async function setup(t, factory = fixture) {
   writeNew(dir, "dist/index.html", "first");
   const list = { framework: "astro", collection: "src/content/blog", paths: [], catalog: {} };
   const worker = { call: async m => m.action === "list" ? list : { used: {}, unused: [] } };
-  const [writer, other] = relay.authors.map(config => publisher({ dir, worker, ...list }, config));
-  return { ...relay, origin, writer, other, dir };
+  const site = { dir, worker, ...list };
+  const [writer, other] = relay.authors.map(config => publisher(site, config));
+  return { ...relay, origin, writer, other, dir, site, root };
 }
 
 async function review(client, rollbackId) {
@@ -212,6 +213,128 @@ test("a later refresh can resolve the command without a second PUT or another ap
   assert.equal(status.id, job.id);
   assert.deepEqual(writer.progress(), { phase: "submitted", target: approved.target, id: status.id });
   assert.equal(calls.filter(c => c.method === "PUT" && c.key === "channel.json").length, 1);
+});
+
+test("restart retains only the interrupted command ID and reconciles it without replay", async t => {
+  const { site, root, authors, behavior, calls, origin } = await setup(t);
+  const data = directory(join(root, "settings"));
+  const reopen = (config = authors[0], dir = site.dir) => publisher({ ...site, data, dir }, config);
+  const initial = reopen();
+  const approval = await review(initial);
+  behavior.disconnect = key => {
+    if (key !== "channel.json") return false;
+    behavior.failRead = name => name === key;
+    return true;
+  };
+  initial.confirm(approval);
+  const job = await initial.settled();
+  assert.equal(job.error, "blog_deploy_uncertain");
+  await initial.close();
+  const offset = calls.length;
+  const reopened = reopen();
+  assert.deepEqual(reopened.progress(), job);
+  assert.equal(calls.length, offset);
+  assert.throws(() => reopened.confirm(approval), /publish_changed/);
+  await assert.rejects(reopened.status(), /blog_deploy_network/);
+  assert.deepEqual(reopened.progress(), job);
+  const file = readdirSync(data).find(name => name.startsWith("submission-"));
+  assert.equal(JSON.parse(readFileSync(join(data, file))), job.id);
+  assert.equal(reopen(authors[1]).progress().phase, "idle");
+  assert.equal(reopen({ ...authors[0], channel: "unrelated" }).progress().phase, "idle");
+  assert.equal(reopen({ ...authors[0], endpoint: "https://example.invalid/" }).progress().phase, "idle");
+  assert.equal(reopen(authors[0], join(root, "other-site")).progress().phase, "idle");
+  delete behavior.failRead;
+  const pending = await reopened.status();
+  assert.equal(pending.state, "pending");
+  assert.equal(pending.id, job.id);
+  assert.equal(reopened.progress().phase, "submitted");
+  assert.ok(calls.slice(offset).every(c => c.method === "GET"));
+  assert.equal((await origin.poll()).state, "verified");
+  assert.equal((await reopened.status()).state, "verified");
+  assert.equal(reopen().progress().phase, "idle");
+  assert.equal(calls.filter(c => c.method === "PUT" && c.key === "channel.json").length, 1);
+});
+
+test("an interruption after the write but before its response is recoverable from disk", async t => {
+  const { site, root, authors, behavior, origin, calls } = await setup(t);
+  const desktop = { ...site, data: directory(join(root, "settings")) };
+  const writer = publisher(desktop, authors[0]);
+  let reopened;
+  behavior.disconnect = key => {
+    if (key !== "channel.json") return false;
+    reopened = publisher(desktop, authors[0]);
+    return true;
+  };
+  writer.confirm(await review(writer));
+  const sent = await writer.settled();
+  assert.equal(sent.phase, "submitted");
+  assert.deepEqual(reopened.progress(), { phase: "error", error: "blog_deploy_uncertain", id: sent.id });
+  await origin.poll();
+  const offset = calls.length;
+  assert.equal((await reopened.status()).state, "verified");
+  assert.equal(reopened.progress().phase, "submitted");
+  assert.ok(calls.slice(offset).every(c => c.method === "GET"));
+});
+
+test("another author's receipt cannot resolve an interrupted command across restarts", async t => {
+  const { site, root, authors, behavior, origin, other, calls, dir } = await setup(t);
+  const desktop = { ...site, data: directory(join(root, "settings")) };
+  const reopen = () => publisher(desktop, authors[0]);
+  const writer = reopen();
+  const mine = await review(writer);
+  behavior.failWrite = key => key === "channel.json";
+  writer.confirm(mine);
+  const job = await writer.settled();
+  assert.equal(job.error, "blog_deploy_uncertain");
+  await writer.close();
+  delete behavior.failWrite;
+  other.confirm(await review(other));
+  const theirs = await other.settled();
+  assert.equal(theirs.target, mine.target);
+  assert.notEqual(theirs.id, job.id);
+  await origin.poll();
+  const offset = calls.length;
+  const reopened = reopen();
+  assert.equal((await reopened.status()).id, theirs.id);
+  assert.deepEqual(reopened.progress(), job);
+  assert.throws(() => reopened.confirm(mine), /publish_changed/);
+  assert.deepEqual(reopen().progress(), job);
+  writeFileSync(join(dir, "dist/index.html"), "new content");
+  const fresh = await review(reopened);
+  assert.notEqual(fresh.confirmationId, mine.confirmationId);
+  assert.ok(calls.slice(offset).every(c => c.method === "GET"));
+  reopened.confirm(fresh);
+  assert.equal((await reopened.settled()).phase, "submitted");
+  assert.equal(reopen().progress().phase, "idle");
+  assert.equal(calls.filter(c => c.method === "PUT" && c.key === "channel.json").length, 3);
+});
+
+test("damaged recovery data blocks a new release and a late read cannot erase another attempt", async t => {
+  const { site, root, authors, calls, behavior } = await setup(t);
+  const data = directory(join(root, "profile"));
+  const reopen = () => publisher({ ...site, data }, authors[0]);
+  const writer = reopen();
+  behavior.disconnect = key => {
+    if (key !== "channel.json") return false;
+    behavior.failRead = name => name === key;
+    return true;
+  };
+  writer.confirm(await review(writer));
+  const result = await writer.settled();
+  const record = join(data, readdirSync(data).find(name => name.startsWith("submission-")));
+  const late = reopen();
+  delete behavior.failRead;
+  const otherId = "f".repeat(64);
+  writeFileSync(record, JSON.stringify(otherId));
+  assert.equal((await late.status()).id, result.id);
+  assert.equal(reopen().progress().id, otherId);
+  writeFileSync(record, JSON.stringify({ approval: "invalid" }));
+  const damaged = reopen();
+  const offset = calls.length;
+  await assert.rejects(damaged.status(), /blog_deploy_invalid/);
+  damaged.prepare({ external: true });
+  assert.equal((await damaged.settled()).error, "blog_deploy_invalid");
+  assert.equal(calls.length, offset);
 });
 
 test("an unchanged channel after a submission failure requires fresh approval", async t => {

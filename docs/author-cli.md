@@ -73,3 +73,5 @@ node standalone/deploy/author.mjs status $profilePath --github-cli
 错误以 `phase: "error"` 和简短错误码返回，退出码为 1。网络超时或进程中断后先查询状态，避免在提交结果尚不明确时重复发布。
 
 最终提交响应丢失时，作者端会先只读核对通道。若返回 `blog_deploy_uncertain`，保留错误中的 `id`，运行上面的 `status` 命令。只有完整 `id` 相同，才能把通道结果归到这次提交。另一位作者也可能交付同一个 `target`。指令匹配后仍要核对服务器回执。不要重复使用已消耗的 `approval`。
+
+如果进程在最终提交期间退出，使用相同配置目录、作者、站点和通道运行 `status`。有待核对记录时，结果中的 `submission.id` 是本机保存的指令编号，`submission.matches` 表示本次查询的通道指令是否一致。值为 `false` 时，通道的 `verified` 不能证明本次提交成功。匹配后会清除待核对记录，查询不会重发指令。

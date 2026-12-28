@@ -68,14 +68,19 @@ async function collectionPaths(config, data) {
   return { format: 1, current, paths };
 }
 
-// A one-use local review is the only handoff between processes. Never persist
-// credentials, private source metadata or signed release instructions here.
+// Only the one-use local review can authorize a write. Recovery IDs are
+// for comparison only and never stand in for an approval.
 export async function runAuthor({ action, approve, files }, config, data, workerFactory = fileWorker) {
   const { authorProfile, sourceDir: dir } = config;
   if (!isDigest(authorProfile) || !config.store || !config.sourceGuard?.upstream || config.protectArticles !== true)
     invalid();
   const recordName = "author-review-" + fingerprint([config.endpoint, config.channel]) + ".json";
-  if (action === "status") return publisher({ data }, config).status();
+  if (action === "status") {
+    const writer = publisher({ data }, config);
+    const { id } = writer.progress();
+    const status = await writer.status();
+    return id ? { ...status, submission: { id, matches: id === status.id } } : status;
+  }
   if (action === "collections") return collectionPaths(config, data);
   if (action === "publish") validate(jsonFile(data, recordName), approve);
   else if (action !== "review") invalid();

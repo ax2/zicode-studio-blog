@@ -175,6 +175,7 @@ test("a rate-limited read after a lost push returns only the command ID for late
   await assert.rejects(run("publish", review.approval), /publish_changed/);
   const pending = await run("status");
   assert.equal(pending.id, id);
+  assert.deepEqual(pending.submission, { id, matches: true });
   assert.equal(pending.state, "pending");
   assert.ok(relay.calls.slice(offset).every(c => c.method === "GET"));
 });
