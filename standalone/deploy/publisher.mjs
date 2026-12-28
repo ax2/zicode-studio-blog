@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createPublicKey, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { compareFiles, digest, fail, jsonFile, resolveFile, writeJson } from "../files.mjs";
+import { compareFiles, digest, fail, fingerprint, jsonFile, resolveFile, writeJson } from "../files.mjs";
 import { isDigest, releaseSnapshot } from "./manifest.mjs";
 import { command, envelope, parallel, publicStatus, readManifest, remoteStatus, validity } from "./protocol.mjs";
 import { writeOnce } from "./storage.mjs";
@@ -65,14 +65,32 @@ export function publisher(site, config) {
   // Pin the high-water mark per workstation. Do not present an earlier signed
   // receipt as current if a cache or a restored bucket goes backwards.
   const checkpoint = "delivery-" + digest(JSON.stringify([config.endpoint, channel])) + ".json";
-  let seen, unreadable = false;
+  let seen, submission, unreadable = false;
   if (online && site.data) {
     try {
       seen = jsonFile(site.data, checkpoint);
       if (seen !== undefined && (!Number.isSafeInteger(seen?.sequence) || seen.sequence < 0 ||
           typeof seen.acknowledged !== "boolean" || (seen.sequence ? !isDigest(seen.id) : seen.id !== null)))
         unreadable = true;
+      // A profile directory can hold multiple authors or sites. Only the
+      // command digest is persisted, never a reusable approval or envelope.
+      const author = createPublicKey(config.signingKey).export({ type: "spki", format: "pem" });
+      submission = "submission-" + fingerprint([config.endpoint, channel, config.sourceDir ?? site.dir, author]) + ".json";
+      const id = jsonFile(site.data, submission, null);
+      if (id !== null) {
+        if (!isDigest(id)) fail("blog_deploy_invalid");
+        progress = { phase: "error", error: "blog_deploy_uncertain", id };
+      }
     } catch { unreadable = true; }
+  }
+  function forgetSubmission(id) {
+    if (!submission) return;
+    try {
+      // A delayed status request must not clear a newer attempt.
+      if (jsonFile(site.data, submission) === id) writeJson(site.data, submission, null);
+    } catch {
+      // A leftover digest can safely be rechecked on the next launch.
+    }
   }
   function remember({ sequence, id, state }) {
     const acknowledged = state === "verified" || state === "rejected";
@@ -189,10 +207,19 @@ export function publisher(site, config) {
         operation: rollbackId ? "rollback" : "publish", issued, expires: issued + validity,
       });
       const id = digest(body);
+      // Record the ID before the only write that can expose this release.
+      // A process exit while the server is replying must also be recoverable.
+      if (submission) writeJson(site.data, submission, id);
       progress = { phase: "submitting", id };
-      await submitCommand(config, base, body, id, prepared, signal);
+      try {
+        await submitCommand(config, base, body, id, prepared, signal);
+      } catch (error) {
+        if (error.message !== "blog_deploy_uncertain") forgetSubmission(id);
+        throw error;
+      }
       // A concurrent receipt refresh may already have acknowledged this command.
       if (seen?.id !== id) remember({ sequence: base.sequence + 1, id, state: "pending" });
+      forgetSubmission(id);
       return { phase: "submitted", target, id };
     });
   }
@@ -223,8 +250,10 @@ export function publisher(site, config) {
     async status() {
       if (!online) return { state: "offline" };
       const latest = await status(AbortSignal.timeout(30000));
-      if (progress.error === "blog_deploy_uncertain" && progress.id === latest.id)
+      if (progress.error === "blog_deploy_uncertain" && progress.id === latest.id) {
+        forgetSubmission(latest.id);
         progress = { phase: "submitted", target: latest.version, id: latest.id };
+      }
       return publicStatus(latest);
     },
     async close() {
