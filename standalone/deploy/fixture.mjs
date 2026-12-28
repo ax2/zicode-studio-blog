@@ -42,6 +42,7 @@ export async function fixture(root, tls = localCertificate(root)) {
       return finish(412);
     objects.set(key, bytes);
     if (behavior.disconnect?.(key)) return res.destroy();
+    if (key === "channel.json" && behavior.channelResponse) return finish(behavior.channelResponse);
     finish(200);
   }), 0, "https");
 

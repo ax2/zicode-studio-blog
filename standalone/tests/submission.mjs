@@ -62,6 +62,93 @@ test("lost GitHub responses on creation, fast-forward and rollback never replay 
   }
 });
 
+function expireOnCommit(t, behavior, expireRead = false) {
+  const upload = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", ms => {
+    if (ms === 30 * 60 * 1000) return upload.signal;
+    if (expireRead && ms === 30000) return AbortSignal.abort(new DOMException("read deadline", "TimeoutError"));
+    return timeout(ms);
+  });
+  behavior.disconnect = key => {
+    if (key !== "channel.json") return false;
+    upload.abort(new DOMException("upload deadline", "TimeoutError"));
+    return true;
+  };
+  return upload.signal;
+}
+
+test("the submission deadline cannot consume the independent readback budget", async t => {
+  const { writer, calls, behavior, origin } = await setup(t);
+  const approved = await review(writer);
+  const upload = expireOnCommit(t, behavior);
+  writer.confirm(approved);
+  const job = await writer.settled();
+  t.mock.restoreAll();
+  assert.equal(upload.aborted, true);
+  assert.equal(job.phase, "submitted", job.error);
+  assert.deepEqual(calls.filter(c => c.key === "channel.json").map(c => c.method), ["GET", "GET", "PUT", "GET"]);
+  assert.equal((await writer.status()).state, "pending");
+  assert.equal((await origin.poll()).state, "verified");
+});
+
+test("a timed-out upload and verification keep the command ID for a read-only refresh", async t => {
+  const { writer, calls, behavior } = await setup(t);
+  const approved = await review(writer);
+  expireOnCommit(t, behavior, true);
+  writer.confirm(approved);
+  const job = await writer.settled();
+  assert.equal(job.error, "blog_deploy_uncertain");
+  assert.match(job.id, /^[a-f0-9]{64}$/);
+  t.mock.restoreAll();
+  assert.throws(() => writer.confirm(approved), /blog_publish_changed/);
+  assert.equal((await writer.status()).id, job.id);
+  assert.equal(writer.progress().phase, "submitted");
+  assert.equal(calls.filter(c => c.method === "PUT" && c.key === "channel.json").length, 1);
+});
+
+test("an incomplete success response for the branch is resolved only by reading the signed command", async t => {
+  const { writer, calls, behavior } = await setup(t, githubFixture);
+  behavior.incomplete = true;
+  writer.confirm(await review(writer));
+  const job = await writer.settled();
+  assert.equal(job.phase, "submitted", job.error);
+  const final = calls.findIndex(c => c.path === "/git/refs");
+  assert.ok(final > 0 && final < calls.length - 1);
+  assert.ok(calls.slice(final + 1).every(c => c.method === "GET"));
+  assert.equal((await writer.status()).id, job.id);
+});
+
+test("a nonstandard success from object storage also needs a signed readback", async t => {
+  const { writer, behavior, calls } = await setup(t);
+  behavior.channelResponse = 204;
+  writer.confirm(await review(writer));
+  const job = await writer.settled();
+  assert.equal(job.phase, "submitted", job.error);
+  assert.deepEqual(calls.filter(c => c.key === "channel.json").map(c => c.method), ["GET", "GET", "PUT", "GET"]);
+  assert.equal((await writer.status()).id, job.id);
+});
+
+test("untrusted readback cannot confirm a command or discard the ID needed to check later", async t => {
+  const { writer, behavior, objects, calls } = await setup(t);
+  let original;
+  behavior.disconnect = key => {
+    if (key !== "channel.json") return false;
+    original = objects.get(key);
+    objects.set(key, Buffer.from("{}"));
+    return true;
+  };
+  writer.confirm(await review(writer));
+  const job = await writer.settled();
+  assert.equal(job.error, "blog_deploy_uncertain");
+  await assert.rejects(writer.status(), /blog_deploy_invalid/);
+  assert.equal(writer.progress().phase, "error");
+  objects.set("channel.json", original);
+  assert.equal((await writer.status()).id, job.id);
+  assert.equal(writer.progress().phase, "submitted");
+  assert.equal(calls.filter(c => c.method === "PUT" && c.key === "channel.json").length, 1);
+});
+
 test("a different author's signed command for identical output cannot settle a lost response", async t => {
   const { writer, other, authors, origin } = await setup(t);
   const mine = await review(writer);
@@ -76,11 +163,34 @@ test("a different author's signed command for identical output cannot settle a l
     throw Error("blog_deploy_uncertain");
   };
   writer.confirm(mine);
-  assert.equal((await writer.settled()).error, "blog_publish_changed");
+  const conflict = await writer.settled();
+  assert.equal(conflict.error, "blog_publish_changed");
+  assert.match(conflict.id, /^[a-f0-9]{64}$/);
+  assert.notEqual(conflict.id, other.progress().id);
   assert.throws(() => writer.confirm(mine), /blog_publish_changed/);
   assert.equal((await origin.poll()).current, theirs.target);
   assert.equal((await writer.status()).id, other.progress().id);
   assert.equal(writer.progress().phase, "error");
+});
+
+test("an early receipt cannot be downgraded while the final response is recovering", async t => {
+  const { writer, authors, origin } = await setup(t);
+  const store = authors[0].store;
+  const write = store.write;
+  let receipt;
+  store.write = async (key, ...args) => {
+    const result = await write(key, ...args);
+    if (key !== "channel.json") return result;
+    await origin.poll();
+    receipt = await writer.status();
+    throw Error("blog_deploy_uncertain");
+  };
+  writer.confirm(await review(writer));
+  const result = await writer.settled();
+  assert.equal(result.phase, "submitted", result.error);
+  assert.equal(receipt.state, "verified");
+  assert.equal(receipt.id, result.id);
+  assert.equal((await writer.status()).state, "verified");
 });
 
 test("a later refresh can resolve the command without a second PUT or another approval", async t => {

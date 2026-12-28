@@ -100,6 +100,7 @@ export async function githubFixture(root, tls = localCertificate(root), channel 
           return finish(422);
         git(["update-ref", ref, data.sha, old || "0".repeat(40)]);
         if (behavior.disconnect) return res.destroy();
+        if (behavior.incomplete) return finish(old ? 200 : 201, Buffer.from('{"ref":'));
         return finish(old ? 200 : 201, reference(data.sha));
       }
       if (path === "/deployments" && !write) {

@@ -156,13 +156,12 @@ test("external review and one-use approval work with the real worker, local GitH
   assert.equal(identical.approval, undefined);
 });
 
-test("an unreadable final push returns only the command ID for later author status checks", async t => {
-  const { run, relay, config } = await scenario(t);
+test("a rate-limited read after a lost push returns only the command ID for later author status checks", async t => {
+  const { run, relay } = await scenario(t);
   const review = await run("review");
-  const read = config.store.read;
   relay.behavior.disconnect = true;
   relay.behavior.beforeCommit = () => {
-    config.store.read = async () => { throw Error("blog_deploy_network"); };
+    relay.behavior.limited = true;
   };
   let id;
   await assert.rejects(run("publish", review.approval), error => {
@@ -171,7 +170,7 @@ test("an unreadable final push returns only the command ID for later author stat
     id = error.id;
     return true;
   });
-  config.store.read = read;
+  delete relay.behavior.limited;
   const offset = relay.calls.length;
   await assert.rejects(run("publish", review.approval), /publish_changed/);
   const pending = await run("status");

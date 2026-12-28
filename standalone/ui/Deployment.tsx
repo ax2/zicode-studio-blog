@@ -143,11 +143,15 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
   const online = channel.online;
   const pending = status?.state === "pending";
   const active = ["scanning", "uploading", "submitting"].includes(job.phase);
+  const uncertain = job.phase === "error" && job.error === "blog_deploy_uncertain";
+  const localId = job.phase === "error" || job.phase === "submitted" ? job.id : undefined;
+  const different = !!(localId && status?.id && localId !== status.id);
+  const showReceipt = !active && !uncertain && !different;
   const disabled = blocked || active || requesting || pending || (online && !status);
   const review = job.phase === "review" ? job : null;
   async function request(action: string, fields: Partial<Action> = {}) {
     const id = ++generation.current;
-    let unresolved: Exclude<Job, Review> | undefined;
+    let submission: Exclude<Job, Review> | undefined;
     setRequesting(true);
     setError("");
     try {
@@ -156,18 +160,21 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
       setJob(typeof answer === "boolean" ? { phase: "idle" } : answer);
       if (online && typeof answer !== "boolean" &&
           !["scanning", "uploading", "submitting"].includes(answer.phase)) {
-        if (answer.phase === "error" && answer.error === "blog_deploy_uncertain") unresolved = answer;
-        if (answer.phase === "submitted" || unresolved) setStatus(undefined);
+        if (answer.phase === "submitted" || answer.phase === "error") {
+          submission = answer;
+          setStatus(undefined);
+        }
         const value = await invoke<Status>({ action: "deploymentStatus", site });
         if (generation.current !== id) return;
         setStatus(value);
-        if (unresolved?.id && value.id === unresolved.id) setJob({ phase: "submitted" });
+        if (submission?.error === "blog_deploy_uncertain" && submission.id && value.id === submission.id)
+          setJob({ phase: "submitted", id: value.id });
       }
       return generation.current === id;
     } catch (reason) {
       if (id === generation.current) {
         setError(reason instanceof Error ? reason.message : l("读取失败", "Read failed"));
-        setJob(unresolved ?? { phase: "idle" });
+        setJob(submission ?? { phase: "idle" });
         setStatus(undefined);
       }
     } finally {
@@ -186,17 +193,21 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
   }, [active, pending, requesting, job]);
 
   const headline = !online ? l("本机预检", "Local preflight") : active ? l("处理中", "In progress") :
+    uncertain ? l("本次提交待核对", "Submission unconfirmed") : different ? l("通道已更新", "Channel changed") :
     !status ? l("待核对", "Checking") : pending ? l("等待服务器回执", "Awaiting receipt") :
       status.state === "empty" ? l("尚未交付", "No release yet") :
       status.state === "verified" ? l("服务器已核验", "Server verified") : l("未切换", "Not activated");
   return <section className="live-card deployment">
     <div className="live-heading"><Icon name="publish" size={20} /><h2>{l("服务器拉取", "Server pull")}</h2>
-      <span className={"live-badge" + (status?.state === "verified" ? " active" : "")}>{headline}</span></div>
+      <span className={"live-badge" + (showReceipt && status?.state === "verified" ? " active" : "")}>{headline}</span></div>
     {online ? <>
       <p className="relay-target"><code>{channel.host} / {channel.channel}</code></p>
       {status?.current && <p>{l("当前版本", "Current")} <code title={status.current}>{short(status.current)}</code>
         {status.at && <> · {time(status.at)}</>}</p>}
-      {!active && status?.state === "verified" && <p role="status">{(status.checks ?? 1) > 1
+      {localId && (uncertain || different) && <p>{l("本次指令", "Your command")} <code title={localId}>{short(localId)}</code>
+        {different && <> · {l("通道指令", "Channel command")} <code title={status?.id}>{short(status?.id)}</code></>}</p>}
+      {different && job.phase === "submitted" && <p role="status">{l("当前通道显示的是另一条指令。", "The channel shows a different command.")}</p>}
+      {showReceipt && status?.state === "verified" && <p role="status">{(status.checks ?? 1) > 1
         ? status.probe === "https"
           ? l(`文件校验通过，已从站点 HTTPS 地址回读首页等 ${status.checks} 项。`,
             `Files verified. Checked ${status.checks} paths over HTTPS, including the homepage.`)
@@ -205,10 +216,11 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
         : status.probe === "https" ?
         l("文件校验和站点 HTTPS 首页回读通过。", "Files and public HTTPS homepage verified.") :
         l("文件和服务器本机首页核验通过，公网访问尚未确认。", "Files and server-local homepage verified. Public access is unconfirmed.")}</p>}
-      {pending && <p role="status">{l("目标", "Target")} <code>{short(status.version)}</code> ·
+      {pending && !showReceipt && <p role="status">{l("通道内的指令仍在等待服务器回执。", "The channel command is awaiting a receipt.")}</p>}
+      {pending && showReceipt && <p role="status">{l("目标", "Target")} <code>{short(status.version)}</code> ·
         {status.expires && status.expires < Date.now() ? l(" 指令已过期，等待服务器返回处理结果。", " Expired. Waiting for the receiver to acknowledge.") :
           l(" 已交付，可关闭编辑器。服务器核验后会返回结果。", " Delivered. You can close the editor while the server verifies.")}</p>}
-      {status?.error && <p role="alert">{status.failedCheck
+      {status?.error && <p role="alert">{!showReceipt && l("通道指令未通过核验。", "The channel command was rejected. ")}{status.failedCheck
         ? l(`第 ${status.failedCheck} 项回读失败（首页为第 1 项）。`, `Check ${status.failedCheck} failed (homepage first). `) : ""}
         {explain(status.error)}</p>}
     </> : <p>{l("先检查静态文件和排除项。未配置 HTTPS 中转，本机不会上传文件。", "Review static files and exclusions. No HTTPS relay configured. No uploads.")}</p>}
@@ -229,7 +241,7 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
       {job.phase !== "submitting" && <button className="text-btn" onClick={() => void request("cancelDeployment")}>{l("取消", "Cancel")}</button>}
     </div>}
     {job.phase === "error" && job.error && <p role="alert">
-      {job.error === "blog_deploy_uncertain" && status?.id && job.id !== status.id &&
+      {different &&
         l("当前通道显示的是另一条指令。", "The channel shows a different command. ")}
       {explain(job.error)}
     </p>}

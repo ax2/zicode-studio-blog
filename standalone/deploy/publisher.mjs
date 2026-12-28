@@ -24,12 +24,17 @@ async function submitCommand(config, base, body, id, prepared, signal) {
     if (error.message !== "blog_deploy_uncertain") throw error;
     uncertain = true;
   }
-  const read = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+  // The upload deadline may have caused the lost response. No more writes
+  // are permitted here, but the final read still needs its own short budget.
+  const read = AbortSignal.timeout(30000);
   let current;
   try {
     current = await command(config, read);
+    read.throwIfAborted();
   } catch (error) {
-    if (uncertain && (read.aborted || error.message === "blog_deploy_network")) fail("blog_deploy_uncertain");
+    // Even an unreadable or untrusted response cannot disprove a commit.
+    // Preserve its ID. A later status request must validate everything again.
+    if (uncertain) fail("blog_deploy_uncertain");
     throw error;
   }
   if (current?.id === id) return;
@@ -96,8 +101,10 @@ export function publisher(site, config) {
     const done = Promise.resolve().then(() => work(signal)).then(result => {
       progress = result;
     }, error => {
-      const code = errorCode(signal.aborted ? signal.reason : error);
-      progress = { phase: "error", error: code, ...(code === "blog_deploy_uncertain" && { id: progress.id }) };
+      const final = progress.phase === "submitting" &&
+        (error?.message === "blog_deploy_uncertain" || error?.message === "blog_publish_changed");
+      const code = errorCode(signal.aborted && !final ? signal.reason : error);
+      progress = { phase: "error", error: code, ...(final && { id: progress.id }) };
     }).finally(() => { task = null; });
     task = { controller, done };
     return progress;

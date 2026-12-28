@@ -75,6 +75,7 @@ export function storage({ endpoint, channel, region, ca, credentials, role }) {
       try {
         result = await exchange(url, { method, headers: Object.fromEntries(signed.headers), signal, ca, max, body });
       } catch (error) {
+        if (put && key === "channel.json" && error.message === "blog_pull_mismatch") fail("blog_deploy_uncertain");
         if (error.message !== "blog_deploy_network") throw error;
       }
       const status = result?.status;
@@ -91,7 +92,8 @@ export function storage({ endpoint, channel, region, ca, credentials, role }) {
       // Resolve a lost channel response by reading the signed command. Repeating
       // the PUT here would hide the uncertain result from the publisher.
       if (put && key === "channel.json")
-        fail(!status || status >= 500 ? "blog_deploy_uncertain" : "blog_deploy_network");
+        fail(!status || (status >= 200 && status < 300) || status === 408 || status >= 500
+          ? "blog_deploy_uncertain" : "blog_deploy_network");
       if (status && status < 500 && status !== 429) fail("blog_deploy_network");
       if (i < 2) await delay(250 * (i + 1), null, { signal });
     }
