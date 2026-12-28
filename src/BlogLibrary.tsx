@@ -31,7 +31,7 @@ const filters = (): [Filter, SymbolName, string][] => [
   ["articles", "articles", t("All articles")],
   ["draft", "draft", t("Drafts")],
   ["star", "star", t("Featured")],
-  ["changes", "sync", t("Changes")],
+  ["changes", "sync", t("Pending changes")],
 ];
 export function sectionName(filter: Filter) {
   return filters().find(item => item[0] === filter)![2];
@@ -106,7 +106,7 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
     <header><h2>{sectionName(view.filter)}</h2><small>{paths.length}</small>
       <label className="icon-btn sort" title={t("Sort")}><Icon name="sort" size={19} />
         <select aria-label={t("Sort articles")} value={order} onChange={e => setOrder(e.target.value)}>
-          <option value="new">{t("Newest first")}</option><option value="old">{t("Oldest first")}</option>
+          <option value="new">{t("Newest posts first")}</option><option value="old">{t("Oldest first")}</option>
           <option value="name">{t("Title")}</option>
         </select>
       </label>
@@ -124,10 +124,10 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
         const featured = recommended(model, path);
         return <button className="entry" key={path} disabled={model.busy} aria-label={item?.title || path} aria-current={selected ? "page" : undefined}
           onClick={() => view.openArticle(path)} title={path}>
-          <strong>{dirty && selected && <i className="dirty-dot" aria-label={t("Unsaved changes")} />}{item?.title || path}</strong>
+          <strong>{dirty && selected && <i className="dirty-dot" role="img" aria-label={t("Unsaved changes")} />}{item?.title || path}</strong>
           <span className="excerpt">{item?.description || (item?.title ? path : "")}</span>
           <span className="entry-foot"><time>{item?.pubDate?.slice(0, 10) || "—"}</time>
-            {item?.offline ? <em role="img" aria-label={t("Article marked offline in source")}>{t("Offline")}</em> : item?.draft ? <em role="img" aria-label={t("Draft article")} className="draft-chip">{t("Draft")}</em> :
+            {item?.offline ? <em role="img" aria-label={t("Article marked offline in source")}>{t("Offline article")}</em> : item?.draft ? <em role="img" aria-label={t("Draft article")} className="draft-chip">{t("Draft")}</em> :
               item && site?.framework === "astro" && item.tags?.some(tag => tag.trim() === "私密") ? <em>{t("Private")}</em> :
               item?.categories?.[0] && <span>{item.categories[0]}</span>}
             <span className="blog-article-statuses">

@@ -31,7 +31,8 @@ function fixture(framework: "astro" | "hugo" = "astro") {
     if (request.action === "read") return disk[request.path!];
     if (request.action === "save") {
       expect(request.expected).toBe(disk[request.path!]);
-      return disk[request.path!] = request.text!;
+      disk[request.path!] = request.text!;
+      return request.text;
     }
     throw Error("Unexpected call " + request.action);
   }) as Invoke;
@@ -53,7 +54,7 @@ it.each(["astro", "hugo"] as const)("shares the %s library, draft, focus and pre
   expect(articles()).toEqual(["a.md"]);
   fireEvent.click(button("Featured 1"));
   expect(articles()).toEqual(["b.md"]);
-  fireEvent.click(button("Changes 1"));
+  fireEvent.click(button("Pending changes 1"));
   expect(articles()).toEqual(["a.md"]);
   fireEvent.click(button("All articles 2"));
   fireEvent.change(view.getByRole("searchbox"), { target: { value: "travel" } });

@@ -96,9 +96,9 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
     if (!isolated && model.publishing && model.librarySettings) {
       setPanel("settings");
       setMobile("editor");
-      setFocus(false);
+      model.setShowArticleList(true);
     }
-  }, [isolated, model.publishing, model.librarySettings]);
+  }, [isolated, model.publishing, model.librarySettings, model.setShowArticleList]);
   useEffect(() => {
     if (!site || !root || busy || panel !== "editor" || lastSite.current === siteKey) return;
     if (lastSite.current) setFilter("articles");
@@ -110,7 +110,7 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
       if (last && site.paths.includes(last)) model.open(last);
       else if (site.catalog[newest]?.pubDate || site.paths.length === 1) model.open(newest);
     }
-  }, [site, busy, edit, root, siteKey, panel, recent]);
+  }, [site, busy, edit, root, siteKey, panel, recent, model.open]);
   useEffect(() => {
     if (root && edit?.path) recent?.remember(root, edit.path);
   }, [root, edit?.path, recent]);
@@ -118,7 +118,7 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
     if (!status || ![t("Article saved locally"), t("Homepage recommendations updated")].includes(status)) return;
     const timer = setTimeout(() => model.setStatus(""), 2800);
     return () => clearTimeout(timer);
-  }, [status]);
+  }, [status, model.setStatus]);
   useEffect(() => {
     function keys(event: KeyboardEvent) {
       if (event.isComposing || event.defaultPrevented || area.current?.querySelector("dialog[open]")) return;

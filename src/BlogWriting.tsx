@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useState, type ComponentType } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { applyMarkdownTextareaEdit, insertMarkdownBlock, t } from "@zicode/studio-sdk";
 import type { BlogWorkspace } from "./index";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
@@ -63,27 +63,34 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
 }) {
   const { site, busy, article, edit, preview, dirty, recovery, recoveryError, run, save, field, conflict } = model;
   const [properties, setProperties] = useState(false);
-  const [missingCover, setMissingCover] = useState(false);
+  const [failedCover, setFailedCover] = useState<string>();
   const [header, setHeader] = useState(true);
   const [picker, setPicker] = useState<{ kind: "body" | "cover"; start: number; end: number }>();
   const formId = useId();
   const original = edit?.original;
   const path = edit?.path;
+  const { editorView, siteKey } = model;
+  const opened = useRef<{ siteKey: string; path?: string } | null>(null);
   const ImagePicker = media?.ImagePicker;
   const cover = media?.asset(model.root, article?.heroImage ?? site?.catalog?.[path ?? ""]?.heroImage);
   useLayoutEffect(() => {
+    // A save can change the original text without switching documents.
+    if (opened.current?.siteKey === siteKey && opened.current.path === path) return;
+    opened.current = { siteKey, path };
     setProperties(original === null);
     setPicker(undefined);
     setHeader(true);
-    if (model.editorView.current) model.editorView.current.scrollTop = 0;
-  }, [model.siteKey, path]);
-  useEffect(() => setMissingCover(false), [cover]);
+    if (editorView.current) editorView.current.scrollTop = 0;
+  }, [editorView, siteKey, path, original]);
+  useEffect(() => {
+    if (failedCover && failedCover !== cover) setFailedCover(undefined);
+  }, [cover, failedCover]);
 
   if (!article || !edit || !site) return <div className="editor empty">
     {busy ? <p role="status">{t("Loading article…")}</p> : <>
       <Icon name="book" size={38} />
       <h2>{site?.paths.length ? t("Choose an article") : t("Write your first article")}</h2>
-      <button className="btn primary" disabled={!model.root} onClick={view.create}><Icon name="add" />{t("Start writing")}</button>
+      <button className="btn primary" disabled={!model.root} onClick={view.create}><Icon name="add" />{t("Start an article")}</button>
     </>}
   </div>;
   const count = article.body.replace(/\s/g, "").length;
@@ -115,8 +122,8 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
           <button className="btn" type="button" disabled={busy} onClick={model.restore}>{t("Restore local copy")}</button>
         </div>}
         {recoveryError && <p role="status">{t("Local recovery storage is unavailable.")}</p>}
-        {!preview && !focus && cover && !missingCover && header &&
-          <figure className="cover"><img src={cover} alt="" onError={() => setMissingCover(true)} />
+        {!preview && !focus && cover && failedCover !== cover && header &&
+          <figure className="cover"><img key={cover} src={cover} alt="" onError={() => setFailedCover(cover)} />
             <button className="icon-btn" type="button" onClick={() => setHeader(false)}
               aria-label={t("Hide cover")} title={t("Hide cover")}><Icon name="close" size={16} /></button>
           </figure>}
