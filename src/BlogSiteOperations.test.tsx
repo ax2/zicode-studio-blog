@@ -37,10 +37,11 @@ it.each([
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
-  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+  fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   fireEvent.click(await view.findByText("Publish this build to a folder"));
   await view.findByText("Confirm local publication");
-  fireEvent.click(view.getByText("Choose blog folder"));
+  fireEvent.click(view.getByRole("button", { name: "Choose blog folder" }));
   await view.findByText("new.md");
   expect(view.queryAllByText("Site details")).toHaveLength(1);
   expect(view.queryByText("original-destination")).toBeNull();
@@ -70,10 +71,11 @@ it("keeps the current preview on picker cancellation but drops late replies afte
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith({ action: "hugoBuildStatus", site: firstSite.root }));
   fireEvent.click(view.getByText("Site preview"));
   await view.findByText("Close site preview");
-  const picker = view.getByText("Choose blog folder") as HTMLButtonElement;
+  const picker = view.getByRole("button", { name: "Choose blog folder" }) as HTMLButtonElement;
   fireEvent.click(picker);
   await waitFor(() => expect(picker.disabled).toBe(false));
   expect(view.getByText("Close site preview")).toBeTruthy();
@@ -103,7 +105,8 @@ it("ignores an initial status reply that arrives after the user completed a newe
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
-  fireEvent.click(await view.findByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+  fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith({ action: "hugoBuildStatus", site: firstSite.root }));
   fireEvent.click(view.getByText("Choose Hugo and review build"));
   fireEvent.click(await view.findByText("Confirm local build"));
@@ -147,13 +150,16 @@ it.each([
   const view = render(<Blog invoke={invoke as Invoke} />);
   fireEvent.click(await view.findByText("post.md"));
   const title = await view.findByLabelText("Title");
-  fireEvent.click(view.getByText("Site details"));
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
+  fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   fireEvent.click(await view.findByText(button));
   const confirm = await view.findByText("Confirm local publication") as HTMLButtonElement;
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   fireEvent.change(title, { target: { value: "Latest" } });
   expect(confirm.disabled).toBe(true);
   fireEvent.click(view.getByText("Save article"));
   await view.findByText(failList ? /Article saved locally · The article could not be read/ : "Article saved locally");
+  fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   expect(confirm.disabled).toBe(true);
   expect(view.getByRole("alert").textContent).toContain("The article or site changed");
   fireEvent.click(confirm);

@@ -37,7 +37,10 @@ it.each(["site", "build", "unmount"])("returns a late preview to the original ho
     try {
       view.rerender(next);
       fireEvent.click(view.getByRole("button", { name: t("Site preview") }));
-      await waitFor(() => expect(view.container.querySelector("iframe")?.src).toBe("http://127.0.0.1:42002/"));
+      // The iframe mounts before the effect calls showModal. Keep the dialog
+      // implementation installed until both have completed.
+      await waitFor(() => expect(view.container.querySelector("dialog")?.open).toBe(true));
+      expect(view.container.querySelector("iframe")?.src).toBe("http://127.0.0.1:42002/");
     } finally {
       if (showModal) Object.defineProperty(proto, "showModal", showModal);
       else Reflect.deleteProperty(proto, "showModal");

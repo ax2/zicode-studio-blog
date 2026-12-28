@@ -38,6 +38,7 @@ it.each(["astro", "hugo"] as const)("previews %s incoming references, then updat
   const initial = { ...files };
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByRole("button", { name: first }));
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   fireEvent.click(await view.findByText("Review incoming links before changing the address"));
   fireEvent.change(view.getByLabelText("New site path"), { target: { value: "/news/新址" } });
   fireEvent.click(view.getByText("Preview link changes"));

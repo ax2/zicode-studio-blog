@@ -1,27 +1,14 @@
-import { ArticlesConfigTab } from "./ArticlesConfigTab";
-import { ScheduledSync } from "./ScheduledSync";
-import { GitHubRelease } from "./GitHubRelease";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createStudioApp, type Invoke as StudioInvoke } from "@zicode/studio-sdk";
-import { t } from "@zicode/studio-sdk";
+import { createStudioApp, t, type Invoke as StudioInvoke } from "@zicode/studio-sdk";
 import { homepagePicks, type Article, type Framework } from "./article";
-import { BlogLinkCheck } from "./BlogLinkCheck";
 import { articleSnapshot, editor, type BlogEdit as Edit } from "./articleEdit";
-import { DraftCopy } from "./DraftCopy";
 import { revealSource } from "./reveal-source";
-import { BlogDraftPreview } from "./BlogDraftPreview";
-import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
-import { BlogSitePreview } from "./BlogSitePreview";
 import { readBlogDraft, retireBlogDraft, writeBlogDraft } from "./blogDraftRecovery";
-import { TagAliases } from "./TagAliases";
-import { IncomingLinks } from "./IncomingLinks";
-import { LocalSiteBuild } from "./LocalSiteBuild";
-import { LocalSitePublish } from "./LocalSitePublish";
-import { messageForError, type PullDivergence, readPullDivergence } from "./messages";
-import { ImageUsage } from "./ImageUsage";
-import { type DefaultHomepage, SiteDetails } from "./SiteDetails";
-import { SyncArticles } from "./SyncArticles";
+import { messageForError, type PullDivergence } from "./messages";
+import type { DefaultHomepage } from "./SiteDetails";
 import { bindCollection, currentSite, sameSite, siteIdentity } from "./siteIdentity";
+import { BlogWorkbench } from "./BlogWorkbench";
+import { DesktopTools, DesktopStart } from "./BlogDesktop";
 
 export type Site = {
   root: string | null;
@@ -31,6 +18,7 @@ export type Site = {
   nativeBuilder?: boolean;
   directAstro?: boolean;
   imageImport?: boolean;
+  imageUsage?: boolean;
   localReplica?: boolean;
   github?: boolean;
   repository?: string | null;
@@ -95,32 +83,6 @@ function normalizeSearch(value: string) {
   return value.normalize("NFKC").toLocaleLowerCase();
 }
 
-function ArticleStatusIcons({
-  summary, workingChange, localCommit, upstreamChange, recommended,
-}: {
-  summary?: ArticleSummary;
-  workingChange: boolean;
-  localCommit: boolean;
-  upstreamChange: boolean;
-  recommended: boolean;
-}) {
-  const states = [
-    ["▤", "Draft article", summary?.draft],
-    ["✎", "Local article changes", workingChange],
-    ["↑", "Local article commits awaiting push", localCommit],
-    ["↓", "Article changed in last fetched upstream", upstreamChange],
-    ["◆", "Pinned article", summary?.pinned],
-    ["★", "Recommended article", recommended || summary?.recommended],
-    ["⊘", "Article marked offline in source", summary?.offline],
-    ["?", "Article deployment unknown", true],
-  ] as const;
-  return <span className="blog-article-statuses">
-    {states.map(([icon, label, active]) => active && (
-      <span key={label} role="img" aria-label={t(label)} title={t(label)}>{icon}</span>
-    ))}
-  </span>;
-}
-
 // Both hosts use the same edit sessions, conflict checks, recovery copies and build identities.
 export function useBlogWorkspace(host: Invoke) {
   const [librarySettings, setLibrarySettings] = useState(() => location.hash === "#/blog/publishing/library");
@@ -164,7 +126,7 @@ export function useBlogWorkspace(host: Invoke) {
   const articleListId = useId();
   const directoryHelpId = useId();
   const siteOperationsId = useId();
-  const articleList = useRef<HTMLElement>(null);
+  const articleList = useRef<HTMLDivElement>(null);
   const articleListScroll = useRef(0);
   const [limit, setLimit] = useState(100);
   const [revision, setRevision] = useState(0);
@@ -291,6 +253,22 @@ export function useBlogWorkspace(host: Invoke) {
     if (site?.gitAvailable) setSyncNeedsRefresh(true);
     await loadSite(await invoke<Site>({ action: "list" }));
   }
+  // Selecting the latest article on entry must not permanently block the host
+  // scheduler. Only reload an unchanged, saved editor in the same collection.
+  async function refreshAfterSync(next: Site) {
+    if (!site || !sameSite(site, next) || dirty) throw Error("blog_site_changed");
+    await loadSite(next);
+    const path = edit?.path;
+    if (!path) return;
+    if (!next.paths.includes(path)) {
+      editPosition.current = null;
+      setPreview(false);
+      setEdit(null);
+      return;
+    }
+    const text = await invoke<string>({ action: "read", site: root, path });
+    if (text !== edit.original) setEdit(editor(path, text, framework));
+  }
   async function pushed(next: Site) {
     try {
       await loadSite(next);
@@ -339,7 +317,7 @@ export function useBlogWorkspace(host: Invoke) {
       const text =
         path === null ? null : await invoke<string>({ action: "read", site: root, path });
       const next = editor(path ?? "", text, framework);
-      if (path === null && site.standalone) next.article.draft = true;
+      if (path === null) next.article.draft = true;
       // Keep the old recovery session until the next article is readable and valid.
       finishDraft();
       editPosition.current = null;
@@ -467,7 +445,7 @@ export function useBlogWorkspace(host: Invoke) {
     dirty, setDirty, conflict, recovery, recoveryError, restore, query, setQuery, showArticleList, setShowArticleList,
     articleListId, directoryHelpId, siteOperationsId, articleList, articleListScroll, limit, setLimit,
     revision, syncNeedsRefresh, picks, status, setStatus, pullDivergence, setPullDivergence, busy, run, loadSite,
-    framework, siteKey, refreshAfterWrite, reloadSync, pushed, open, field, save, paths, choose, toggleHome,
+    framework, siteKey, refreshAfterWrite, refreshAfterSync, reloadSync, pushed, open, field, save, paths, choose, toggleHome,
     registerBuild, currentBuild, previewBuildId, homes, workingChanges, localCommits, upstreamChanges, recommended,
   };
 }
@@ -475,411 +453,10 @@ export function useBlogWorkspace(host: Invoke) {
 export type BlogWorkspace = ReturnType<typeof useBlogWorkspace>;
 
 export function Blog({ invoke: host, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
-  const {
-    librarySettings, setLibrarySettings, publishing, setPublishing, updatePublishingRoute,
-    site, root, invoke, edit, setEdit, article, editorView, markdown, editPosition, preview, setPreview, onLocate, togglePreview,
-    dirty, setDirty, conflict, recovery, recoveryError, restore, query, setQuery, showArticleList, setShowArticleList,
-    articleListId, directoryHelpId, siteOperationsId, articleList, articleListScroll, limit, setLimit,
-    revision, syncNeedsRefresh, picks, status, setStatus, pullDivergence, setPullDivergence, busy, run, loadSite,
-    framework, siteKey, refreshAfterWrite, reloadSync, pushed, open, field, save, paths, choose, toggleHome,
-    registerBuild, currentBuild, previewBuildId, homes, workingChanges, localCommits, upstreamChanges, recommended,
-  } = useBlogWorkspace(host);
-  return (
-    <section className="blog-workspace" aria-label={t("Blog")}>
-      <header>
-        <h2>{t("Blog")}</h2>
-        <span className="blog-site" title={root}>
-          {root.split(/[\\/]/).pop()}
-        </span>
-        {site?.framework && (
-          <span className="blog-framework" translate="no">
-            {site.framework === "hugo" ? "Hugo" : "Astro"}
-          </span>
-        )}
-        {!isolated && <button
-          className="ui-button"
-          aria-describedby={directoryHelpId}
-          disabled={busy || currentBuild?.active}
-          onClick={() => choose()}
-        >
-          {t("Choose blog folder")}
-        </button>}
-        {root && article && (
-          <button
-            type="button"
-            className="ui-button blog-list-toggle"
-            aria-controls={articleListId}
-            aria-expanded={showArticleList}
-            onClick={() => {
-              if (showArticleList && articleList.current) {
-                articleListScroll.current = articleList.current.scrollTop;
-              }
-              setShowArticleList(!showArticleList);
-            }}
-          >
-            {t("Article list")}
-          </button>
-        )}
-        {root && article && (
-          <button
-            type="button"
-            className="ui-button"
-            aria-pressed={preview}
-            onClick={togglePreview}
-          >
-            {t("Markdown preview")}
-          </button>
-        )}
-        {root && site?.localPublishing && (
-          <BlogSitePreview
-            key={JSON.stringify([siteKey, previewBuildId])}
-            site={root}
-            buildId={previewBuildId}
-            invoke={invoke}
-          />
-        )}
-        {!isolated && <button type="button" className="ui-button" aria-expanded={publishing} onClick={() => {
-          setPublishing(!publishing);
-          updatePublishingRoute(!publishing && librarySettings);
-        }}>{t("Publishing settings")}</button>}
-      </header>
-      {!isolated && publishing && (site || librarySettings) && <section className="ui-card blog-publishing" aria-label={t("Publishing settings")}>
-        {root ? <label className="settings-field">
-          {t("Publishing profile")}
-          <select className="ui-select" value={librarySettings ? "library" : "site"}
-            onChange={event => {
-              const library = event.target.value === "library";
-              setLibrarySettings(library);
-              updatePublishingRoute(library);
-            }}>
-            <option value="site">{root}</option>
-            <option value="library">{t("Articles library")}</option>
-          </select>
-        </label> : <p>{t("Articles library")}</p>}
-        <ArticlesConfigTab key={JSON.stringify([sceneId, root, librarySettings])}
-          sceneId={sceneId} siteRoot={librarySettings ? "" : root} />
-      </section>}
-      {!isolated && <details className="blog-site-details blog-directory-help" open={!root || undefined}>
-        <summary>{t("Which folder should I choose?")}</summary>
-        <div id={directoryHelpId}>
-          <p>{t("Choose the folder with the site configuration. If the site is inside a Git repository, choose the site folder inside it.")}</p>
-          <ul>
-            <li>{t("Astro uses astro.config.* and src/content/blog.")}</li>
-            <li>{t("Hugo uses hugo.toml, hugo.yaml, hugo.yml or hugo.json and content/posts, content/post or content/blog.")}</li>
-          </ul>
-          <p>{t("Select the folder with the configuration above the article collection or generated output such as dist and public.")}</p>
-        </div>
-      </details>}
-      {status && (
-        <p role="status" className="blog-status">
-          {status}
-        </p>
-      )}
-      {!!pullDivergence?.paths?.length && (
-        <details className="blog-status">
-          <summary>
-            {t("Files changed in both branches")} ({pullDivergence.paths.length})
-          </summary>
-          <ul aria-label={t("Files changed in both branches")}>
-            {pullDivergence.paths.map((path) => (
-              <li key={path}>
-                <bdi translate="no">{path}</bdi>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {root && site && (
-        <div className={article && !showArticleList ? "blog-layout blog-layout--hide-articles" : "blog-layout"}>
-          <aside key={siteKey} id={articleListId} ref={articleList}>
-            <div className="blog-filter">
-              <input
-                type="search"
-                aria-label={t("Find articles, categories or tags")}
-                placeholder={t("Find articles, categories or tags")}
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setLimit(100);
-                }}
-              />
-              <button className="ui-button" disabled={busy} onClick={() => open(null)}>
-                {t("New article")}
-              </button>
-            </div>
-            {!dirty && <TagAliases site={site} invoke={invoke} busy={busy} run={run}
-              refresh={async updated => {
-                const current = updated.find(item => item.path === edit?.path);
-                if (current) setEdit(editor(current.path, current.text, framework));
-                await refreshAfterWrite();
-              }} />}
-            <ul className="blog-files">
-              {paths.slice(0, limit).map((path) => (
-                <li key={path}>
-                  <button
-                    disabled={busy}
-                    aria-current={path === edit?.path ? "page" : undefined}
-                    title={path}
-                    onClick={() => open(path)}
-                  >
-                    {site.catalog?.[path]?.title || path}
-                  </button>
-                  <ArticleStatusIcons
-                    summary={site.catalog?.[path]}
-                    workingChange={workingChanges.has(path) || (dirty && edit?.path === path)}
-                    localCommit={localCommits.has(path)}
-                    upstreamChange={upstreamChanges.has(path)}
-                    recommended={homes.has(site.catalog?.[path]?.urlSlug ?? path.replace(/\.mdx?$/i, ""))}
-                  />
-                </li>
-              ))}
-            </ul>
-            {paths.length === 0 && (
-              <p role="status">{query.trim() ? t("No matching articles") : t("No articles yet")}</p>
-            )}
-            {paths.length > limit && (
-              <button className="ui-button" onClick={() => setLimit(limit + 100)}>
-                {t("Show more")}
-              </button>
-            )}
-            {(site.defaultHomepage || site.gitAvailable !== undefined || site.localPublishing) && (
-              <section className="blog-site-operations" aria-labelledby={siteOperationsId}>
-                <h3 id={siteOperationsId}>{t("Site operations")}</h3>
-                {(site.defaultHomepage || site.gitAvailable === false) && (
-                  <SiteDetails
-                    homepage={site.defaultHomepage}
-                    recommendations={picks !== null}
-                    gitAvailable={site.gitAvailable}
-                  >
-                    {site.localPublishing ? (
-                      <>
-                        {site.framework && (
-                          <LocalSiteBuild
-                            framework={site.framework}
-                            site={root}
-                            disabled={busy}
-                            dirty={dirty}
-                            invoke={invoke}
-                            run={run}
-                            onBuild={registerBuild}
-                            revision={revision}
-                            previewDraft={edit && !edit.path.endsWith(".mdx") ? edit : undefined}
-                          />
-                        )}
-                        <LocalSitePublish
-                          site={root}
-                          buildId={currentBuild?.id ?? null}
-                          revision={revision}
-                          disabled={busy}
-                          dirty={dirty}
-                          invoke={invoke}
-                          run={run}
-                        />
-                      </>
-                    ) : undefined}
-                  </SiteDetails>
-                )}
-                {root && <ImageUsage key={JSON.stringify([root, revision, dirty])} site={root} invoke={invoke} disabled={busy || dirty} />}
-                {root && site?.gitAvailable && (
-                  <button
-                    className="ui-button"
-                    disabled={busy || dirty}
-                    onClick={() =>
-                      void run(async () => {
-                        let next: Site;
-                        try {
-                          next = await invoke<Site>({ action: "pull", site: root });
-                        } catch (error) {
-                          const divergence = readPullDivergence(error);
-                          if (!divergence) throw error;
-                          setPullDivergence(divergence);
-                          let note = "";
-                          if (divergence.paths === null)
-                            note = t("Studio could not compare the files changed on both branches.");
-                          else if (divergence.truncated) note = t("The file list is incomplete.");
-                          else if (!divergence.paths.length) note = t("No shared file changes were found in this site.");
-                          setStatus([t(divergence.message), note].filter(Boolean).join(" "));
-                          return;
-                        }
-                        if (!sameSite(site, next)) throw Error("blog_site_changed");
-                        editPosition.current = null;
-                        setPreview(false);
-                        setEdit(null);
-                        await loadSite(next);
-                        setStatus(t("Pulled latest articles"));
-                      })
-                    }
-                  >
-                    {t("Pull changes")}
-                  </button>
-                )}
-                {root && site.gitAvailable && (
-                  <ScheduledSync root={root} blocked={busy || dirty || !!edit} invoke={invoke}
-                    refresh={next => run(() => loadSite(next))} />
-                )}
-                {syncNeedsRefresh ? (
-                  <section className="ui-panel blog-sync-recovery" aria-label={t("Sync articles to GitHub")}>
-                    <p>{t("Refresh Git status to check whether a local commit is waiting to be pushed.")}</p>
-                    <button type="button" className="ui-button" disabled={busy || dirty} onClick={() => void run(reloadSync)}>
-                      {t("Refresh blog Git status")}
-                    </button>
-                  </section>
-                ) : (
-                  <SyncArticles
-                    key={JSON.stringify([root, revision, edit?.path, dirty, site.pendingReview?.reviewId])}
-                    site={site}
-                    activeArticle={edit?.original != null ? edit.path : null}
-                    disabled={busy || dirty}
-                    invoke={invoke}
-                    run={run}
-                    reload={reloadSync}
-                    onPushed={pushed}
-                  />
-                )}
-                {root && site.gitAvailable && (
-                  <GitHubRelease
-                    key={JSON.stringify([root, revision])}
-                    site={root}
-                    invoke={invoke}
-                    disabled={busy || dirty}
-                    needsSync={syncNeedsRefresh || site.pendingPush}
-                    hasLocalChanges={site.changedPaths.length > 0}
-                  />
-                )}
-              </section>
-            )}
-          </aside>
-          {edit && article && (
-            <form
-              className="blog-editor"
-              ref={editorView}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!preview) void run(save);
-              }}
-            >
-              {preview && site && (
-                <BlogLinkCheck
-                  site={site}
-                  source={edit.path || `${article.slug || "untitled"}.md`}
-                  article={article}
-                  sourceSlug={edit.urlSlug || article.slug}
-                  customUrl={edit.customUrl}
-                  invoke={invoke}
-                  onLocate={onLocate}
-                />
-              )}
-              {preview && <BlogDraftPreview title={article.title} body={article.body} onLocate={onLocate} />}
-              {recovery && !dirty && !preview && (
-                <div className="blog-recovery">
-                  <span>{t("A local recovery copy is available.")}</span>
-                  <button
-                    className="ui-button"
-                    type="button"
-                    disabled={busy}
-                    onClick={restore}
-                  >
-                    {t("Restore local copy")}
-                  </button>
-                </div>
-              )}
-              {recoveryError && !preview && <p role="status">{t("Local recovery storage is unavailable.")}</p>}
-              <fieldset disabled={busy || preview} hidden={preview}>
-                <div className="blog-fields">
-                  <label>
-                    {t("Title")}
-                    <input
-                      required
-                      value={article.title}
-                      onChange={(e) => field("title", e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {t("Article slug")}
-                    <input
-                      required
-                      readOnly={edit.original !== null}
-                      value={article.slug}
-                      onChange={(e) => field("slug", e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {t("Description")}
-                    <input
-                      value={article.description}
-                      onChange={(e) => field("description", e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {t("Publication date")}
-                    <input
-                      required={framework === "astro"}
-                      value={article.pubDate}
-                      onChange={(e) => field("pubDate", e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {t("Categories (comma separated)")}
-                    <input
-                      value={edit.categories}
-                      title={t("Use double quotes around names containing commas.")}
-                      onChange={(e) => {
-                        setEdit({ ...edit, categories: e.target.value });
-                        setDirty(true);
-                      }}
-                    />
-                  </label>
-                  <label>
-                    {t("Tags (comma separated)")}
-                    <input
-                      value={edit.tags}
-                      title={t("Use double quotes around names containing commas.")}
-                      onChange={(e) => {
-                        setEdit({ ...edit, tags: e.target.value });
-                        setDirty(true);
-                      }}
-                    />
-                  </label>
-                </div>
-                {site && edit.original !== null && !dirty && !preview && (
-                  <IncomingLinks key={edit.path} site={site} path={edit.path} original={edit.original}
-                    invoke={invoke} run={run} refresh={refreshAfterWrite} />
-                )}
-                <BlogMarkdownEditor textarea={markdown} value={article.body} onChange={(value) => field("body", value)} />
-                {conflict && edit.original !== null && (
-                  <DraftCopy edit={edit} framework={framework} onSave={slug => void run(() => save(slug))} />
-                )}
-                <footer>
-                  {dirty && <span>{t("Unsaved changes")}</span>}
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={article.draft}
-                      onChange={(e) => field("draft", e.target.checked)}
-                    />
-                    {t("Draft")}
-                  </label>
-                  <button className="ui-button" type="submit" disabled={!dirty}>
-                    {t("Save article")}
-                  </button>
-                  {picks !== null && edit.original !== null && (
-                    <button
-                      className="ui-button"
-                      type="button"
-                      disabled={dirty || (!recommended && article.draft)}
-                      onClick={() => void run(toggleHome)}
-                    >
-                      {t(recommended ? "Remove homepage recommendation" : "Feature on homepage")}
-                    </button>
-                  )}
-                </footer>
-              </fieldset>
-            </form>
-          )}
-        </div>
-      )}
-    </section>
-  );
+  const model = useBlogWorkspace(host);
+  return <BlogWorkbench model={model} isolated={isolated} empty={<DesktopStart model={model} isolated={isolated} />}>
+    {view => <DesktopTools key={model.siteKey} model={model} sceneId={sceneId} view={view} isolated={isolated} />}
+  </BlogWorkbench>;
 }
 
 export function setupBlogApp(invoke: Invoke, getSceneId: () => string = () => "programming", options: { isolated?: boolean } = {}) {

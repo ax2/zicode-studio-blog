@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace } from "../../src";
-import { LocalSiteBuild } from "../../src/LocalSiteBuild";
-import { LocalSitePublish } from "../../src/LocalSitePublish";
-import { BlogSitePreview } from "../../src/BlogSitePreview";
+import { BuildAndPreview, ExportToFolder } from "../../src/BlogTools";
 import { explain, invoke, l, readableTime } from "./api";
 import { Icon } from "./Icon";
 import { Deployment, type Channel } from "./Deployment";
@@ -61,7 +59,7 @@ function LivePage({ url, close }: { url: string; close(): void }) {
 }
 
 export function Publishing({ model, openArticle }: { model: BlogWorkspace; openArticle?: (path: string) => void }) {
-  const { root, site, busy, dirty, run, revision, currentBuild: build, edit, previewBuildId, framework } = model;
+  const { root, site, busy, dirty, run, currentBuild: build } = model;
   const [live, setLive] = useState<Live>();
   const [local, setLocal] = useState(false);
   const simulation = local || !live?.deployment;
@@ -137,19 +135,7 @@ export function Publishing({ model, openArticle }: { model: BlogWorkspace; openA
         {receipt.unchanged && l("版本相同，未重复发布。", "Already active. ")}{l("回读通过", "Verified")} · {receipt.files} / {receipt.files} · {readableTime(receipt.checkedAt)}</p>}
     </section>}
     {error && <p role="alert">{error}</p>}
-    {dirty && <p className="notice">{l("当前文章尚未保存。可以预览草稿，保存后再构建发布版本。", "Preview this draft now. Save the article before building a release.")}</p>}
-    <section className="phase">
-      <h2>{simulation && <span>1</span>}{l("构建与预览", "Build and preview")}</h2>
-      <p className="hint">{site?.directAstro ?
-        l("Astro 直接构建已启用。模板将以当前 Windows 用户权限运行，仅用于信任的站点。", "Direct Astro builds are enabled. Only build a trusted site with your Windows permissions.") : site?.nativeBuilder ?
-        l("使用启动时指定的官方工具和站点模板。请核对产物是否排除了草稿及私密附件。", "Building with your selected tool and site templates. Check that drafts and private files are excluded.") :
-        l("使用内置主题生成静态页面，跳过草稿和已下线文章。草稿预览与发布文件分开保存。", "The built-in theme excludes draft and offline articles. Draft previews stay separate.")}</p>
-      <LocalSiteBuild site={root} framework={framework} run={run} dirty={dirty} disabled={busy} invoke={model.invoke}
-        revision={revision} onBuild={model.registerBuild} previewDraft={edit && !edit.path.endsWith(".mdx") ? edit : undefined}
-        missingImagesHint={l("以下图片缺失，本次仅可预览。补齐图片或更正引用后请重新构建。", "Preview only. Restore these missing images or correct their paths, then rebuild.")}
-        fixedTool={site?.nativeBuilder} localTheme={!site?.nativeBuilder} />
-      {(previewBuildId || output) && <BlogSitePreview publishing key={previewBuildId} site={root} buildId={previewBuildId} invoke={model.invoke} />}
-    </section>
+    <BuildAndPreview model={model} simulation={simulation} standalone />
     {simulation && <><section className="phase">
       <h2><span>2</span>{l("核对文件并发布", "Review and publish")}</h2>
       <p className="hint">{build?.previewId ? l("当前版本仅供预览。请重新构建完整版本后再发布。", "Preview only. Build a complete release first.") :
@@ -169,11 +155,7 @@ export function Publishing({ model, openArticle }: { model: BlogWorkspace; openA
           <button className="text-btn" disabled={blocked} onClick={() => prepare({ rollbackId: entry.id })}>{l("回退至此", "Rollback")}</button>}
       </div>)}
     </section></>}
-    <details className="export-area">
-      <summary>{l("导出到本地目录与历史复查", "Export to a folder and recheck past exports")}</summary>
-      <LocalSitePublish site={root} buildId={build?.previewId ? null : build?.id ?? null} revision={revision}
-        disabled={busy || !!build?.active} dirty={dirty} invoke={model.invoke} run={run} />
-    </details>
+    <ExportToFolder model={model} />
     {review && <ReviewDialog value={review} busy={busy} confirm={() => finish(true)} cancel={() => finish(false)} />}
     {show && live && <LivePage url={live.url} close={() => setShow(false)} />}
   </div>;

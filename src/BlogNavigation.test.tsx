@@ -79,8 +79,10 @@ it.each([
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByText("story.md"));
   await view.findByLabelText("Markdown text");
+  fireEvent.click(await view.findByRole("button", { name: "Version sync" }));
   fireEvent.click(view.getByText("Pull changes"));
   await view.findByText("The selected site changed. Open the folder again.");
+  fireEvent.click(await view.findByRole("button", { name: "Back to editor" }));
   expect(view.queryByText("unexpected.md")).toBeNull();
   expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toBe("Original");
 });
@@ -115,14 +117,14 @@ it("retires only the discarded edit after successful navigation", async () => {
   fireEvent.click(await view.findByText("story.md"));
   const body = await view.findByLabelText("Markdown text") as HTMLTextAreaElement;
   fireEvent.change(body, { target: { value: "Discard this edit" } });
-  const other = view.getByText("other.md") as HTMLButtonElement;
+  const other = view.getByRole("button", { name: "other.md" }) as HTMLButtonElement;
   fireEvent.click(other);
   await waitFor(() => expect(other.disabled).toBe(false));
   expect(readBlogDraft(site.root!, "astro", "story.md")?.edit.article.body).toBe(body.value);
   fireEvent.click(other);
   await waitFor(() => expect(other.getAttribute("aria-current")).toBe("page"));
   fireEvent.click(view.getByText("story.md"));
-  await waitFor(() => expect(view.getByText("story.md").getAttribute("aria-current")).toBe("page"));
+  await view.findByRole("button", { name: "story.md", current: "page" });
   expect(body.value).toBe("Original");
   expect(view.queryByText("Restore local copy")).toBeNull();
   expect(readBlogDraft(site.root!, "astro", "story.md")).toBeNull();
@@ -140,7 +142,7 @@ it("does not discard a draft if the picker returns no folder", async () => {
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByText("story.md"));
   fireEvent.change(await view.findByLabelText("Markdown text"), { target: { value: "Still here" } });
-  const choose = view.getByText("Choose blog folder") as HTMLButtonElement;
+  const choose = view.getByRole("button", { name: "Choose blog folder" }) as HTMLButtonElement;
   fireEvent.click(choose);
   await waitFor(() => expect(choose.disabled).toBe(false));
   expect(readBlogDraft(site.root!, "astro", "story.md")?.edit.article.body).toBe("Still here");
@@ -160,7 +162,7 @@ it("clears the previous site filter and editor when explicitly changing folders"
   fireEvent.click(await view.findByText("story.md"));
   await view.findByLabelText("Markdown text");
   fireEvent.change(view.getByRole("searchbox"), { target: { value: "story" } });
-  fireEvent.click(view.getByText("Choose blog folder"));
+  fireEvent.click(view.getByRole("button", { name: "Choose blog folder" }));
   await view.findByTitle(other.root!);
   expect((view.getByRole("searchbox") as HTMLInputElement).value).toBe("");
   expect(view.getByText("unrelated.md")).toBeTruthy();

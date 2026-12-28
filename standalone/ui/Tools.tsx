@@ -2,35 +2,19 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "../../src";
 import { ArticlesConfigTab } from "../../src/ArticlesConfigTab";
-import { editor } from "../../src/articleEdit";
 import { GitHubRelease } from "../../src/GitHubRelease";
-import { ImageUsage } from "../../src/ImageUsage";
 import { readPullDivergence } from "../../src/messages";
-import { PermalinkCheck } from "../../src/PermalinkCheck";
 import { ScheduledSync } from "../../src/ScheduledSync";
 import { SiteDetails } from "../../src/SiteDetails";
 import { SyncArticles } from "../../src/SyncArticles";
-import { TagAliases } from "../../src/TagAliases";
 import { asset, explain, l } from "./api";
 import { Icon } from "./Icon";
 import type { View } from "./Library";
+import { ToolPage } from "../../src/BlogTools";
 
 const Publishing = lazy(() => import("./Publishing").then(module => ({ default: module.Publishing })));
 
 type Props = { model: BlogWorkspace; view: View };
-
-async function reloadEditor(model: BlogWorkspace, next: Site) {
-  if (model.dirty || next.root !== model.root || next.collection !== model.site?.collection) throw Error("blog_site_changed");
-  const path = model.edit?.path;
-  await model.loadSite(next);
-  if (path) {
-    if (!next.paths.includes(path)) model.setEdit(null);
-    else {
-      const text = await model.invoke<string>({ action: "read", site: model.root, path });
-      model.setEdit(editor(path, text, model.framework));
-    }
-  }
-}
 
 export function useSchedule(model: BlogWorkspace) {
   const latest = useRef(model);
@@ -54,7 +38,7 @@ export function useSchedule(model: BlogWorkspace) {
           try {
             const pull = option.mode === "pull" || option.mode === "both";
             const next = await m.invoke<Site>({ action: pull ? "scheduledPull" : "scheduledCheck", site: root });
-            if (pull) await reloadEditor(m, next);
+            if (pull) await m.refreshAfterSync(next);
             else await m.loadSite(next);
             message = next.changedPaths.length || next.pendingPush ? l("本地有待同步的修改。", "There are local changes to review.") :
               next.direction === "behind" ? l("有更新可拉取。", "Updates available.") :
@@ -112,7 +96,7 @@ function Sync({ model }: { model: BlogWorkspace }) {
         })}>{github ? l("检查 GitHub 更新", "Check GitHub") : l("核对同步提交", "Check synced commit")}</button>
         <button className="btn" disabled={disabled || !!site.staged} onClick={() => void run(async () => {
           setChecked(null);
-          try { await reloadEditor(model, await invoke<Site>({ action: "pull", site: root })); }
+          try { await model.refreshAfterSync(await invoke<Site>({ action: "pull", site: root })); }
           catch (error) {
             const conflict = readPullDivergence(error);
             if (!conflict) throw error;
@@ -150,42 +134,6 @@ function Sync({ model }: { model: BlogWorkspace }) {
   </>;
 }
 
-function Tags({ model, view }: Props) {
-  const { site, dirty, busy, invoke, run, framework } = model;
-  if (!site) return null;
-  const tags = new Map<string, number>();
-  for (const item of Object.values(site.catalog ?? {})) {
-    for (const tag of new Set(item.tags)) tags.set(tag, (tags.get(tag) ?? 0) + 1);
-  }
-  return <>
-    <div className="tag-cloud">{[...tags].sort((a, b) => b[1] - a[1]).map(([name, count]) =>
-      <button className="btn" key={name} onClick={() => view.browse("articles", name)}><Icon name="tag" size={15} />{name}<small>{count}</small></button>)}</div>
-    {!tags.size && <p>{l("在文章属性中添加标签。", "Add tags in article properties.")}</p>}
-    {dirty ? <p>{l("请先保存文章再合并标签。", "Save before merging tags.")}</p> :
-      <TagAliases site={site} invoke={invoke} busy={busy} run={run} refresh={async updated => {
-        const current = updated.find(item => item.path === model.edit?.path);
-        if (current) model.setEdit(editor(current.path, current.text, framework));
-        await model.refreshAfterWrite();
-      }} />}
-    <PermalinkCheck site={model.root} framework={framework} invoke={invoke} disabled={busy || dirty} />
-  </>;
-}
-
-function Images({ model, view }: Props) {
-  const { site } = model;
-  return <>
-    <ImageUsage key={model.revision} site={model.root} invoke={model.invoke} disabled={model.busy || model.dirty} />
-    <h3>{l("文章封面", "Article covers")}</h3>
-    <div className="image-grid">{site?.paths.map(path => {
-      const item = site.catalog?.[path];
-      const src = asset(model.root, item?.heroImage);
-      return src ? <button key={path} onClick={() => view.openArticle(path)}><img loading="lazy" src={src} alt="" />
-        <span>{item?.title || path}</span></button> : null;
-    })}</div>
-    {!site?.paths.some(path => site.catalog?.[path]?.heroImage) && <p>{l("还没有本地封面图片。", "No local covers yet.")}</p>}
-  </>;
-}
-
 function Settings({ model, locale }: { model: BlogWorkspace; locale(language: string): void }) {
   const { root, site } = model;
   const [library, setLibrary] = useState(model.librarySettings);
@@ -212,25 +160,13 @@ function Settings({ model, locale }: { model: BlogWorkspace; locale(language: st
 }
 
 export function Tools({ model, view, locale }: Props & { locale(language: string): void }) {
-  const title = {
-    tags: model.site?.siteSettings ? l("原文标签", "Source tags") : l("标签管理", "Tags"),
-    images: l("图片资源", "Images"), sync: l("版本同步", "Version sync"),
-    settings: l("设置", "Settings"), publish: l("发布中心", "Publishing"), editor: "", manage: "",
-  }[view.panel];
-  return <section className="tool-page">
-    <header className="editor-bar"><button className="text-btn" onClick={() => view.show("editor")}>
-      <Icon name="back" size={16} />{l("返回编辑器", "Back to editor")}</button>
-      {view.panel !== "publish" && <span className="local-indicator">{model.site?.github && view.panel === "sync" ? "GitHub · HTTPS" : l("仅本机", "Local only")}</span>}
-    </header>
-    <div className="tool-scroll"><div className="tool-content">
-      <h1>{title}</h1>
-      {view.panel === "tags" && <Tags model={model} view={view} />}
-      {view.panel === "images" && <Images model={model} view={view} />}
-      {view.panel === "sync" && <Sync model={model} />}
-      {view.panel === "settings" && <Settings model={model} locale={locale} />}
-      {view.panel === "publish" && <Suspense fallback={<p role="status">{l("正在打开发布中心…", "Opening publishing…")}</p>}>
-        <Publishing model={model} openArticle={view.openArticle} />
-      </Suspense>}
-    </div></div>
-  </section>;
+  const indicator = view.panel === "publish" ? undefined :
+    model.site?.github && view.panel === "sync" ? "GitHub · HTTPS" : l("仅本机", "Local only");
+  return <ToolPage model={model} view={view} asset={asset} indicator={indicator}>
+    {view.panel === "sync" && <Sync model={model} />}
+    {view.panel === "settings" && <Settings model={model} locale={locale} />}
+    {view.panel === "publish" && <Suspense fallback={<p role="status">{l("正在打开发布中心…", "Opening publishing…")}</p>}>
+      <Publishing model={model} openArticle={view.openArticle} />
+    </Suspense>}
+  </ToolPage>;
 }

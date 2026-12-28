@@ -40,6 +40,7 @@ it.each([
   const view = render(<Blog invoke={invoke} />);
   fireEvent.click(await view.findByTitle(path));
   fireEvent.change(await view.findByLabelText("Title"), { target: { value: "My edit" } });
+  fireEvent.click(await view.findByRole("button", { name: "Properties" }));
   fireEvent.change(view.getByLabelText("Tags (comma separated)"), { target: { value: '"City, State", Maps' } });
   expect(view.queryByLabelText("New draft slug")).toBeNull();
   files.set(path, "Another editor's version");

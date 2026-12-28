@@ -18,7 +18,10 @@ const binary = resolve(
 
 async function checkConflict(app, site) {
   const open = async (path) => {
-    fireEvent.click(await screen.findByTitle(path));
+    const entry = await screen.findByTitle(path, { selector: ".entry" });
+    await waitFor(() => expect(entry.disabled).toBe(false));
+    fireEvent.click(entry);
+    await waitFor(() => expect(entry.getAttribute("aria-current")).toBe("page"));
     return screen.findByLabelText(t("Markdown text"));
   };
   app.renderContent(document.body);
@@ -30,7 +33,7 @@ async function checkConflict(app, site) {
   site.verify();
   async function copy(name) {
     fireEvent.change(slug, { target: { value: name } });
-    await screen.findByText(`guide/${name}.md`);
+    await screen.findByText(`guide/${name}.md`, { selector: ".blog-draft-copy code" });
     fireEvent.click(screen.getByText(t("Save a draft copy")));
   }
   await copy("ref");
@@ -45,7 +48,8 @@ async function checkConflict(app, site) {
   app.renderContent(document.body);
   const saved = await open("guide/副本.md");
   expect(saved.value).toBe("My local edit\n");
-  expect(screen.getByRole("checkbox", { name: t("Draft") }).checked).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: t("Properties") }));
+  expect((await screen.findByRole("checkbox", { name: t("Draft") })).checked).toBe(true);
   await open("guide/post.md");
   await waitFor(() => expect(screen.getByLabelText(t("Markdown text")).value).toContain("# Externally updated"));
   expect(screen.queryByText(t("Restore local copy"))).toBeNull();
