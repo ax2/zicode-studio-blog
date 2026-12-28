@@ -64,7 +64,9 @@ export function ToolPage({ model, view, asset, indicator, children }: Props & {
   const tags = view.panel === "tags";
   const [visitedTags, setVisitedTags] = useState(false);
   useLayoutEffect(() => { if (tags) setVisitedTags(true); }, [tags]);
-  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [view.panel]);
+  useLayoutEffect(() => {
+    if (view.panel !== "editor" && scroller.current) scroller.current.scrollTop = 0;
+  }, [view.panel]);
   const title = {
     tags: model.site?.siteSettings ? t("Source tags") : t("Tags"),
     images: t("Images"), sync: t("Version sync"),
