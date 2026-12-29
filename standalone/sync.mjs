@@ -19,7 +19,7 @@ const split = text => text.split("\0").filter(Boolean);
 const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
   [...a].sort().every((value, i) => value === [...b].sort()[i]);
 
-export async function git(cwd, args, { index, binary = false, signal } = {}) {
+export async function git(cwd, args, { index, binary = false, signal, fullSite = false } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
   Object.assign(env, {
     GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
@@ -28,12 +28,15 @@ export async function git(cwd, args, { index, binary = false, signal } = {}) {
   });
   if (index) env.GIT_INDEX_FILE = index;
   if (!lstatSync(cwd).isDirectory()) fail("blog_invalid_path");
+  // Creating a complete local history or checkout can take minutes on image-heavy sites.
+  // Keep interactive operations and incremental transfers on the short deadline.
+  const timeout = fullSite ? 5 * 60_000 : 30_000;
   try {
     const result = await execute("git", [
       "-c", "core.autocrlf=false", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + devNull,
       "-c", "user.name=Studio Blog", "-c", "user.email=local@blog.invalid",
       "-c", "commit.gpgSign=false", ...args,
-    ], { cwd, env, signal, windowsHide: true, timeout: 30000, maxBuffer: 105 * 1024 * 1024, encoding: binary ? "buffer" : "utf8" });
+    ], { cwd, env, signal, windowsHide: true, timeout, maxBuffer: 105 * 1024 * 1024, encoding: binary ? "buffer" : "utf8" });
     return binary ? result.stdout : result.stdout.trimEnd();
   } catch (error) {
     throw Error(error.killed ? "blog_git_timeout" : "blog_local_git_failed", { cause: error });
@@ -43,14 +46,11 @@ export async function git(cwd, args, { index, binary = false, signal } = {}) {
 export async function initializeGit(dir, replica) {
   directory(replica);
   await git(dir, ["init", "--initial-branch=main"]);
-  await git(dir, ["add", "--all"]);
-  await git(dir, ["commit", "--allow-empty", "-m", "Initialize local journal"]);
+  await git(dir, ["add", "--all"], { fullSite: true });
+  await git(dir, ["commit", "--allow-empty", "-m", "Initialize local journal"], { fullSite: true });
   await git(replica, ["init", "--bare", "--initial-branch=main"]);
-  await receive(replica, dir);
-}
-
-function receive(replica, dir) {
-  return git(replica, ["fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", dir, ref + ":" + ref]);
+  await git(replica, ["fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", dir, ref + ":" + ref],
+    { fullSite: true });
 }
 
 function keyFor(path, collection) {
