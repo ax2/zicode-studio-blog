@@ -56,7 +56,7 @@ test("body-only changes overlay scoped pages and preserve unrendered posts and a
     assert.equal(readFileSync(join(dist, path), "utf8"), path);
 });
 
-test("unrelated commits, metadata and mixed image edits require a complete build", async t => {
+test("unrelated commits, title edits and files outside allowed image directories require a complete build", async t => {
   const { run, pages } = await sample(t);
   put(pages, "commit.txt", "f".repeat(40));
   assert.equal(await run(), null);
@@ -75,4 +75,105 @@ test("damaged baseline or an incomplete, stale or incompatible render cannot bec
     assert.equal(await run(patch), null);
     assert.equal(existsSync(dist), false);
   }
+});
+
+const mapXml = (...paths) => "<urlset>" + paths.map(path =>
+  "<url><loc>https://blog.invalid/" + path + "/</loc></url>").join("") + "</urlset>";
+const other = "blog/other/index.html";
+const hero = "heroes/article-hero.png", thumb = "heroes/thumbs/article-hero-480.webp";
+const wide = "heroes/featured/article-hero-960.webp";
+
+async function catalogFixture(t, mode, override = {}) {
+  const root = mkdtempSync(join(tmpdir(), "catalog-"));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const dir = join(root, "site"), pages = join(root, "saved"), cached = join(pages, "dist");
+  const dist = join(dir, "dist"), partial = join(dir, "dist-inc");
+  const added = mode === "add", imageOnly = mode === "replace";
+  const commit = async () => {
+    await git(root, ["add", "site"]);
+    await git(root, ["commit", "-m", "local"]);
+    return git(root, ["rev-parse", "HEAD"]);
+  };
+  await git(root, ["init", "--initial-branch=main"]);
+  put(dir, "scripts/optimize-blog-images.mjs", 'import {appendFileSync} from "node:fs"; appendFileSync("public/' + hero + '", "-optimized");');
+  put(dir, "scripts/generate-hero-thumbs.mjs", 'import {readFileSync, mkdirSync, writeFileSync} from "node:fs";' +
+    'for(const path of ' + JSON.stringify([thumb, wide]) + '){mkdirSync("public/"+path.split("/").slice(0,-1).join("/"),{recursive:true});' +
+    'writeFileSync("public/"+path,readFileSync("public/' + hero + '"))}');
+  const article = label => template.replace("title:", "category: [" + label + "]\ntags: [" + label + "]\ntitle:") + "text";
+  const rows = [{ slug: "other" }], paths = ["blog/other", "blog/tag/old"];
+  if (!added) {
+    put(dir, post, article("old"));
+    put(dir, "public/" + hero, "old");
+    for (const path of [hero, thumb, wide, target]) put(cached, path, "old");
+    rows.push({ slug: "article", category: "old" });
+    paths.push("blog/article");
+  }
+  const parent = await commit();
+  put(pages, "commit.txt", parent);
+  const base = { "index.html": "home", "blog/index.html": "list", [other]: "other", "blog/tag/old/index.html": "old",
+    "rss.xml": "rss", "sitemap-index.xml": "index", "sitemap-0.xml": mapXml(...paths), "search-index.json": JSON.stringify(rows) };
+  for (const [path, data] of Object.entries(base)) put(cached, path, data);
+  await recordBaseline(pages, parent);
+  if (!imageOnly) put(dir, post, article("new"));
+  if (mode !== "move") put(dir, "public/" + hero, "new");
+  const sha = await commit();
+  let selected;
+  const result = await incremental({ dir, root, prefix: "site/", pages, sha, build: async slugs => {
+    selected = slugs;
+    if (mode === "unexpected") put(dist, "index.html", "wrong output");
+    const out = imageOnly ? { ...base } : { ...base, [target]: "updated", [other]: "recommendations",
+      "blog/tag/new/index.html": "new", "rss.xml": "https://blog.invalid/blog/article/",
+      "sitemap-0.xml": mapXml("blog/other", "blog/article", "blog/tag/new", ...(added ? ["blog/tag/old"] : [])),
+      "search-index.json": JSON.stringify([{ slug: "article", category: "new" }, rows[0]]) };
+    if (!added) delete out["blog/tag/old/index.html"];
+    if (imageOnly) delete out[other];
+    for (const [path, data] of Object.entries({ ...out, ...override })) if (data !== null) put(partial, path, data);
+  } });
+  return { result, selected, dist, dir };
+}
+
+test("new post refreshes shared recommendations, search, sitemap, feed and its own optimized images", async t => {
+  const { result, selected, dist, dir } = await catalogFixture(t, "add");
+  assert.equal(selected, "other,article");
+  assert.ok(result.changed.includes(target));
+  assert.equal(readFileSync(join(dist, other), "utf8"), "recommendations");
+  assert.equal(readFileSync(join(dir, "public", hero), "utf8"), "new");
+  for (const path of [hero, thumb, wide]) assert.equal(readFileSync(join(dist, path), "utf8"), "new-optimized");
+});
+
+test("taxonomy edits retire obsolete lists and preserve unrelated images", async t => {
+  const { result, dist } = await catalogFixture(t, "move");
+  assert.deepEqual(result.removed, ["blog/tag/old/index.html"]);
+  assert.equal(existsSync(join(dist, result.removed[0])), false);
+  assert.equal(readFileSync(join(dist, "blog/tag/new/index.html"), "utf8"), "new");
+  assert.equal(readFileSync(join(dist, hero), "utf8"), "old");
+});
+
+test("image-only replacement updates both variants without changing article pages", async t => {
+  const { result, selected, dist } = await catalogFixture(t, "replace");
+  assert.equal(selected, "");
+  assert.deepEqual(result.changed.sort(), [hero, thumb, wide].sort());
+  assert.equal(readFileSync(join(dist, target), "utf8"), "old");
+});
+
+test("incomplete catalog or a new post missing from RSS cannot replace dist", async t => {
+  for (const override of [{ [other]: null }, { "rss.xml": "stale" }, { "sitemap-0.xml": mapXml("blog/other") }]) {
+    const { result, dist } = await catalogFixture(t, "add", override);
+    assert.equal(result, null);
+    assert.equal(existsSync(dist), false);
+  }
+});
+
+test("a catalog builder writing the wrong output directory never leaves a publishable tree", async t => {
+  const { result, dist } = await catalogFixture(t, "unexpected");
+  assert.equal(result, null);
+  assert.equal(existsSync(dist), false);
+});
+
+test("a retired tag still present in the generated sitemap requires a full build", async t => {
+  const { result, dist } = await catalogFixture(t, "move", {
+    "sitemap-0.xml": mapXml("blog/other", "blog/article", "blog/tag/new", "blog/tag/old"),
+  });
+  assert.equal(result, null);
+  assert.equal(existsSync(dist), false);
 });
