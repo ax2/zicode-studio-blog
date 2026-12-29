@@ -40,12 +40,42 @@ jobs:
               git("diff", "--name-only", "--no-renames", "--diff-filter=D", "HEAD^", "HEAD"))
             throw Error("Use manual review for other changes or deletions");
           JS
+      # Optional. Only for trusted sites with the matching image scripts.
+      - uses: actions/checkout@v6
+        if: vars.BLOG_IMAGE_CACHE == 'true'
+        with:
+          repository: ax2/zicode-studio-blog
+          ref: ${{ vars.BLOG_TOOL_SHA }}
+          path: .blog-builder
+          persist-credentials: false
+      - uses: actions/cache@v4
+        if: vars.BLOG_IMAGE_CACHE == 'true'
+        id: images
+        with:
+          path: ${{ runner.temp }}/blog-images
+          key: blog-images-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('astro-site/package*.json', 'astro-site/scripts/*.mjs', 'astro-site/public/**') }}
+          restore-keys: |
+            blog-images-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Build without signing credentials
+        env:
+          TOOL_SHA: ${{ vars.BLOG_TOOL_SHA }}
+          IMAGE_CACHE: ${{ vars.BLOG_IMAGE_CACHE }}
+          EXACT: ${{ steps.images.outputs.cache-hit }}
         working-directory: astro-site
         run: |
           test ! -e dist
           npm ci
-          npm run build
+          if [ "$IMAGE_CACHE" = true ]; then
+            test "$(git -C ../.blog-builder rev-parse HEAD)" = "$TOOL_SHA"
+            cache="$RUNNER_TEMP/blog-images"
+            previous="$RUNNER_TEMP/previous-images"
+            if [ -d "$cache" ]; then mv "$cache" "$previous"; fi
+            args=("$previous")
+            if [ "$EXACT" != true ]; then args+=("$cache"); fi
+            node ../.blog-builder/standalone/deploy/image-cache.mjs "${args[@]}"
+          else
+            npm run build
+          fi
           test -f dist/index.html
           mkdir "$RUNNER_TEMP/pages"
           mv dist "$RUNNER_TEMP/pages/dist"
