@@ -49,7 +49,7 @@ async function openSite(home, info, sitePort, engines, deploy) {
   const dir = linked || join(data, "source");
   if (!lstatSync(dir).isDirectory()) fail("blog_invalid_site");
   if ((tool || github) && process.platform !== "win32") fail("blog_build_engine_unverified");
-  const worker = fileWorker(dir, tool, directory(join(data, "scratch")), github, direct);
+  const worker = fileWorker(info.checkout ?? dir, tool, directory(join(data, "scratch")), github, direct);
   const site = { id, name, data, dir, sitePort, replica: join(data, "replica"), worker, tool, direct };
   const sessions = new Map();
   try {
@@ -193,12 +193,17 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
   const linked = new Map();
   const fromLaunch = dir => [...linked.values()].some(item => item.linked === dir);
   for (const [path, github] of [...sites.map(path => [path, false]), ...githubSites.map(path => [path, true])]) {
-    const { dir, framework } = await inspectSite(realpathSync(path));
+    const checkout = realpathSync(path);
+    const { dir, framework } = await inspectSite(checkout);
     if (fromLaunch(dir)) fail("blog_invalid_site");
-    if (github && (!existsSync(join(dir, ".git")) || !lstatSync(join(dir, ".git")).isDirectory()))
-      fail("blog_git_unavailable");
+    if (github) {
+      // Only the checkout explicitly selected at startup grants Git access.
+      if (!existsSync(join(checkout, ".git")) || !lstatSync(join(checkout, ".git")).isDirectory() ||
+          (dir !== checkout && (dir !== join(checkout, "astro-site") || existsSync(join(dir, ".git")))))
+        fail("blog_git_unavailable");
+    }
     const id = folderId(dir, github);
-    linked.set(id, { id, name: basename(dir), framework, linked: dir, github, identity: folderIdentity(dir) });
+    linked.set(id, { id, name: basename(dir), framework, linked: dir, github, checkout: github ? checkout : undefined, identity: folderIdentity(dir) });
   }
   if (settingsGithub !== undefined) {
     const first = linked.values().next().value;

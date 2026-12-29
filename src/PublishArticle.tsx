@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import { t } from "@zicode/studio-sdk";
+import { ASTRO_PRIVATE_TAG, type View } from "./BlogLibrary";
+import { Icon } from "./BlogIcon";
+import { filename, type Review } from "./SyncArticles";
+import { parseTerms } from "./articleTerms";
+import { messageForError } from "./messages";
+import type { BlogWorkspace, Site } from "./index";
+
+type Props = { model: BlogWorkspace; view: View; isolated?: boolean; close(): void };
+type Plan = Review & { repository?: string; branch?: string };
+
+function blocker({ site, article, edit, syncNeedsRefresh, recovery, dirty, framework, conflict }: BlogWorkspace, isolated?: boolean) {
+  if (!site || !edit || !article) return "";
+  if (isolated) return "This isolated sample allows local checks only. External publishing is disabled.";
+  if (!site.gitAvailable) return site.standalone
+    ? "Save locally, then restart with Start-StudioBlog-GitHub.cmd and select the trusted repository folder containing .git."
+    : "Git sync is unavailable. Check Git and the repository, then reopen this folder. You can still edit articles locally.";
+  if (site.github && !site.repository) return "Choose a repository with a GitHub origin.";
+  if (site.pendingPush) return "A commit is waiting. Retry it in Version sync before publishing another article.";
+  if (site.staged) return "Finish the staged changes in Git first.";
+  if (syncNeedsRefresh) return "Refresh Git status to check the push target before retrying.";
+  if (conflict || (recovery && !dirty)) return "Resolve the local draft before publishing.";
+  if (site.catalog?.[edit.path]?.offline || Date.parse(article.pubDate) > Date.now())
+    return "Check the offline status and publication date before publishing.";
+  try {
+    if (framework === "astro" && parseTerms(edit.tags, article.tags).some(tag => tag.trim() === ASTRO_PRIVATE_TAG))
+      return "Remove the private tag in Properties before publishing.";
+  } catch (error) { return messageForError(error); }
+  return "";
+}
+
+export function PublishArticle({ model, view, isolated, close }: Props) {
+  const { article, edit, site, invoke, root, busy, run, dirty, currentBuild } = model;
+  const [review, setReview] = useState<Plan>();
+  const [error, setError] = useState("");
+  const blocked = blocker(model, isolated);
+  const saveFirst = dirty || edit?.original === null || article?.draft;
+  const ready = !blocked && !saveFirst;
+  const path = edit?.path;
+  const original = edit?.original;
+  const disabled = busy || !!currentBuild?.active;
+
+  useEffect(() => {
+    setReview(undefined);
+    setError("");
+    if (!ready || !path) return;
+    let active = true;
+    async function check(articlePath: string) {
+      const plan = await invoke<Plan>({ action: "preview", site: root, paths: [articlePath] });
+      if (!active) return;
+      if (!plan.reviewId || plan.deletions.length || plan.paths.some(key => key !== articlePath && !key.startsWith("@asset/")))
+        throw Error("Review deletions or other files in Version sync.");
+      if (await invoke<string>({ action: "read", site: root, path: articlePath }) !== original)
+        throw Error("blog_file_changed");
+      if (active) setReview(plan);
+    }
+    void check(path).catch(reason => { if (active) setError(messageForError(reason)); });
+    return () => { active = false; };
+  }, [invoke, root, ready, path, original]);
+
+  if (!article || !site || !edit) return null;
+  const local = site.localReplica;
+  async function confirm() {
+    if (!ready || !path || !review?.paths.length) return;
+    let next: Site;
+    try {
+      if (await invoke<string>({ action: "read", site: root, path }) !== original) throw Error("blog_file_changed");
+      next = await invoke<Site>({ action: "push", site: root, owners: [path], paths: review.paths,
+        deletions: [], confirmationId: review.reviewId });
+    } catch (reason) {
+      try { await model.reloadSync(); } catch { /* Keep the original failure. */ }
+      throw reason;
+    }
+    close();
+    await model.pushed(next, t(local ? "Synced to the local replica only." : "Pushed to GitHub. Deployment has not been verified."));
+  }
+
+  return <section className="article-publish" aria-label={t("Publish article")}>
+    <div><strong>{article.title || t("New draft")}</strong>
+      <button className="icon-btn" aria-label={t("Close")} onClick={close}><Icon name="close" /></button>
+    </div>
+    {blocked ? <p>{t(blocked)}</p> : <>
+      <p>{t(local ? "Rehearsal only. This updates the local replica." :
+        "Only this article and its related files will be pushed. A configured deployment may run automatically.")}</p>
+      {ready && (error ? <p role="alert">{t(error)}</p> : !review ? <p role="status">{t("Checking files…")}</p> :
+        !review.paths.length ? <p>{t("No changes to push for this article.")}</p> : <>
+          {!local && <bdi translate="no">{[review.repository ?? site.repository, review.branch ?? site.branch].filter(Boolean).join(" · ")}</bdi>}
+          <ul aria-label={t("Files to sync")}>{review.paths.map(key =>
+            <li key={key}><bdi translate="no">{filename(key, site.collection)}</bdi></li>)}</ul>
+        </>)}
+    </>}
+    <div>
+      <button className="text-btn" onClick={() => view.show("publish")}>{t("Site publishing")}</button>
+      {!isolated && site.gitAvailable && (error || blocked) &&
+        <button className="text-btn" onClick={() => view.show("sync")}>{t("Open Version sync")}</button>}
+      {!blocked && saveFirst && <button className="btn primary" disabled={disabled}
+        onClick={() => void run(() => model.save(undefined, true))}>
+        {t(article.draft ? "Clear draft, save and review" : "Save and review")}
+      </button>}
+      {ready && !!review?.paths.length && <button className="btn primary" disabled={disabled} onClick={() => void run(confirm)}>
+        {t(local ? "Sync to local replica" : "Confirm push to GitHub")}
+      </button>}
+    </div>
+  </section>;
+}

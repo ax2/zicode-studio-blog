@@ -7,6 +7,7 @@ import { project } from "./worker.mjs";
 const { values } = parseArgs({ options: {
   port: { type: "string" }, "site-port": { type: "string" }, workspace: { type: "string" },
   site: { type: "string", multiple: true }, "github-site": { type: "string", multiple: true },
+  "choose-github-site": { type: "boolean" },
   delivery: { type: "string" }, "live-origin": { type: "string" },
   "settings-github": { type: "string" },
   dev: { type: "boolean" }, mode: { type: "string" },
@@ -14,7 +15,7 @@ const { values } = parseArgs({ options: {
   strictPort: { type: "boolean" }, help: { type: "boolean" }, info: { type: "boolean" },
 } });
 if (values.help) {
-  console.log("bun run start [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout>] [--settings-github <id:owner/repo>] [--live-origin <https-origin>] [--delivery <publisher.json>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
+  console.log("bun run start [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout> | --choose-github-site] [--settings-github <id:owner/repo>] [--live-origin <https-origin>] [--delivery <publisher.json>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
   process.exit(0);
 }
 function port(value) {
@@ -37,6 +38,13 @@ async function launch() {
   if (editorPort && editorPort === sitePort) throw Error("编辑器和模拟站点需要使用不同的端口。");
   await checkPort(editorPort);
   await checkPort(sitePort);
+  if (values["choose-github-site"]) {
+    if (values.site || values["github-site"] || process.platform !== "win32") throw Error("Use the Windows GitHub launcher by itself.");
+    const { windowsFolder } = await import("./folders.mjs");
+    const folder = await windowsFolder(false, true);
+    if (!folder) process.exit(0);
+    values["github-site"] = [folder];
+  }
   const engines = { astro: values.astro && resolve(values.astro), hugo: values.hugo && resolve(values.hugo),
     directAstro: values["astro-direct"] && resolve(values["astro-direct"]) };
   for (const tool of Object.values(engines)) {
@@ -54,7 +62,9 @@ async function launch() {
     liveOrigin: values["live-origin"], settingsGithub: values["settings-github"] });
 }
 const app = await launch().catch(error => {
-  console.error(error.message === "blog_deploy_config" ?
+  console.error(error.message === "blog_git_unavailable" ?
+    "请选择包含 .git 的可信站点仓库根目录。支持根目录下的 astro-site 子目录。" :
+    error.message === "blog_deploy_config" ?
     "交付配置无效。请核对 --site、外部配置和密钥权限，或省略 --delivery 进入本机预检。" : error.message);
   process.exit(1);
 });

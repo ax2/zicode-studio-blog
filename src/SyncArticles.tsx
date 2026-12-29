@@ -2,7 +2,7 @@ import { useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { Invoke, Site } from "./index";
 
-type Review = { reviewId: string; paths: string[]; deletions: string[]; sizes?: Record<string, number> };
+export type Review = { reviewId: string; paths: string[]; deletions: string[]; sizes?: Record<string, number> };
 type Props = {
   site: Site;
   activeArticle: string | null;
@@ -13,7 +13,7 @@ type Props = {
   onPushed: (site: Site) => Promise<void>;
 };
 
-function filename(key: string, collection = "src/content/blog") {
+export function filename(key: string, collection = "src/content/blog") {
   if (key === "@homepagePicks") return "src/lib/homepagePicks.ts";
   if (key.startsWith("@asset/")) return key.slice(7);
   return `${collection}/${key}`;

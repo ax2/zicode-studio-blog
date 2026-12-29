@@ -167,7 +167,7 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
     <Navigation model={model} view={view} theme={theme} toggleTheme={toggleTheme} SitePicker={SitePicker} isolated={isolated} />
     {root ? <div className="writing-area" hidden={panel !== "editor"} inert={mobile === "nav"}>
       <Library key={siteKey + filter} model={model} view={view} />
-      <Editor model={model} view={view} focus={focus} toggleFocus={() => setFocus(!focus)} media={media} />
+      <Editor isolated={isolated} model={model} view={view} focus={focus} toggleFocus={() => setFocus(!focus)} media={media} />
     </div> : panel === "editor" && empty}
     {children(view, lock)}
     {status && <div className="toast" role="status"><span>{status}</span>

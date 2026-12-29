@@ -102,8 +102,14 @@ fn main() -> io::Result<()> {
     }
     let temp;
     let root;
+    #[cfg(windows)]
+    let mut checkout = None;
     if mode.as_deref() == Some(std::ffi::OsStr::new("--workspace")) {
         let selected = args.next().ok_or(io::ErrorKind::InvalidInput)?;
+        #[cfg(windows)]
+        {
+            checkout = Some(Path::new(&selected).canonicalize()?);
+        }
         root = site::detect(Path::new(&selected))
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     } else {
@@ -127,6 +133,14 @@ fn main() -> io::Result<()> {
     #[cfg(windows)]
     let github = mode.as_deref() == Some(std::ffi::OsStr::new("--workspace"))
         && args.next_if(|arg| arg == "--github").is_some();
+    #[cfg(windows)]
+    if github {
+        github::bind_checkout(
+            &root,
+            checkout.as_deref().ok_or(io::ErrorKind::InvalidInput)?,
+        )
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    }
     // Process startup only. Neither a request nor a failed isolated build can select direct execution.
     #[cfg(windows)]
     let direct = mode.as_deref() == Some(std::ffi::OsStr::new("--workspace"))

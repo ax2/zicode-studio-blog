@@ -76,7 +76,9 @@ it.each(["astro", "hugo"] as const)("shares the %s library, draft, focus and pre
   expect(view.queryByRole("searchbox")).toBeNull();
   fireEvent.click(button("Markdown preview"));
   expect(view.getByRole("article").textContent).toContain("Still writing");
-  fireEvent.click(button("Publish"));
+  fireEvent.click(button("Publish article"));
+  expect(button("Save and review")).toBeTruthy();
+  fireEvent.click(button("Site publishing"));
   expect(view.getByRole("heading", { name: "Publishing" })).toBeTruthy();
   fireEvent.click(button("Back to editor"));
   fireEvent.click(button("Markdown preview"));
@@ -264,4 +266,118 @@ it("combines exact term filters, separates pinned and featured, and saves quoted
   expect(disk["b.md"]).toContain("Travel, USA");
   expect(disk["b.md"]).toContain("Art");
   expect(requests.filter(r => r.action === "save")).toHaveLength(1);
+});
+
+function articleHost() {
+  const f = fixture();
+  Object.assign(f.site, { github: true, repository: "sample/blog", branch: "main" });
+  const plan = { reviewId: "only-b", paths: ["b.md", "@asset/public/images/river.png"], deletions: [] as string[] };
+  const invoke = (async (r: Request) => {
+    if (r.action !== "preview" && r.action !== "push") return f.invoke(r);
+    f.requests.push(r);
+    if (r.action === "preview") return plan;
+    if (f.site.pendingPush) throw Error("blog_git_push_failed");
+    return f.site;
+  }) as Invoke;
+  return { ...f, plan, invoke };
+}
+
+it("saves an edited draft on request and pushes only the approved article and images", async () => {
+  const { invoke, requests, disk, site, plan } = articleHost();
+  disk["b.md"] = disk["b.md"].replace("title:", "draft: true\ntitle:");
+  const view = render(<Blog invoke={invoke} />);
+  fireEvent.change(await view.findByLabelText("Markdown text"), { target: { value: "Updated" } });
+  fireEvent.click(view.getByText("Publish article"));
+  expect(requests.map(r => r.action)).toEqual(["list", "read"]);
+  fireEvent.click(view.getByText("Clear draft, save and review"));
+  const confirm = await view.findByText("Confirm push to GitHub");
+  expect(disk["b.md"]).toContain("Updated");
+  expect(disk["b.md"]).not.toContain("draft: true");
+  expect(view.getByText("sample/blog · main")).toBeTruthy();
+  expect(view.getByText("public/images/river.png")).toBeTruthy();
+  expect(requests.filter(r => r.action === "preview")).toEqual([{ action: "preview", site: site.root, paths: ["b.md"] }]);
+  expect(requests.some(r => r.action === "push")).toBe(false);
+  fireEvent.click(confirm);
+  await view.findByText("Pushed to GitHub. Deployment has not been verified.");
+  expect(requests.filter(r => r.action === "push")).toEqual([{
+    action: "push", site: site.root, owners: ["b.md"], paths: plan.paths, deletions: [], confirmationId: plan.reviewId,
+  }]);
+});
+
+it("checks the article again before confirmation and retires a review after another edit", async () => {
+  const { invoke, requests, disk } = articleHost();
+  const view = render(<Blog invoke={invoke} />);
+  const body = await view.findByLabelText("Markdown text");
+  fireEvent.click(view.getByText("Publish article"));
+  const confirm = await view.findByText("Confirm push to GitHub");
+  disk["b.md"] += " external";
+  fireEvent.click(confirm);
+  await view.findAllByText("The article changed on disk. Reopen it before saving.");
+  await waitFor(() => expect(view.queryByText("Confirm push to GitHub")).toBeNull());
+  fireEvent.change(body, { target: { value: "My draft" } });
+  expect(view.getByText("Save and review")).toBeTruthy();
+  expect(requests.some(r => r.action === "save" || r.action === "push")).toBe(false);
+});
+
+it("routes a failed push with a pending commit to Version sync without another submission", async () => {
+  const { invoke, site, requests } = articleHost();
+  const view = render(<Blog invoke={invoke} />);
+  await view.findByLabelText("Markdown text");
+  fireEvent.click(view.getByText("Publish article"));
+  const confirm = await view.findByText("Confirm push to GitHub");
+  site.pendingPush = true;
+  fireEvent.click(confirm);
+  await view.findByText(/A commit is waiting/);
+  expect(view.queryByText("Confirm push to GitHub")).toBeNull();
+  fireEvent.click(view.getByText("Open Version sync"));
+  expect(view.getByText("Retry push")).toBeTruthy();
+  expect(requests.filter(r => r.action === "push")).toHaveLength(1);
+});
+
+it.each(["private", "offline", "isolated", "folder", "future", "staged"])("does not start a review for a %s article or workspace", async mode => {
+  const { site, disk, invoke, requests } = articleHost();
+  if (mode === "private") disk["b.md"] = disk["b.md"].replace("title:", "tags: [私密]\ntitle:");
+  if (mode === "offline") site.catalog!["b.md"].offline = true;
+  if (mode === "future") disk["b.md"] = disk["b.md"].replace("2026", "2099");
+  if (mode === "folder") Object.assign(site, { gitAvailable: false, standalone: true, github: false });
+  if (mode === "staged") site.staged = true;
+  const view = render(<Blog invoke={invoke} isolated={mode === "isolated"} />);
+  await view.findByLabelText("Markdown text");
+  fireEvent.click(view.getByText("Publish article"));
+  if (mode === "folder") expect(view.getByText(/Start-StudioBlog-GitHub.cmd/)).toBeTruthy();
+  expect(requests.map(r => r.action)).toEqual(["list", "read"]);
+});
+
+it.each(["deletion", "another article"])("never auto-approves a plan with %s", async mode => {
+  const { invoke, plan } = articleHost();
+  if (mode === "deletion") plan.deletions.push(plan.paths[1]);
+  else plan.paths.push("a.md");
+  const view = render(<Blog invoke={invoke} />);
+  await view.findByLabelText("Markdown text");
+  fireEvent.click(view.getByText("Publish article"));
+  await view.findByText("Review deletions or other files in Version sync.");
+  expect(view.queryByText("Confirm push to GitHub")).toBeNull();
+});
+
+it.each(["blog_folder_write_denied", "blog_disk_full", "blog_write_failed", "blog_file_busy", "blog_replace_denied", "blog_file_readonly"])("preserves edits and offers a draft copy after %s", async code => {
+  const { invoke, disk } = fixture();
+  const host = (async (r: Request) => {
+    if (r.action === "save" && r.path === "b.md") throw Error(code);
+    if (r.action === "save" && r.expected === null) return disk[r.path!] = r.text!;
+    return invoke(r);
+  }) as Invoke;
+  const view = render(<Blog invoke={host} />);
+  const body = await view.findByLabelText("Markdown text") as HTMLTextAreaElement;
+  fireEvent.change(body, { target: { value: "Protected work" } });
+  fireEvent.click(view.getByText("Save article"));
+  fireEvent.change(await view.findByLabelText("New draft slug"), { target: { value: "backup" } });
+  expect(body.value).toBe("Protected work");
+  fireEvent.click(view.getByText("Show Markdown for manual backup"));
+  const backup = view.getByLabelText("Markdown with article properties") as HTMLTextAreaElement;
+  expect(backup.value).toContain("title: Bridge");
+  expect(backup.value).toContain("Protected work");
+  fireEvent.click(view.getByText("Save a draft copy"));
+  await view.findByText("Draft copy saved locally");
+  expect(disk["backup.md"]).toContain("Protected work");
+  expect(disk["b.md"]).not.toContain("Protected work");
 });

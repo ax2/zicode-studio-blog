@@ -103,3 +103,29 @@ test("linked sites require explicit GitHub opt-in and never inherit a parent che
     assert.equal(await git(dir, ["remote"]), "");
   }
 });
+
+test("only explicit selection of the outer checkout enables Git for its astro-site", async t => {
+  const temp = mkdtempSync(join(tmpdir(), "blog-nested-"));
+  const dir = directory(join(temp, "checkout"));
+  const nested = directory(join(dir, "astro-site"));
+  const home = join(temp, "state");
+  let app;
+  t.after(async () => { await app?.close(); rmSync(temp, { recursive: true, force: true, maxRetries: 3 }); });
+  seedSite(nested, { name: "Nested", framework: "astro", starter: true });
+  await initializeGit(dir, join(temp, "replica"));
+  await assert.rejects(workspace({ home, githubSites: [nested] }), /blog_git_unavailable/);
+  app = await workspace({ home, sites: [dir] });
+  const local = await app.invoke({ action: "list" });
+  assert.equal(local.gitAvailable, false);
+  await app.close();
+  if (process.platform === "win32") {
+    app = await workspace({ home, githubSites: [dir] });
+    const linked = await app.invoke({ action: "list" });
+    assert.equal(linked.github, true);
+    assert.equal(linked.folder, local.folder);
+    assert.equal(linked.repository, null);
+    assert.notEqual(linked.root, local.root);
+    assert.deepEqual(linked.paths, local.paths);
+    assert.equal(await git(dir, ["remote"]), "");
+  }
+});
