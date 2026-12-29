@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "./index";
+import type { MediaTools } from "./BlogWriting";
 import type { View } from "./BlogLibrary";
 import { BuildAndPreview, ExportToFolder, ToolPage } from "./BlogTools";
 import { Icon } from "./BlogIcon";
@@ -179,7 +180,7 @@ function Publishing({ model, isolated, view }: Props & { view: View }) {
   </section>;
 }
 
-export function DesktopTools({ model, view, sceneId, isolated }: Props & { view: View; sceneId: string }) {
+export function DesktopTools({ model, view, sceneId, isolated, media }: Props & { view: View; sceneId: string; media?: MediaTools }) {
   const { root, site, invoke, run, busy, dirty, edit } = model;
   const sync = view.panel === "sync";
   // Keep build and publication reviews for the same site while the author edits.
@@ -187,7 +188,7 @@ export function DesktopTools({ model, view, sceneId, isolated }: Props & { view:
   const publish = view.panel === "publish";
   const [visited, setVisited] = useState(false);
   useEffect(() => { if (publish) setVisited(true); }, [publish]);
-  return <ToolPage model={model} view={view}>
+  return <ToolPage model={model} view={view} asset={media?.connected ? media.asset : undefined} folder={media?.folder}>
     {view.panel === "settings" && <Settings model={model} isolated={isolated} sceneId={sceneId} />}
     {(publish || visited) && <div hidden={!publish}>
       <Publishing model={model} isolated={isolated} view={view} />

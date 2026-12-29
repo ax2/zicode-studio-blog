@@ -26,13 +26,11 @@ function reason(problem: Finding["problem"]) {
 }
 
 export function BlogLinkCheck({ site, source, sourceSlug, customUrl, article, invoke, onLocate }: Props) {
-  const [run, setRun] = useState(false);
   const [failed, setFailed] = useState(false);
   const [result, setResult] = useState<Awaited<ReturnType<typeof checkArticleLinks>>>();
   useEffect(() => {
     setResult(undefined);
     setFailed(false);
-    if (!run) return;
     const controller = new AbortController();
     void checkArticleLinks(site, source, article, invoke, controller.signal, sourceSlug, customUrl).then(value => {
       if (!controller.signal.aborted) setResult(value);
@@ -40,18 +38,14 @@ export function BlogLinkCheck({ site, source, sourceSlug, customUrl, article, in
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, [site, source, sourceSlug, customUrl, article, invoke, run]);
-  const running = run && !result && !failed;
+  }, [site, source, sourceSlug, customUrl, article, invoke]);
+  if (!failed && !result?.findings.length) return null;
   return (
-    <section className="blog-link-check" aria-label={t("Article links")}>
-      <button type="button" className="ui-button" onClick={() => setRun(!run)}>
-        {running ? t("Cancel") : run ? t("Close link report") : t("Check article links")}
-      </button>
-      <span role="status">
-        {running && t("Checking local articles…")}
+    <details className="blog-link-check" aria-label={t("Article links")}>
+      <summary>
         {failed && t("Could not check article links.")}
         {result && <>{t("Links checked")} {result.checked} · {t("Needs review")} {result.findings.length}</>}
-      </span>
+      </summary>
       {result && <small>{source} · {t("Current Markdown body and local collection only. Custom routes may differ.")}</small>}
       {result && result.findings.length > 0 && (
         <ul>
@@ -65,6 +59,6 @@ export function BlogLinkCheck({ site, source, sourceSlug, customUrl, article, in
           ))}
         </ul>
       )}
-    </section>
+    </details>
   );
 }

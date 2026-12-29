@@ -35,8 +35,10 @@ function edit(placement: Placement, area: Area, slugs: string[]) {
   return next;
 }
 
-function Placements({ value, posts, update, weekly, loadWeekly, loadingWeekly }: PanelProps & WeeklyInput) {
-  const [area, choose] = useState<Area | "promotion">("hero");
+type EditorialProps = PanelProps & WeeklyInput & { initialArea?: "featured" | "pinned"; initialSlug?: string };
+
+function Placements({ value, posts, update, weekly, loadWeekly, loadingWeekly, initialArea, initialSlug }: EditorialProps) {
+  const [area, choose] = useState<Area | "promotion">(initialArea ?? "hero");
   const placement = value.placements;
   const names: Record<Area, string> = {
     hero: l("首页大卡", "Hero"), featured: l("更多推荐", "Featured"), pinned: l("首页列表置顶", "Pinned on homepage"),
@@ -97,7 +99,7 @@ function Placements({ value, posts, update, weekly, loadWeekly, loadingWeekly }:
       {(area === "popular" || area === "popularHidden") &&
         <WeeklyPreview placement={placement} posts={posts} weekly={weekly} loadWeekly={loadWeekly} loadingWeekly={loadingWeekly} />}
       <EditorialPosts key={area} posts={archiveFull ? posts.filter(post => slugs.includes(post.slug)) : posts}
-        selected={slugs} single={area === "hero"}
+        selected={slugs} single={area === "hero"} initialQuery={area === initialArea ? initialSlug : undefined}
         empty={area === "hidden" || area === "popularHidden" ? l("没有排除文章", "No excluded articles") :
           l("暂无手动选择，沿用站点默认规则", "No manual selection. Site defaults apply.")}
         hint={slug => {
@@ -113,7 +115,7 @@ function Placements({ value, posts, update, weekly, loadWeekly, loadingWeekly }:
   </div>;
 }
 
-export function Editorial(props: PanelProps & WeeklyInput) {
+export function Editorial(props: EditorialProps) {
   const { section, disabled } = props;
   return <fieldset className="ed-root" disabled={disabled} key={section}>
     {section === "placements" && <Placements {...props} />}

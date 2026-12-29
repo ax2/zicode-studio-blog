@@ -52,7 +52,8 @@ it("locates a specific image and checks the edited draft again without saving or
   const initial = invoke.mock.calls.length;
   const preview = view.getByRole("button",{name:"Markdown preview"});
   fireEvent.click(preview);
-  fireEvent.click(view.getByText("Check image descriptions"));
+  expect(view.queryByText("Check image descriptions")).toBeNull();
+  fireEvent.click(view.getByText("1 missing · 1 empty"));
   expect(view.getByText("1 missing · 1 empty")).toBeTruthy();
   expect(view.container.querySelector(".blog-image-review img")).toBeNull();
   expect(view.container.querySelector(".blog-image-review")?.textContent).not.toContain("private.png");
@@ -61,8 +62,6 @@ it("locates a specific image and checks the edited draft again without saving or
   expect(input.value.slice(input.selectionStart,input.selectionEnd)).toBe(source.split("\n")[1]);
   fireEvent.change(input,{target:{value:"![Map](map.png)\n<img alt='View'>"}});
   fireEvent.click(preview);
-  fireEvent.click(view.getByText("Check image descriptions"));
-  fireEvent.click(view.getByText("Recheck image descriptions"));
-  expect(view.getByText("No missing or empty image descriptions found.")).toBeTruthy();
+  expect(view.container.querySelector(".blog-image-review")).toBeNull();
   expect(invoke.mock.calls).toHaveLength(initial);
 });

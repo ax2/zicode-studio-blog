@@ -6,6 +6,7 @@ import type { Post } from "./types";
 
 const pageSize = 6;
 type PickerProps = {
+  initialQuery?: string;
   posts: Post[];
   selected: string[];
   onChange: (slugs: string[]) => void;
@@ -26,8 +27,8 @@ function Article({ post, note }: { post: Post; note?: string }) {
   </span>;
 }
 
-export function EditorialPosts({ posts, selected, onChange, single, inherited, hint, empty }: PickerProps) {
-  const [query, setQuery] = useState("");
+export function EditorialPosts({ posts, selected, onChange, single, inherited, hint, empty, initialQuery }: PickerProps) {
+  const [query, setQuery] = useState(initialQuery ?? "");
   const [sort, setSort] = useState("date");
   const [showInherited, setShowInherited] = useState(false);
   const [page, go] = useState(0);

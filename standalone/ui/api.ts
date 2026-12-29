@@ -1,3 +1,4 @@
+import { localImagePath } from "../../src/BlogImages";
 import { t } from "@zicode/studio-sdk";
 import type { Request, Site } from "../../src";
 import { messageForError } from "../../src/messages";
@@ -14,10 +15,8 @@ export type FolderReview = {
 export type Action = Request & { name?: string; framework?: string; starter?: boolean; rollbackId?: string; external?: boolean };
 export const l = (zh: string, en: string) => document.documentElement.lang === "zh-CN" ? zh : en;
 export function asset(site: string, name?: string) {
-  if (!name?.startsWith("/") || name.startsWith("//")) return undefined;
-  let path: string;
-  try { path = decodeURIComponent(name.split(/[?#]/, 1)[0]); } catch { return undefined; }
-  if (!/^\/(?:images|heroes|uploads|blog)\/.+\.(?:png|jpe?g|webp|svg|gif|avif)$/i.test(path) || path.includes("..")) return undefined;
+  const path = localImagePath(name);
+  if (!path) return undefined;
   return "/__studio/image?" + new URLSearchParams({ site, name: path });
 }
 

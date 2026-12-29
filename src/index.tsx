@@ -7,6 +7,7 @@ import { readBlogDraft, retireBlogDraft, writeBlogDraft } from "./blogDraftRecov
 import { messageForError, type PullDivergence } from "./messages";
 import type { DefaultHomepage } from "./SiteDetails";
 import { bindCollection, currentSite, sameSite, siteIdentity } from "./siteIdentity";
+import { useDesktopImages } from "./BlogImages";
 import { BlogWorkbench } from "./BlogWorkbench";
 import { DesktopTools, DesktopStart } from "./BlogDesktop";
 
@@ -39,6 +40,7 @@ export type Site = {
   homepagePicks: boolean;
   siteSettings?: boolean;
   managedPicks?: string[];
+  managedPins?: string[];
   changedPaths: string[];
   pendingPush: boolean;
   pendingReview?: { reviewId: string; repository: string | null; branch: string; commit: string } | null;
@@ -454,8 +456,9 @@ export type BlogWorkspace = ReturnType<typeof useBlogWorkspace>;
 
 export function Blog({ invoke: host, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
   const model = useBlogWorkspace(host);
-  return <BlogWorkbench model={model} isolated={isolated} empty={<DesktopStart model={model} isolated={isolated} />}>
-    {view => <DesktopTools key={model.siteKey} model={model} sceneId={sceneId} view={view} isolated={isolated} />}
+  const media = useDesktopImages(model, isolated);
+  return <BlogWorkbench model={model} media={media} isolated={isolated} empty={<DesktopStart model={model} isolated={isolated} />}>
+    {view => <DesktopTools key={model.siteKey} model={model} media={media} sceneId={sceneId} view={view} isolated={isolated} />}
   </BlogWorkbench>;
 }
 

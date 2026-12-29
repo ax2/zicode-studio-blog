@@ -128,3 +128,17 @@ it("starts new Hugo articles as drafts and refuses unsupported metadata", () => 
     "blog_hugo_yaml_required",
   );
 });
+
+it("preserves existing placement aliases and never duplicates pins on conflict copies", () => {
+  const original = "---\ntitle: T\npubDate: 2026-01-01\nfeatured: true # legacy\npinned: true\n---\nText";
+  const { article } = readArticle(original, "t.md");
+  expect(writeArticle(original, "t.md", article)).toBe(original);
+  const edited = writeArticle(original, "t.md", { ...article, recommended: false });
+  expect(edited).toContain("featured: false # legacy");
+  expect(edited).not.toContain("recommended:");
+  const copy = writeArticle(original, "t.md", { ...article, draft: true, slug: "copy" }, "astro", "draftCopy");
+  expect(readArticle(copy, "copy.md").article).toMatchObject({ pinned: false, recommended: false, draft: true });
+  const custom = original.replace("pinned: true", "pinned: [special]");
+  const existing = readArticle(custom, "t.md").article;
+  expect(() => writeArticle(custom, "t.md", { ...existing, pinned: true })).toThrow(/custom metadata/);
+});

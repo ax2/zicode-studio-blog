@@ -3,6 +3,8 @@ import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace } from "./index";
 import type { View } from "./BlogLibrary";
 import type { MediaTools } from "./BlogWriting";
+import { LocalImage } from "./BlogImages";
+import { useTerms } from "./BlogTerms";
 import { Icon } from "./BlogIcon";
 import { editor } from "./articleEdit";
 import { ImageUsage } from "./ImageUsage";
@@ -16,15 +18,12 @@ type Props = { model: BlogWorkspace; view: View };
 
 function Tags({ model, view }: Props) {
   const { site, dirty, busy, invoke, run, framework } = model;
+  const tags = useTerms(site, "tags");
   if (!site) return null;
-  const tags = new Map<string, number>();
-  for (const item of Object.values(site.catalog ?? {})) {
-    for (const tag of new Set(item.tags ?? [])) tags.set(tag, (tags.get(tag) ?? 0) + 1);
-  }
   return <>
-    <div className="tag-cloud">{[...tags].sort((a, b) => b[1] - a[1]).map(([name, count]) =>
+    <div className="tag-cloud">{tags.map(([name, count]) =>
       <button className="btn" key={name} onClick={() => view.browse("articles", name)}><Icon name="tag" size={15} />{name}<small>{count}</small></button>)}</div>
-    {!tags.size && <p>{t("Add tags in article properties.")}</p>}
+    {!tags.length && <p>{t("Add tags in article properties.")}</p>}
     {dirty ? <p>{t("Save before merging tags.")}</p> :
       <TagAliases site={site} invoke={invoke} busy={busy} run={run} refresh={async updated => {
         const current = updated.find(item => item.path === model.edit?.path);
@@ -47,16 +46,16 @@ function Images({ model, view, asset }: Props & { asset?: MediaTools["asset"] })
       <div className="image-grid">{site?.paths.map(path => {
         const item = site.catalog?.[path];
         const src = asset(model.root, item?.heroImage);
-        return src ? <button key={path} onClick={() => view.openArticle(path)}><img loading="lazy" src={src} alt="" />
+        return src ? <button key={path} onClick={() => view.openArticle(path)}><LocalImage source={src} alt="" />
           <span>{item?.title || path}</span></button> : null;
       })}</div>
       {!site?.paths.some(path => site.catalog?.[path]?.heroImage) && <p>{t("No local covers yet.")}</p>}
-    </> : <p className="hint">{t("This host can check image references. Open this site in the standalone app to preview or import local images.")}</p>}
+    </> : <p className="hint">{t("This host can check image references. Select the image folder for previews or use the standalone app to import images.")}</p>}
   </>;
 }
 
-export function ToolPage({ model, view, asset, indicator, children }: Props & {
-  asset?: MediaTools["asset"]; indicator?: string; children?: ReactNode;
+export function ToolPage({ model, view, asset, folder, indicator, children }: Props & {
+  asset?: MediaTools["asset"]; folder?: ReactNode; indicator?: string; children?: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   // A tag review and an incoming-link review may target the same article.
@@ -80,6 +79,7 @@ export function ToolPage({ model, view, asset, indicator, children }: Props & {
     <div className="tool-scroll" ref={scroller}><div className="tool-content">
       <h1>{title}</h1>
       {(tags || visitedTags) && <div hidden={!tags}><Tags model={model} view={view} /></div>}
+      {view.panel === "images" && folder}
       {view.panel === "images" && <Images model={model} view={view} asset={asset} />}
       {children}
     </div></div>
