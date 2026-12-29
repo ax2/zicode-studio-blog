@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { incremental, recordBaseline } from "../deploy/astro-incremental.mjs";
+import { diagramEntry, diagramPlugin } from "../deploy/astro-client.mjs";
+import { digest } from "../files.mjs";
 import { git } from "../sync.mjs";
 
 const post = "src/content/blog/one.md";
@@ -120,6 +122,7 @@ async function catalogFixture(t, mode, override = {}) {
   let selected;
   const result = await incremental({ dir, root, prefix: "site/", pages, sha, build: async slugs => {
     selected = slugs;
+    if (mode === "failed-render") throw Error("render interrupted");
     if (mode === "unexpected") put(dist, "index.html", "wrong output");
     const out = imageOnly ? { ...base } : { ...base, [target]: "updated", [other]: "recommendations",
       "blog/tag/new/index.html": "new", "rss.xml": "https://blog.invalid/blog/article/",
@@ -176,4 +179,46 @@ test("a retired tag still present in the generated sitemap requires a full build
   });
   assert.equal(result, null);
   assert.equal(existsSync(dist), false);
+});
+
+test("only a verified standalone Mermaid loader can reuse the parent client entry", t => {
+  const root = mkdtempSync(join(tmpdir(), "diagram-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = "_astro/BlogPost.astro_astro_type_script_index_3_lang.ab-c.js";
+  const code = 'import "./preload-helper.abc.js"; import("./mermaid.core.xyz.js");';
+  put(root, path, code);
+  const file = { path, sha256: digest(code) };
+  const files = [file, { path: "_astro/preload-helper.abc.js" }, { path: "_astro/mermaid.core.xyz.js" }];
+  assert.equal(diagramEntry(root, files.slice(0, 2)), undefined);
+  assert.equal(diagramEntry(root, [...files, file]), undefined);
+  assert.equal(diagramEntry(root, files), file);
+  put(root, path, "changed");
+  assert.throws(() => diagramEntry(root, files));
+  assert.throws(() => diagramPlugin(file, "changed"));
+  const plugin = diagramPlugin(file, code);
+  assert.equal(plugin.applyToEnvironment({ name: "prerender" }), false);
+  const from = "/site/src/layouts/BlogPost.astro?astro&type=script&index=3&lang.ts";
+  assert.equal(plugin.resolveDynamicImport("mermaid", "/other.ts"), undefined);
+  assert.equal(plugin.resolveDynamicImport("other", from), undefined);
+  assert.equal(plugin.resolveDynamicImport("mermaid", from).external, true);
+  const chunk = { type: "chunk", fileName: "new.js", isEntry: true, facadeModuleId: from,
+    imports: [], dynamicImports: ["mermaid"] };
+  const generate = plugin.generateBundle.handler;
+  assert.throws(() => generate({}, {}));
+  assert.throws(() => generate({}, { "new.js": { ...chunk, imports: ["other.js"] } }));
+  assert.throws(() => generate({}, { "new.js": chunk, "other.js": {
+    type: "chunk", imports: ["new.js"], dynamicImports: [],
+  } }));
+  const bundle = { "new.js": chunk };
+  generate({}, bundle);
+  assert.deepEqual(Object.keys(bundle), [path]);
+  assert.equal(bundle[path].code, code);
+});
+
+test("a failed render waits for the isolated image optimizer before fallback", async t => {
+  const { result, dist, dir } = await catalogFixture(t, "failed-render");
+  assert.equal(result, null);
+  assert.equal(existsSync(dist), false);
+  const scratch = readdirSync(dir).find(path => path.startsWith(".image-delta-"));
+  assert.equal(readFileSync(join(dir, scratch, "public", wide), "utf8"), "new-optimized");
 });

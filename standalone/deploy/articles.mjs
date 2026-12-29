@@ -1,5 +1,6 @@
 import { lstat, readFile } from "node:fs/promises";
 import { digest, fail, limits, resolveFile, safeName } from "../files.mjs";
+import { parallel } from "./parallel.mjs";
 import { isHidden, isPrivate } from "../visibility.mjs";
 
 const key = name => name.normalize("NFC").toLowerCase();
@@ -50,7 +51,7 @@ export async function inspectArticles(site, list, files, output, external, signa
   const emitted = new Set(files.map(f => f.path));
   const claims = new Map();
   const rows = [];
-  const evidence = [];
+  const evidence = [], checks = [];
   const counts = { included: 0, hidden: 0, missing: 0, review: 0 };
   for (const path of list.paths) {
     signal?.throwIfAborted();
@@ -75,20 +76,22 @@ export async function inspectArticles(site, list, files, output, external, signa
         owner.reason = row.reason = "collision";
       } else claims.set(key(dest), row);
     }
-    // Native lists carry collectionGuard. In addition to the front matter
-    // fingerprint, bind approval to the actual bodies, even for external builds.
-    if (list.collectionGuard) {
-      const file = resolveFile(site.dir, list.collection + "/" + path);
-      const info = await lstat(file);
-      if (info.size > limits.file) fail("blog_publish_too_large");
-      evidence.push([path, digest(await readFile(file, { signal }))]);
-      if (external && row.state === "included" && info.mtimeMs > (await lstat(resolveFile(output, dest))).mtimeMs) {
-        row.state = "review";
-        row.reason = "stale";
-      }
-    }
+    if (list.collectionGuard) checks.push({ row, index: checks.length });
     rows.push(row);
   }
+  // Bind approval to the source bodies in catalog order. Resolve all
+  // collisions before starting I/O so stale files cannot mask a conflict.
+  await parallel(checks, async ({ row, index }, stop) => {
+    const file = resolveFile(site.dir, list.collection + "/" + row.path);
+    const info = await lstat(file);
+    if (info.size > limits.file) fail("blog_publish_too_large");
+    const body = digest(await readFile(file, { signal: stop }));
+    evidence[index] = [row.path, body];
+    if (external && row.state === "included" && info.mtimeMs > (await lstat(resolveFile(output, row.output))).mtimeMs) {
+      row.state = "review";
+      row.reason = "stale";
+    }
+  }, signal);
   for (const row of rows) counts[row.state]++;
   const input = digest(JSON.stringify([list.catalog, evidence, rows.map(row => [row.state, row.reason])]));
   return { articles: { rows, counts }, input };

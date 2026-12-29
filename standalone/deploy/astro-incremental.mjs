@@ -5,10 +5,11 @@ import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { bytes, fingerprint, resolveFile } from "../files.mjs";
 import { git } from "../sync.mjs";
+import { diagramEntry } from "./astro-client.mjs";
 import { policy, scanOutput } from "./manifest.mjs";
 
 const run = promisify(execFile);
@@ -198,6 +199,19 @@ async function imageDelta(dir, images, baseline, env) {
   return files.map(f => ({ ...f, root }));
 }
 
+// Do not fall back or move directories while another process is still writing.
+async function together(tasks) {
+  const results = await Promise.allSettled(tasks);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
+  return results.map(result => result.value);
+}
+
+export async function auditScope(dir, env = process.env) {
+  const checks = [["scripts/audit-sitemap.mjs"], ["--test", "scripts/tag-aliases.test.mjs"]];
+  return together(checks.map(args => run(process.execPath, args, { cwd: dir, env, windowsHide: true })));
+}
+
 export async function incremental({ dir, root, prefix, sha, pages, build, env = process.env }) {
   const dist = join(dir, "dist"), cached = join(pages, "dist");
   const partial = join(dir, "dist-inc");
@@ -213,13 +227,20 @@ export async function incremental({ dir, root, prefix, sha, pages, build, env = 
     const baseline = await tree(cached);
     if (saved.id !== fingerprint([1, parent, environment(), baseline])) incompatible();
     const slugs = scope(cached, change);
-    const assets = await imageDelta(dir, images, baseline, env);
-    // The site otherwise merges old sitemap URLs into the new sitemap.
-    // Recompute it from the complete catalog when routes can disappear.
-    if (catalog) await build(slugs);
-    renameSync(cached, dist);
-    moved = true;
-    if (!catalog) await build(slugs);
+    const restore = () => {
+      renameSync(cached, dist);
+      moved = true;
+    };
+    // Only non-catalog builds should merge old sitemap URLs. The image
+    // optimizer works in a separate scratch tree, independent of Astro.
+    if (!catalog) restore();
+    const rootDir = catalog ? cached : dist;
+    const entry = diagramEntry(rootDir, baseline);
+    const [assets] = await together([
+      imageDelta(dir, images, baseline, env),
+      Promise.resolve().then(() => build(slugs, entry && { root: rootDir, ...entry })),
+    ]);
+    if (catalog) restore();
     return await overlay(dist, partial, baseline, change, assets);
   } catch {
     // Never present a partial result or a previous dist to the full builder.
@@ -229,12 +250,15 @@ export async function incremental({ dir, root, prefix, sha, pages, build, env = 
   }
 }
 
-export async function renderScope(dir, slug, env = process.env) {
+export async function renderScope(dir, slug, env = process.env, entry) {
   const options = { cwd: dir, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: {
     ...env, ZICODE_INCREMENTAL: "1", ZICODE_ONLY_SLUGS: slug, ZICODE_SKIP_BLOG: "0", ZICODE_INCLUDE_NOVEL: "0",
   } };
   const astro = join(dir, "node_modules/astro/bin/astro.mjs");
-  const result = await run(process.execPath, [astro, "build", "--outDir", "dist-inc"], options);
+  const args = entry
+    ? [fileURLToPath(new URL("./astro-client.mjs", import.meta.url)), entry.root, entry.path, entry.sha256]
+    : [astro, "build", "--outDir", "dist-inc"];
+  const result = await run(process.execPath, args, options);
   return result.stdout;
 }
 
@@ -244,11 +268,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (action === "record") await recordBaseline(pages, sha, join(dir, "public"));
   else if (action === "build") {
     const result = await incremental({ dir, root: resolve(dir, ".."), prefix: "astro-site/", sha, pages,
-      build: slug => renderScope(dir, slug) });
+      build: (slug, entry) => renderScope(dir, slug, process.env, entry) });
     if (!result) console.log("Full build required");
     else {
-      for (const args of [["scripts/audit-sitemap.mjs"], ["--test", "scripts/tag-aliases.test.mjs"]])
-        await run(process.execPath, args, { cwd: dir });
+      await auditScope(dir);
       console.log("Incremental Astro", { rendered: result.rendered, changed: result.changed.length, removed: result.removed.length });
     }
   } else incompatible();
