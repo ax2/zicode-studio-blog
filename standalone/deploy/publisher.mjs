@@ -129,18 +129,29 @@ export function publisher(site, config) {
   }
 
   function prepare({ buildId, external, rollbackId }) {
-    const options = { buildId, external };
+    return scan({ buildId, external }, rollbackId);
+  }
+
+  // Only the trusted push runner has a pinned source identity, no user
+  // approval gap and an isolated checkout. Never take this path for UI/CLI reviews.
+  function publishPush(commit, baseId) {
+    if (!site.pushSource || !config.automation || !config.protectArticles || !config.sourceGuard?.upstream)
+      fail("blog_deploy_config");
+    return scan({ external: true }, null, { commit, baseId });
+  }
+
+  function scan(options, rollbackId, push) {
     return start("scanning", async signal => {
       const base = online ? await status(signal) : { current: null };
       if (base.state === "pending") fail("blog_deploy_pending");
       const previous = base.current ? (await readManifest(config, base.current, signal)).files : [];
-      let manifest, target, skipped, sourcePath, flagged, articles, sourceCheck, protectedPages;
+      let snapshot, manifest, target, skipped, sourcePath, flagged, articles, sourceCheck, protectedPages;
       if (rollbackId != null) {
         if (!online || !isDigest(rollbackId) || rollbackId !== base.previous) fail("blog_publish_changed");
         manifest = await readManifest(config, rollbackId, signal);
         target = rollbackId;
       } else {
-        const snapshot = await releaseSnapshot(site, options, config, signal);
+        snapshot = await releaseSnapshot(site, options, config, signal);
         ({ manifest, skipped, flagged, articles, dir: sourcePath, id: target } = snapshot);
         sourceCheck = await inspectSource(site, articles.rows, config.sourceGuard, signal);
         options.input = approvalInput(snapshot.input, sourceCheck);
@@ -152,8 +163,15 @@ export function publisher(site, config) {
       const expires = Date.now() + 15 * 60 * 1000;
       const coverageBlocked = !!(config.protectArticles && articles && (articles.counts.missing || articles.counts.review));
       const blocked = !!(flagged?.length || sourceCheck?.blocked || protectedPages?.length || coverageBlocked);
-      if (online && base.current !== target && !blocked)
-        review = { confirmationId, expires, base, options, target, rollbackId, pending, manifest };
+      const plan = { confirmationId, expires, base, options, target, rollbackId, pending, manifest };
+      if (push) {
+        if (push.baseId !== base.id) fail("blog_publish_changed");
+        if (!online || blocked || base.current === target || sourceCheck?.state !== "synced" ||
+            sourceCheck.head !== push.commit || !articles.counts.included) fail("blog_auto_review");
+        progress = { phase: "uploading" };
+        return upload(plan, signal, snapshot);
+      }
+      if (online && base.current !== target && !blocked) review = plan;
       return { phase: "review", confirmationId, expires, current: base.current, target,
         articles, sourceCheck, protectedPages, blocked, coverageBlocked,
         rollback: !!rollbackId, source: manifest.source, sourcePath, skipped, flagged, ...diff,
@@ -165,63 +183,66 @@ export function publisher(site, config) {
     if (task) fail("blog_deploy_busy");
     if (!review || review.confirmationId !== confirmationId || review.expires < Date.now() || approved !== true)
       fail("blog_publish_changed");
-    const { base, options, target, rollbackId, pending, manifest } = review;
-    return start("uploading", async signal => {
-      // A second workstation might have delivered a version during review.
-      const latest = await command(config, signal);
-      if ((latest?.id ?? null) !== base.id || latest?.etag !== base.etag) fail("blog_publish_changed");
-      const recheck = async () => {
-        const snapshot = await releaseSnapshot(site, options, config, signal);
-        const source = await inspectSource(site, snapshot.articles.rows, config.sourceGuard, signal);
-        if (snapshot.id !== target || approvalInput(snapshot.input, source) !== options.input || source?.blocked ||
-            snapshot.flagged.length || (config.protectArticles && (snapshot.articles.counts.missing || snapshot.articles.counts.review)))
-          fail("blog_publish_changed");
-        return snapshot;
-      };
-      const snapshot = rollbackId ? null : await recheck();
-      await store.checkConditions(signal);
-      progress.total = rollbackId ? 0 : pending.length;
-      progress.completed = 0;
-      const load = async (file, stop = signal) => {
-        const data = await readFile(resolveFile(snapshot.dir, file.path, snapshot.publicRoot), { signal: stop });
-        if (data.length !== file.bytes || digest(data) !== file.sha256) fail("blog_publish_changed");
-        return data;
-      };
-      const completed = () => { progress.completed++; };
-      let prepared;
-      if (store.stage) {
-        prepared = await store.stage({ base, target, manifest, pending, load, completed }, signal);
-      } else if (snapshot) {
-        await parallel(pending, async (file, stop) => {
-          await writeOnce(store, "blobs/" + file.sha256, await load(file, stop), stop);
-          completed();
-        }, signal);
-        await writeOnce(store, "manifests/" + target, snapshot.raw, signal);
-      }
-      // Never issue an instruction for a build that changed while uploading.
-      if (snapshot) await recheck();
-      signal.throwIfAborted();
-      const issued = Date.now();
-      const body = envelope(config.signingKey, "release", channel, {
-        sequence: base.sequence + 1, parent: base.id, before: base.current, version: target,
-        operation: rollbackId ? "rollback" : "publish", issued, expires: issued + validity,
-      });
-      const id = digest(body);
-      // Record the ID before the only write that can expose this release.
-      // A process exit while the server is replying must also be recoverable.
-      if (submission) writeJson(site.data, submission, id);
-      progress = { phase: "submitting", id };
-      try {
-        await submitCommand(config, base, body, id, prepared, signal);
-      } catch (error) {
-        if (error.message !== "blog_deploy_uncertain") forgetSubmission(id);
-        throw error;
-      }
-      // A concurrent receipt refresh may already have acknowledged this command.
-      if (seen?.id !== id) remember({ sequence: base.sequence + 1, id, state: "pending" });
-      forgetSubmission(id);
-      return { phase: "submitted", target, id };
+    const plan = review;
+    return start("uploading", signal => upload(plan, signal));
+  }
+
+  async function upload(plan, signal, initial) {
+    const { base, options, target, rollbackId, pending, manifest } = plan;
+    // A second workstation might have delivered a version during review.
+    const latest = await command(config, signal);
+    if ((latest?.id ?? null) !== base.id || latest?.etag !== base.etag) fail("blog_publish_changed");
+    const recheck = async () => {
+      const snapshot = await releaseSnapshot(site, options, config, signal);
+      const source = await inspectSource(site, snapshot.articles.rows, config.sourceGuard, signal);
+      if (snapshot.id !== target || approvalInput(snapshot.input, source) !== options.input || source?.blocked ||
+          snapshot.flagged.length || (config.protectArticles && (snapshot.articles.counts.missing || snapshot.articles.counts.review)))
+        fail("blog_publish_changed");
+      return snapshot;
+    };
+    const snapshot = rollbackId ? null : initial ?? await recheck();
+    await store.checkConditions(signal);
+    progress.total = rollbackId ? 0 : pending.length;
+    progress.completed = 0;
+    const load = async (file, stop = signal) => {
+      const data = await readFile(resolveFile(snapshot.dir, file.path, snapshot.publicRoot), { signal: stop });
+      if (data.length !== file.bytes || digest(data) !== file.sha256) fail("blog_publish_changed");
+      return data;
+    };
+    const completed = () => { progress.completed++; };
+    let prepared;
+    if (store.stage) {
+      prepared = await store.stage({ base, target, manifest, pending, load, completed }, signal);
+    } else if (snapshot) {
+      await parallel(pending, async (file, stop) => {
+        await writeOnce(store, "blobs/" + file.sha256, await load(file, stop), stop);
+        completed();
+      }, signal);
+      await writeOnce(store, "manifests/" + target, snapshot.raw, signal);
+    }
+    // Never issue an instruction for a build that changed while uploading.
+    if (snapshot) await recheck();
+    signal.throwIfAborted();
+    const issued = Date.now();
+    const body = envelope(config.signingKey, "release", channel, {
+      sequence: base.sequence + 1, parent: base.id, before: base.current, version: target,
+      operation: rollbackId ? "rollback" : "publish", issued, expires: issued + validity,
     });
+    const id = digest(body);
+    // Record the ID before the only write that can expose this release.
+    // A process exit while the server is replying must also be recoverable.
+    if (submission) writeJson(site.data, submission, id);
+    progress = { phase: "submitting", id };
+    try {
+      await submitCommand(config, base, body, id, prepared, signal);
+    } catch (error) {
+      if (error.message !== "blog_deploy_uncertain") forgetSubmission(id);
+      throw error;
+    }
+    // A concurrent receipt refresh may already have acknowledged this command.
+    if (seen?.id !== id) remember({ sequence: base.sequence + 1, id, state: "pending" });
+    forgetSubmission(id);
+    return { phase: "submitted", target, id };
   }
 
   function cancel() {
@@ -232,7 +253,7 @@ export function publisher(site, config) {
     return true;
   }
   return {
-    info, prepare, confirm, cancel, progress: () => progress,
+    info, prepare, publishPush, confirm, cancel, progress: () => progress,
     async settled() {
       await task?.done;
       return progress;

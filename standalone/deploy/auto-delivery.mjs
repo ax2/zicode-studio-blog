@@ -74,15 +74,7 @@ export async function deliverPush(config, event, data) {
     const existing = await previous(config, base, pushSource, signal);
     if (existing) return existing;
     if (writer.progress().error === "blog_deploy_uncertain") fail("blog_deploy_uncertain");
-    writer.prepare({ external: true });
-    const review = await writer.settled();
-    if (review.phase === "error") fail(review.error);
-    if (review.phase !== "review" || review.blocked || review.sourceCheck?.state !== "synced" ||
-        review.sourceCheck.head !== commit || !review.articles.counts.included) fail("blog_auto_review");
-    if ((await writer.status()).id !== base.id) changed();
-    // publisher rechecks the source branch, worktree, output hashes, hidden
-    // articles and channel head again during upload and before signing.
-    writer.confirm({ confirmationId: review.confirmationId, approved: true });
+    writer.publishPush(commit, base.id);
     const result = await writer.settled();
     if (result.phase !== "submitted") throw Object.assign(Error(result.error ?? "blog_publish_changed"), { id: result.id });
     return { state: "pending", id: result.id, version: result.target };

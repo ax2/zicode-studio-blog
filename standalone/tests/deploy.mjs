@@ -906,3 +906,44 @@ test("GitHub interrupted final push is reconciled through the channel without pu
   assert.equal((await origin.poll()).state, "unchanged");
   assert.equal(deployments.length, 1);
 });
+
+test("automated delivery scans twice and rejects a changed tree before signing", async t => {
+  const { site, root, authors, calls, behavior, writer } = await setup(t);
+  assert.throws(() => writer.publishPush("1".repeat(40), null), /deploy_config/);
+  const list = await site.worker.call({ action: "list" });
+  list.paths.push("two.md");
+  list.catalog["two.md"] = { urlSlug: "二" };
+  for (const name of list.paths) writeNew(site.dir, site.collection + "/" + name, "body");
+  writeFileSync(join(root, ".gitignore"), "source/dist/\nlive/\n");
+  await git(root, ["init", "--initial-branch=main"]);
+  await git(root, ["add", ".gitignore", "source"]);
+  await git(root, ["commit", "-m", "source"]);
+  const head = await git(root, ["rev-parse", "HEAD"]);
+  const guard = sourceGuard({ root, branch: "main" }, site.dir, true);
+  const source = { ...guard, upstream: async () => head };
+  const call = site.worker.call;
+  let scans = 0;
+  site.worker.call = async message => {
+    if (message.action === "imageUsage") scans++;
+    return call(message);
+  };
+  const client = publisher({ ...site, pushSource: digest("push") },
+    { ...authors[0], sourceGuard: source, protectArticles: true, automation: {} });
+  client.publishPush("1".repeat(40), null);
+  assert.equal((await client.settled()).error, "blog_auto_review");
+  assert.equal(calls.some(c => c.method === "PUT"), false);
+  scans = 0;
+  behavior.failWrite = key => {
+    if (key.startsWith("manifests/")) writeFileSync(join(site.output, "logo.png"), "edit");
+    return false;
+  };
+  client.publishPush(head, null);
+  assert.equal((await client.settled()).error, "blog_publish_changed");
+  assert.equal(scans, 2);
+  assert.equal(calls.some(c => c.method === "PUT" && c.key === "channel.json"), false);
+  behavior.failWrite = undefined;
+  scans = 0;
+  client.publishPush(head, null);
+  assert.equal((await client.settled()).phase, "submitted");
+  assert.equal(scans, 2);
+});
