@@ -1,23 +1,18 @@
 // Optional build-side adapter for sites implementing ZICODE_INCREMENTAL.
 // The signer still receives and rechecks a complete, independent static tree.
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, renameSync, copyFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync,
+} from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { bytes, fingerprint } from "../files.mjs";
+import { bytes, fingerprint, resolveFile } from "../files.mjs";
 import { git } from "../sync.mjs";
 import { policy, scanOutput } from "./manifest.mjs";
 
 const run = promisify(execFile);
 const required = ["index.html", "blog/index.html", "search-index.json", "rss.xml", "sitemap-index.xml", "sitemap-0.xml"];
-// A body-indexing site can change the current search entry, but a different
-// catalog or order may imply new/deleted routes and newly scheduled posts.
-function searchScope(dir, slug) {
-  const rows = JSON.parse(bytes(dir, "search-index.json"));
-  if (!Array.isArray(rows) || rows.filter(row => row.slug === slug).length !== 1) incompatible();
-  return fingerprint(rows.map(row => row.slug === slug ? slug : row));
-}
 const incompatible = () => { throw Error("Full Astro build required"); };
 const environment = () => [process.version, process.platform, process.arch, process.env.BLOG_TOOL_SHA,
   process.env.IMAGE_OPTIMIZE_MIN_BYTES, process.env.IMAGE_OPTIMIZE_TARGET_MAX_BYTES];
@@ -28,6 +23,21 @@ export async function recordBaseline(pages, sha, publicRoot) {
   const files = await tree(join(pages, "dist"), publicRoot);
   const id = fingerprint([1, sha, environment(), files]);
   writeFileSync(join(pages, "baseline.json"), JSON.stringify({ sha, id }), { flag: "wx" });
+  return files;
+}
+
+const image = /^public\/(?:heroes|images|uploads|blog)\/.+\.(?:png|jpe?g|webp|gif|avif|svg)$/i;
+const post = /^src\/content\/blog\/[a-z0-9-]+\.md$/;
+const collection = /^blog\/(?:tag|category)\/[^/]+\/index\.html$/;
+const listing = /^blog\/(?:(?:tag|category|column|page)\/.+\/)?index\.html$/;
+const articlePage = slug => "blog/" + slug + "/index.html";
+
+function metadata(text) {
+  const header = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text.replaceAll("\r\n", "\n"))?.[1];
+  if (!header || /^(?:urlSlug|permalink|private):/m.test(header)) incompatible();
+  const slug = /^slug:[ \t]*["']?([a-z0-9-]+)["']?[ \t]*$/m.exec(header)?.[1];
+  if (!slug || !/^draft:[ \t]*false[ \t]*$/m.test(header)) incompatible();
+  return { header, slug };
 }
 
 export async function changedPost(root, prefix, sha) {
@@ -35,43 +45,160 @@ export async function changedPost(root, prefix, sha) {
   if (!/^[0-9a-f]{40}$/.test(sha) || await read(["rev-parse", "HEAD"]) !== sha) incompatible();
   const parent = await read(["show", "-s", "--format=%P", sha]);
   if (!/^[0-9a-f]{40}$/.test(parent)) incompatible();
-  const paths = (await read(["diff", "--name-only", "--no-renames", "-z", parent, sha])).split("\0").filter(Boolean);
-  const [path] = paths;
-  if (paths.length !== 1 || !path.startsWith(prefix) ||
-      !/^src\/content\/blog\/[a-z0-9-]+\.md$/.test(path.slice(prefix.length))) incompatible();
-  const [before, after] = await Promise.all([parent, sha].map(rev => read(["show", rev + ":" + path])));
-  const header = text => /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1];
-  const meta = header(after);
-  if (!meta || meta !== header(before) || /^(?:urlSlug|permalink|private):/m.test(meta)) incompatible();
-  const slug = /^slug:[ \t]*["']?([a-z0-9-]+)["']?[ \t]*$/m.exec(meta)?.[1];
-  if (!slug || !/^draft:[ \t]*false[ \t]*$/m.test(meta)) incompatible();
-  return { parent, slug };
+  const changes = (await read(["diff", "--name-status", "--no-renames", "-z", parent, sha])).split("\0");
+  const images = [];
+  let article;
+  for (let i = 0; i < changes.length - 1; i += 2) {
+    const status = changes[i], path = changes[i + 1];
+    if (!["A", "M"].includes(status) || !path.startsWith(prefix)) incompatible();
+    const name = path.slice(prefix.length);
+    if (image.test(name)) images.push(name.slice("public/".length));
+    else if (post.test(name) && !article) article = { path, added: status === "A" };
+    else incompatible();
+  }
+  if (!article) {
+    if (!images.length) incompatible();
+    return { parent, images, slug: "" };
+  }
+  const { path, added } = article;
+  const { header, slug } = metadata(await read(["show", sha + ":" + path]));
+  const before = added ? null : metadata(await read(["show", parent + ":" + path]));
+  const catalog = header !== before?.header;
+  if (catalog) {
+    // Limit existing metadata edits to taxonomy and the cover. Leave arbitrary
+    // frontmatter, including dates and publication state, to the full pipeline.
+    const rest = text => text.replace(/^(?:category|tags|heroImage):[^\n]*(?:\n[ \t]*-[^\n]*)*\n?/gm, "").trimEnd();
+    if (before && (before.slug !== slug || rest(before.header) !== rest(header))) incompatible();
+    if ([header, before?.header].some(h => h && /^heroImage:/m.test(h) &&
+        !/^heroImage:[ \t]*["']?\/heroes\/[^/"'\s]+["']?[ \t]*$/m.test(h))) incompatible();
+  }
+  return { parent, images, slug, added, catalog };
 }
 
-// Validate every output before copying any page. New routes, a changed asset
-// graph or a publication-date boundary require the original full pipeline.
-export async function overlay(dist, partial, baseline, slug) {
+function catalogRows(dist) {
+  const rows = JSON.parse(bytes(dist, "search-index.json"));
+  if (!Array.isArray(rows) || rows.some(r => typeof r.slug !== "string" || !/^[a-z0-9-]+$/.test(r.slug) || (r.lang && r.lang !== "zh")) ||
+      new Set(rows.map(r => r.slug)).size !== rows.length) incompatible();
+  return rows;
+}
+
+// The site puts category counts in the header and recommendations on other
+// posts. A catalog edit invalidates those pages too, even on removed tags.
+function scope(dist, change) {
+  const rows = catalogRows(dist);
+  const { slug, catalog, added } = change;
+  const slugs = rows.map(r => r.slug);
+  if (slug && (added ? slugs.includes(slug) : !slugs.includes(slug))) incompatible();
+  if (added) slugs.push(slug);
+  return catalog ? slugs.join(",") : slug;
+}
+
+function verifyCatalog(dist, partial, change, names) {
+  const { slug, catalog, added } = change;
+  const previous = catalogRows(dist), current = catalogRows(partial);
+  const others = rows => fingerprint(rows.filter(r => r.slug !== slug));
+  if (others(previous) !== others(current) || (slug && !current.some(r => r.slug === slug))) incompatible();
+  if (!catalog) {
+    const order = rows => fingerprint(rows.map(r => r.slug));
+    if (order(previous) !== order(current)) incompatible();
+    return;
+  }
+  if (current.some(r => !names.has(articlePage(r.slug)))) incompatible();
+  const locations = root => {
+    const xml = bytes(root, "sitemap-0.xml").toString();
+    const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+    if (!urls.length || new Set(urls).size !== urls.length) incompatible();
+    return new Set(urls);
+  };
+  const old = locations(dist), next = locations(partial);
+  const pathOf = url => decodeURIComponent(new URL(url).pathname.slice(1)) + "index.html";
+  for (const url of old) if (!next.has(url) && !collection.test(pathOf(url))) incompatible();
+  for (const url of next) {
+    const path = pathOf(url);
+    if (collection.test(path) && !names.has(path)) incompatible();
+    if (old.has(url)) continue;
+    if (!names.has(path) || !(listing.test(path) || path === articlePage(slug))) incompatible();
+  }
+  if (added && (![...next].some(url => pathOf(url) === articlePage(slug)) ||
+      !bytes(partial, "rss.xml").toString().includes("/blog/" + slug + "/"))) incompatible();
+}
+
+// Validate the complete delta before modifying the disposable baseline.
+export async function overlay(dist, partial, baseline, change, assets = []) {
   const patch = await scanOutput(partial, path => protectedPath(path));
   const old = new Map(baseline.map(f => [f.path, f.sha256]));
-  const target = "blog/" + slug + "/index.html";
+  const { slug, catalog, added } = change;
+  const target = slug && articlePage(slug);
   const names = new Set(patch.map(f => f.path));
-  if (![...required, target].every(name => names.has(name))) incompatible();
-  const changed = [];
+  if (!required.every(name => names.has(name)) || (target && !names.has(target)) ||
+      (added && old.has(target))) incompatible();
+  verifyCatalog(dist, partial, change, names);
+  const changed = [], removed = [];
+  if (catalog) {
+    for (const name of old.keys()) {
+      if (!name.endsWith(".html") || names.has(name)) continue;
+      if (!collection.test(name)) incompatible();
+      removed.push(name);
+    }
+  }
   for (const { path, sha256 } of patch) {
-    if (!old.has(path)) incompatible();
     if (old.get(path) === sha256) continue;
-    if (path === "search-index.json") {
-      if (searchScope(dist, slug) !== searchScope(partial, slug)) incompatible();
-    } else if (!(path === target || path === "index.html" || path === "rss.xml" ||
-        /^blog\/(?:(?:tag|category|column|page)\/.+\/)?index\.html$/.test(path))) incompatible();
+    if (!old.has(path) && !(catalog && (listing.test(path) || path === target))) incompatible();
+    if (!(path === target || path === "index.html" || path === "rss.xml" || path === "search-index.json" ||
+        listing.test(path) || (catalog && (path.endsWith(".html") || path === "sitemap-0.xml")))) incompatible();
     if (readFileSync(join(partial, path), "utf8").includes("ZICODE_INCREMENTAL_SKIP_PAGE")) incompatible();
     changed.push(path);
   }
-  for (const name of changed) copyFileSync(join(partial, name), join(dist, name));
-  return { rendered: patch.filter(f => f.path.endsWith(".html")).length, files: patch.length, changed };
+  // Both trees are disposable and on the same filesystem. Move already
+  // hashed files instead of copying every page with a new navigation count.
+  const install = (root, path) => {
+    const dest = join(dist, path);
+    mkdirSync(dirname(dest), { recursive: true });
+    renameSync(join(root, path), dest);
+  };
+  for (const name of changed) install(partial, name);
+  for (const name of removed) unlinkSync(join(dist, name));
+  for (const { root, path, sha256 } of assets) {
+    if (old.get(path) === sha256) continue;
+    install(root, path);
+    changed.push(path);
+  }
+  return { rendered: patch.filter(f => f.path.endsWith(".html")).length, files: patch.length, changed, removed };
 }
 
-export async function incremental({ dir, root, prefix, sha, pages, build }) {
+// The site's optimizer operates relative to cwd. Give it only the changed
+// originals, never an editor checkout or cached variants with misleading mtimes.
+async function imageDelta(dir, images, baseline, env) {
+  if (!images.length) return [];
+  const scratch = mkdtempSync(join(dir, ".image-delta-")), root = join(scratch, "public");
+  mkdirSync(join(scratch, "src/content/blog"), { recursive: true });
+  mkdirSync(join(root, "heroes"), { recursive: true });
+  const expected = new Set(images);
+  const originals = new Set(baseline.map(f => f.path));
+  for (const path of images) {
+    if (/(^|\/)(thumbs|featured|novels?)\//i.test(path)) incompatible();
+    const src = resolveFile(join(dir, "public"), path);
+    const { name, dir: folder } = posix.parse(path);
+    const thumb = folder + "/thumbs/" + name + "-480.webp";
+    const wide = folder + "/featured/" + name + "-960.webp";
+    if (folder === "heroes" && !/\.gif$/i.test(path)) {
+      const siblings = readdirSync(join(dir, "public/heroes")).filter(file =>
+        posix.parse(file).name === name && /\.(png|jpe?g|webp|svg|avif)$/i.test(file));
+      if (siblings.length !== 1) incompatible();
+      expected.add(thumb);
+      expected.add(wide);
+    } else if (originals.has(thumb) || originals.has(wide)) incompatible();
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    copyFileSync(src, join(root, path));
+  }
+  for (const [script, ...args] of [["optimize-blog-images.mjs", "--include-unreferenced"], ["generate-hero-thumbs.mjs"]])
+    await run(process.execPath, [join(dir, "scripts", script), ...args], { cwd: scratch, env, windowsHide: true });
+  const files = await scanOutput(root);
+  if (expected.size !== files.length || files.some(f => !expected.has(f.path))) incompatible();
+  return files.map(f => ({ ...f, root }));
+}
+
+export async function incremental({ dir, root, prefix, sha, pages, build, env = process.env }) {
   const dist = join(dir, "dist"), cached = join(pages, "dist");
   const partial = join(dir, "dist-inc");
   if (existsSync(dist) || existsSync(partial)) incompatible();
@@ -79,21 +206,25 @@ export async function incremental({ dir, root, prefix, sha, pages, build }) {
   try {
     if (existsSync(join(dir, "src/data/studio-site.json")) || existsSync(join(pages, "studio-site-build.json")))
       incompatible();
-    const { parent, slug } = await changedPost(root, prefix, sha);
+    const change = await changedPost(root, prefix, sha);
+    const { parent, images, catalog } = change;
     const saved = JSON.parse(bytes(pages, "baseline.json"));
     if (saved.sha !== parent || bytes(pages, "commit.txt").toString().trim() !== parent) incompatible();
     const baseline = await tree(cached);
     if (saved.id !== fingerprint([1, parent, environment(), baseline])) incompatible();
+    const slugs = scope(cached, change);
+    const assets = await imageDelta(dir, images, baseline, env);
+    // The site otherwise merges old sitemap URLs into the new sitemap.
+    // Recompute it from the complete catalog when routes can disappear.
+    if (catalog) await build(slugs);
     renameSync(cached, dist);
     moved = true;
-    await build(slug);
-    return await overlay(dist, partial, baseline, slug);
+    if (!catalog) await build(slugs);
+    return await overlay(dist, partial, baseline, change, assets);
   } catch {
     // Never present a partial result or a previous dist to the full builder.
-    if (moved) {
-      renameSync(dist, cached);
-      if (existsSync(partial)) renameSync(partial, join(pages, "rejected-output"));
-    }
+    if (existsSync(dist)) renameSync(dist, moved ? cached : join(pages, "rejected-dist"));
+    if (existsSync(partial)) renameSync(partial, join(pages, "rejected-output"));
     return null;
   }
 }
@@ -118,7 +249,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     else {
       for (const args of [["scripts/audit-sitemap.mjs"], ["--test", "scripts/tag-aliases.test.mjs"]])
         await run(process.execPath, args, { cwd: dir });
-      console.log("Incremental Astro", result.rendered, result.changed.length);
+      console.log("Incremental Astro", { rendered: result.rendered, changed: result.changed.length, removed: result.removed.length });
     }
   } else incompatible();
 }
