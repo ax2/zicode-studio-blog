@@ -53,6 +53,34 @@ it("uses site assets for Markdown and HTML without fetching untrusted images or 
   await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:local"));
 });
 
+it("renders simple inline HTML as editable formatting and preserves untouched source", async () => {
+  geometry();
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const changed = vi.fn();
+  const original = "First\n\n- a <strong>bold</strong> and <code>foo*</code>\n- <em>note</em>\n\n" +
+    'Do not run <strong onclick="bad()">events</strong> or <code>unclosed.\n\n' +
+    "`<strong>literal</strong>`\n";
+  const editor = await mount(root, original, {
+    label: "Write", unavailable: "Unavailable", changed, failed: vi.fn(), image: () => undefined,
+  });
+  try {
+    expect(root.querySelector("li strong")?.textContent).toBe("bold");
+    expect(root.querySelector("li code")?.textContent).toBe("foo*");
+    expect(root.querySelector("li em")?.textContent).toBe("note");
+    expect(root.querySelector("li .raw-fragment")).toBeNull();
+    expect(root.querySelector("[onclick]")).toBeNull();
+    expect(root.textContent).toContain("<code>unclosed");
+    expect(root.textContent).toContain("<strong>literal</strong>");
+    expect(changed).not.toHaveBeenCalled();
+    editor.format("heading", undefined, undefined);
+    expect(changed.mock.lastCall?.[0]).toBe(original.replace("First", "## First"));
+  } finally {
+    await editor.destroy();
+    root.remove();
+  }
+});
+
 it("preserves untouched Markdown, switches both ways and saves a visual change immediately", async () => {
   geometry();
   setLocale("en");
