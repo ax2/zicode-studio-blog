@@ -37,6 +37,7 @@ it.each([
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
+  await view.findByTitle(firstSite.root!);
   fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   fireEvent.click(await view.findByText("Publish this build to a folder"));
@@ -71,6 +72,7 @@ it("keeps the current preview on picker cancellation but drops late replies afte
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
+  await view.findByTitle(firstSite.root!);
   fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith({ action: "hugoBuildStatus", site: firstSite.root }));
   fireEvent.click(view.getByText("Site preview"));
@@ -105,6 +107,7 @@ it("ignores an initial status reply that arrives after the user completed a newe
     }
   });
   const view = render(<Blog invoke={invoke as Invoke} />);
+  await view.findByTitle(firstSite.root!);
   fireEvent.click(await view.findByRole("button", { name: "Publishing" }));
   fireEvent.click(view.getByText("Export to a folder and recheck past exports"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith({ action: "hugoBuildStatus", site: firstSite.root }));
