@@ -947,3 +947,23 @@ test("automated delivery scans twice and rejects a changed tree before signing",
   assert.equal((await client.settled()).phase, "submitted");
   assert.equal(scans, 2);
 });
+
+test("reused files stay independent of the previous version and damaged copies are fetched again", async t => {
+  const { site, writer, origin, server, calls } = await setup(t);
+  const first = await submit(writer);
+  assert.equal((await origin.poll()).state, "verified");
+  const previous = join(server.root, first.target);
+  writeFileSync(join(previous, "logo.png"), "oops");
+  writeFileSync(join(site.output, "index.html"), "home v2");
+  const second = await submit(writer);
+  const offset = calls.length;
+  assert.equal((await origin.poll()).current, second.target);
+  const fetched = calls.slice(offset).filter(c => c.method === "GET").map(c => c.key);
+  assert.ok(fetched.includes("blobs/" + digest("logo")));
+  assert.ok(!fetched.includes("blobs/" + digest("two")));
+  const current = join(server.root, second.target);
+  assert.equal(readFileSync(join(current, "logo.png"), "utf8"), "logo");
+  const article = "blog/二/index.html";
+  writeFileSync(join(previous, article), "old");
+  assert.equal(readFileSync(join(current, article), "utf8"), "two");
+});

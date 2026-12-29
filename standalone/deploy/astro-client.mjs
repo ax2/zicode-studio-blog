@@ -57,5 +57,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const plugin = diagramPlugin({ path, sha256 }, bytes(root, path));
   const require = createRequire(resolve("package.json"));
   const { build } = await import(pathToFileURL(require.resolve("astro")));
-  await build({ outDir: "dist-inc", vite: { plugins: [plugin] } });
+  await build({ outDir: "dist-inc", build: { concurrency: 4 }, vite: { plugins: [plugin] } });
 }

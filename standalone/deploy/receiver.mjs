@@ -55,10 +55,12 @@ async function stage(config, job, live, dir, signal) {
           // Never modify the live version or carry an unchecked local file forward.
           const data = await readFile(source, { signal: stop });
           if (data.length === entry.bytes && digest(data) === entry.sha256) {
-            if (process.platform === "win32" || data.length < 1024 * 1024) {
+            if (process.platform !== "win32" && data.length < 1024 * 1024) {
               // Reuse the bytes we just checked instead of opening thousands of small files twice.
               await writeFile(destination, data, { flag: "wx", signal: stop });
             } else {
+              // Native Windows copies avoid thousands of small JS writes. The full
+              // destination tree is hashed again before installation.
               await copyFile(source, destination, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
             }
             return;
