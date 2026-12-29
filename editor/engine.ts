@@ -9,12 +9,33 @@ import {
 import { gfm, insertTableCommand } from "@milkdown/kit/preset/gfm";
 import { $remark } from "@milkdown/kit/utils";
 import { history } from "@milkdown/kit/plugin/history";
+import type { RootContent } from "mdast";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { VisualEditor, VisualOptions } from "../src/visualTypes";
 
+// CommonMark leaves the opening tag, text and closing tag as separate siblings.
+// Map only bare, matched formatting tags to editable Milkdown marks. Attributes,
+// unmatched tags and literal code must never become live DOM from the article.
+function inlineFormatting(nodes: RootContent[]) {
+  for (let i = 0; i < nodes.length; i++) {
+    const open = nodes[i];
+    if ("children" in open) inlineFormatting(open.children);
+    if (open.type !== "html") continue;
+    const tag = /^<(strong|em|code)>$/i.exec(open.value)?.[1].toLowerCase();
+    const text = nodes[i + 1], close = nodes[i + 2];
+    if (!tag || text?.type !== "text" || close?.type !== "html" ||
+        close.value.toLowerCase() !== `</${tag}>` || !text.value.trim()) continue;
+    const position = open.position && close.position && { start: open.position.start, end: close.position.end };
+    nodes.splice(i, 3, tag === "code"
+      ? { type: "inlineCode", value: text.value, position }
+      : { type: tag === "strong" ? "strong" : "emphasis", children: [text], position });
+  }
+}
+
 // CommonMark splits the site's author note at blank lines. Keep the three
 // HTML blocks together so a visual edit cannot detach the wrapper from its text.
-const authorNote = $remark("blogAuthorNote", () => () => tree => {
+const articleHtml = $remark("blogArticleHtml", () => () => tree => {
+  inlineFormatting(tree.children);
   const blocks = tree.children;
   for (let i = 0; i + 2 < blocks.length; i++) {
     const open = blocks[i], p = blocks[i + 1], close = blocks[i + 2];
@@ -130,7 +151,7 @@ export async function mount(root: HTMLElement, markdown: string, options: Visual
         this.updateState(next);
       },
     });
-  }).use(authorNote).use(commonmark).use(gfm).use(history);
+  }).use(articleHtml).use(commonmark).use(gfm).use(history);
   try { await editor.create(); }
   catch (error) { await editor.destroy(); throw error; }
   const view = editor.ctx.get(editorViewCtx);
