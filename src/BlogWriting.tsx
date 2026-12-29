@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type ComponentType } from "react";
 import { applyMarkdownTextareaEdit, insertMarkdownBlock, t } from "@zicode/studio-sdk";
 import type { BlogWorkspace } from "./index";
+import type { VisualEditor } from "./visualTypes";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
 import { TermField } from "./BlogTerms";
 import { ImageAltReview } from "./ImageAltReview";
@@ -79,16 +80,22 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
   model: BlogWorkspace; view: View; focus: boolean; toggleFocus(): void; media?: MediaTools;
 }) {
   const { site, busy, article, edit, preview, dirty, recovery, recoveryError, run, save, field, conflict } = model;
+  const { sourceMode, setSourceMode } = model;
+  const visual = useRef<VisualEditor | null>(null);
   const [properties, setProperties] = useState(false);
   const [compact, setCompact] = useState(false);
   const [header, setHeader] = useState(true);
-  const [picker, setPicker] = useState<{ kind: "body" | "cover"; start: number; end: number }>();
+  const [picker, setPicker] = useState<{ kind: "body" | "cover"; start: number; end: number; visual?: VisualEditor; selected?: string }>();
   const formId = useId();
   const original = edit?.original;
   const path = edit?.path;
   const { editorView, siteKey } = model;
   const opened = useRef<{ siteKey: string; path?: string } | null>(null);
   const ImagePicker = media?.ImagePicker;
+  function mode(source: boolean) {
+    setSourceMode(source);
+    if (preview) model.togglePreview();
+  }
   const coverName = article?.heroImage ?? site?.catalog?.[path ?? ""]?.heroImage;
   const cover = media?.asset(model.root, coverName);
   useLayoutEffect(() => {
@@ -101,7 +108,6 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
     setCompact(false);
     if (editorView.current) editorView.current.scrollTop = 0;
   }, [editorView, siteKey, path, original]);
-
 
   if (!article || !edit || !site) return <div className="editor empty">
     {busy ? <p role="status">{t("Loading article…")}</p> : <>
@@ -125,6 +131,12 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
       <span className="save-state">{busy ? <span className="spinner" /> : dirty ? <i className="dirty-dot" /> : <Icon name={original === null ? "draft" : "checks"} size={17} />}
         {busy ? t("Working") : dirty ? t("Unsaved changes") : original === null ? t("New draft") : t("Saved locally")}</span>
       <div className="bar-actions">
+        <div className="editor-mode" role="group" aria-label={t("Editing mode")}>
+          <button type="button" aria-label={t("Visual editor")} aria-pressed={!sourceMode && !preview}
+            disabled={busy} onClick={() => mode(false)}>{t("Visual")}</button>
+          <button type="button" aria-label={t("Markdown source")} aria-pressed={sourceMode && !preview}
+            disabled={busy} onClick={() => mode(true)}>{t("Source")}</button>
+        </div>
         <button className="text-btn preview-toggle" aria-pressed={preview} aria-label={t("Markdown preview")} onClick={model.togglePreview}>
           <Icon name={preview ? "draft" : "preview"} />{preview ? t("Edit") : t("Preview")}
         </button>
@@ -149,23 +161,35 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
         {!preview && !compact && !focus && header && coverImage}
         <fieldset className="write" disabled={busy || preview} hidden={preview}>
           <div className="title-panel" hidden={compact}>
-          <input className="article-title" aria-label={t("Title")} required value={article.title} onChange={e => field("title", e.target.value)}
-            placeholder={t("Article title")} />
-          <div className="meta">
-            {article.draft && <em className="draft-chip">{t("Draft")}</em>}
-            {article.pubDate && <span><Icon name="calendar" size={15} />{article.pubDate.slice(0, 10)}</span>}
-            {edit.categories && <span><Icon name="folder" size={15} />{edit.categories}</span>}
-            {edit.tags && <span className="tag-text"><Icon name="tag" size={15} />{edit.tags}</span>}
-            {!header && <button type="button" className="text-btn" onClick={() => setHeader(true)}>{t("Show cover")}</button>}
-            <button type="button" className="text-btn properties-btn" aria-expanded={properties} onClick={() => setProperties(value => !value)}>
-              {t("Properties")}<Icon name="down" size={14} />
-            </button>
-          </div>
-          {properties && <Properties model={model} view={view} cover={ImagePicker ? () => setPicker({ kind: "cover", start: 0, end: 0 }) : undefined} />}
+            <input className="article-title" aria-label={t("Title")} required value={article.title} onChange={e => field("title", e.target.value)}
+              placeholder={t("Article title")} />
+            <div className="meta">
+              {article.draft && <em className="draft-chip">{t("Draft")}</em>}
+              {article.pubDate && <span><Icon name="calendar" size={15} />{article.pubDate.slice(0, 10)}</span>}
+              {edit.categories && <span><Icon name="folder" size={15} />{edit.categories}</span>}
+              {edit.tags && <span className="tag-text"><Icon name="tag" size={15} />{edit.tags}</span>}
+              {!header && <button type="button" className="text-btn" onClick={() => setHeader(true)}>{t("Show cover")}</button>}
+              <button type="button" className="text-btn properties-btn" aria-expanded={properties} onClick={() => setProperties(value => !value)}>
+                {t("Properties")}<Icon name="down" size={14} />
+              </button>
+            </div>
+            {properties && <Properties model={model} view={view} cover={ImagePicker ? () => setPicker({ kind: "cover", start: 0, end: 0 }) : undefined} />}
           </div>
           {conflict && edit.original !== null && <DraftCopy edit={edit} framework={model.framework} onSave={slug => void run(() => save(slug))} />}
-          <BlogMarkdownEditor textarea={model.markdown} value={article.body} onChange={body => field("body", body)}
+          <BlogMarkdownEditor textarea={model.markdown}
+            visual={{ documentKey: JSON.stringify([siteKey, path]), source: sourceMode, editor: visual, locked: busy || preview,
+              image: name => media?.asset(model.root, name),
+              fallback() {
+                setSourceMode(true);
+                model.setStatus(t("Visual editing unavailable. Switched to Markdown source with your last draft."));
+              },
+            }} value={article.body} onChange={body => field("body", body)}
             insertImage={ImagePicker ? () => {
+              if (!sourceMode) {
+                const editor = visual.current;
+                if (editor) setPicker({ kind: "body", start: 0, end: 0, visual: editor, selected: editor.selected() });
+                return;
+              }
               const input = model.markdown.current;
               if (input) setPicker({ kind: "body", start: input.selectionStart, end: input.selectionEnd });
             } : undefined}
@@ -186,12 +210,17 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
         </section>}
       </div>
     </form>
-    {picker && ImagePicker && <ImagePicker model={model} kind={picker.kind} selected={article.body.slice(picker.start, picker.end)}
+    {picker && ImagePicker && <ImagePicker model={model} kind={picker.kind} selected={picker.selected ?? article.body.slice(picker.start, picker.end)}
       close={() => setPicker(undefined)}
       apply={(name, alt) => {
         if (picker.kind === "cover") {
           field("heroImage", name);
           setHeader(true);
+          return;
+        }
+        if (picker.visual) {
+          if (visual.current !== picker.visual || sourceMode) throw Error("blog_file_changed");
+          picker.visual.format("image", name, alt);
           return;
         }
         const input = model.markdown.current;
@@ -202,7 +231,7 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
         const change = insertMarkdownBlock(input.value, picker.start, picker.end, { next, cursor: next.length });
         applyMarkdownTextareaEdit(input, change, body => field("body", body));
       }} />}
-    <footer className="editor-foot"><span><i />{t("Markdown text")}</span>
+    <footer className="editor-foot"><span><i />{t(sourceMode ? "Markdown text" : "Visual editor")}</span>
       <span>{count.toLocaleString()} {t("characters")}</span><span>{t("About {minutes} min read").replace("{minutes}", String(duration))}</span>
       <span title={edit.path}>{edit.path || t("New article")}</span>
     </footer>

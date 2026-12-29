@@ -107,6 +107,7 @@ export function useBlogWorkspace(host: Invoke) {
   const invoke = useMemo(() => bindCollection(host, root, guardedCollection), [host, root, guardedCollection]);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [preview, setPreview] = useState(false);
+  const [sourceMode, setSourceMode] = useState(() => !("getClientRects" in document.createRange()));
   const editorView = useRef<HTMLFormElement>(null);
   const markdown = useRef<HTMLTextAreaElement>(null);
   const editPosition = useRef<{
@@ -219,6 +220,7 @@ export function useBlogWorkspace(host: Invoke) {
     const saved = editPosition.current;
     if (!saved) return;
     editPosition.current = { ...saved, start, end, direction: "forward", locate: true };
+    setSourceMode(true);
     setPreview(false);
   }
 
@@ -443,7 +445,7 @@ export function useBlogWorkspace(host: Invoke) {
 
   return {
     librarySettings, setLibrarySettings, publishing, setPublishing, updatePublishingRoute,
-    site, root, invoke, edit, setEdit, article, editorView, markdown, editPosition, preview, setPreview, onLocate, togglePreview,
+    site, root, invoke, edit, setEdit, article, editorView, markdown, editPosition, preview, setPreview, sourceMode, setSourceMode, onLocate, togglePreview,
     dirty, setDirty, conflict, recovery, recoveryError, restore, query, setQuery, showArticleList, setShowArticleList,
     articleListId, directoryHelpId, siteOperationsId, articleList, articleListScroll, limit, setLimit,
     revision, syncNeedsRefresh, picks, status, setStatus, pullDivergence, setPullDivergence, busy, run, loadSite,

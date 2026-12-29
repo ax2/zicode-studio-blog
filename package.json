@@ -28,11 +28,13 @@
     "test:native": "cargo test --locked --manifest-path native/Cargo.toml",
     "test:acceptance": "cargo build --locked --manifest-path native/Cargo.toml && node ./node_modules/vitest/vitest.mjs run --mode acceptance",
     "build": "bun run sdk:restore && vite build",
+    "editor:build": "node scripts/visual-engine.mjs",
     "pack": "node scripts/pack.mjs",
     "verify": "bun run sdk:verify && bun run typecheck && bun run test && bun run build && bun run build:receiver && bun run pack",
     "smoke:native": "cargo build --locked --manifest-path native/Cargo.toml && node scripts/smoke-native.mjs"
   },
   "dependencies": {
+    "@milkdown/kit": "7.28.1",
     "aws4fetch": "1.0.20",
     "marked": "18.0.11",
     "parse5": "7.3.0",

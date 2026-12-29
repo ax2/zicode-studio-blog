@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useRef } from "react";
+import { VisualBody, type VisualProps } from "./VisualBody";
+import { useEffect, useState, type KeyboardEvent, type ReactNode, type RefObject, useRef } from "react";
 import { t } from "@zicode/studio-sdk";
 import { isImeComposing } from "@zicode/studio-sdk";
 import {
@@ -70,6 +71,7 @@ export function BlogMarkdownEditor({
   formatIcon,
   extraTools,
   illustrations,
+  visual,
   insertImage,
 }: {
   textarea: RefObject<HTMLTextAreaElement | null>;
@@ -78,11 +80,28 @@ export function BlogMarkdownEditor({
   formatIcon?: (action: FormatAction) => ReactNode;
   extraTools?: ReactNode;
   illustrations?: ReactNode;
+  visual?: VisualProps;
   insertImage?: () => void;
 }) {
   const composing = useRef(false);
+  const [entry, setEntry] = useState<{ kind: "link" | "image"; text: string; url: string }>();
+  useEffect(() => setEntry(undefined), [visual?.documentKey, visual?.source, visual?.locked]);
+  const rich = visual && !visual.source;
+  function confirm() {
+    if (!entry?.url.trim() || !rich) return;
+    visual.editor.current?.format(entry.kind, entry.url.trim(), entry.text);
+    setEntry(undefined);
+  }
 
   function apply(action: FormatAction) {
+    if (rich) {
+      const editor = visual.editor.current;
+      if (!editor) return;
+      if (action === "link" || action === "image") {
+        setEntry({ kind: action, text: editor.selected(), url: "" });
+      } else editor.format(action);
+      return;
+    }
     const input = textarea.current;
     if (input && !composing.current)
       applyMarkdownTextareaEdit(input, format(action, input), onChange);
@@ -124,8 +143,24 @@ export function BlogMarkdownEditor({
         ))}
         {extraTools}
       </fieldset>
-      {illustrations}
-      <textarea
+      {rich && entry && <div className="visual-link" onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter" || event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Enter") confirm(); else setEntry(undefined);
+        }
+      }}>
+        <input autoFocus aria-label={t("Destination")} placeholder={entry.kind === "image" ? "/images/…" : "https://…"}
+          value={entry.url} onChange={e => setEntry({ ...entry, url: e.target.value })} />
+        <input aria-label={t("Display text")} placeholder={t("Display text")} value={entry.text}
+          onChange={e => setEntry({ ...entry, text: e.target.value })} />
+        <button type="button" className="btn primary" disabled={!entry.url.trim()} onClick={confirm}>{t("Insert")}</button>
+        <button type="button" className="text-btn" onClick={() => setEntry(undefined)}>{t("Cancel")}</button>
+      </div>}
+      {visual && <VisualBody key={"visual:" + visual.documentKey} {...visual} value={value} onChange={onChange} />}
+      {!rich && illustrations}
+      <textarea hidden={!!rich}
         ref={textarea}
         aria-label={t("Markdown text")}
         spellCheck={false}

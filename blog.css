@@ -216,6 +216,7 @@
   label.inline, .profile .settings-row { flex-direction: row; display: flex; align-items: center; gap: 4px; }
   .property-actions button { min-height: 30px; }
   .blog-markdown-tools {
+    position: sticky; top: 0; z-index: 2; background: var(--canvas);
     display: flex; align-items: center; flex-wrap: wrap; min-height: 48px; gap: 4px; padding: 5px 0;
     border-block: 1px solid var(--rule); color: var(--text); margin-bottom: 18px;
   }
@@ -230,6 +231,57 @@
     content: ""; position: absolute; background: var(--border); width: 1px; height: 15px; left: -10px;
   }
   .blog-markdown-tools button:last-of-type { margin-left: auto; margin-right: -5px; color: var(--sub); }
+  .editor-bar { container: editor-bar / inline-size; }
+  @container editor-bar (max-width: 490px) {
+    .editor-bar .save-state { font-size: 0; flex: 0 0 15px; gap: 0; }
+    .bar-actions { gap: 5px; }
+    .bar-actions .btn { padding-inline: 7px; }
+    .bar-actions .preview-toggle svg { display: none; }
+  }
+  .editor-mode { display: flex; flex: none; gap: 2px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 2px; }
+  .editor-mode button { font-size: 13px; line-height: 28px; color: var(--sub); background: transparent; padding: 0 12px; min-height: 28px; border: 0; border-radius: 5px; }
+  .editor-mode button[aria-pressed=true] { background: var(--canvas); color: var(--green); box-shadow: 0 1px 4px #0c332524; font-weight: 600; }
+  .visual-body { min-width: 0; flex: 1; }
+  .visual-body .ProseMirror {
+    display: block; min-height: 265px; position: relative; padding-bottom: 15cqh; outline: none;
+    white-space: pre-wrap; white-space: break-spaces; overflow-wrap: anywhere; color: var(--ink);
+    caret-color: var(--green); font-variant-ligatures: none; letter-spacing: .01em;
+  }
+  .visual-body .ProseMirror > * { scroll-margin-top: 64px; }
+  .visual-body .ProseMirror > :first-child { margin-top: 0; }
+  .visual-body .ProseMirror p { margin-block: .8em; }
+  .visual-body .ProseMirror li > p { margin: 0; }
+  .visual-body .ProseMirror pre { white-space: pre-wrap; border-radius: 8px; }
+  .visual-body .ProseMirror pre code { padding: 0; background: transparent; color: var(--text); }
+  .visual-body .ProseMirror h3 { font-size: 19px; margin-block: 1.4em .5em; }
+  .visual-body .ProseMirror .selectedCell { background: var(--tinted); }
+  .visual-body .ProseMirror img.ProseMirror-separator { display: inline !important; width: 0 !important; height: 0 !important; margin: 0 !important; }
+  .visual-body .ProseMirror-hideselection *::selection { background: transparent; }
+  .visual-body .ProseMirror-selectednode { outline: 2px solid var(--green); outline-offset: 2px; }
+  .visual-body .inline-photo { display: inline-block; vertical-align: middle; color: var(--sub); border-radius: 9px; max-width: 100%; }
+  .visual-body .inline-photo img { margin: 0 auto; object-fit: contain; }
+  .visual-body p:has(> .inline-photo:first-child) { text-align: center; }
+  .visual-body .raw-fragment { font: 13px/1.6 var(--mono); color: var(--sub); background: var(--surface); padding: 3px; }
+  .visual-body .raw-note { display: block; background: var(--tinted); padding: 12px 17px; color: var(--text); font-size: 15px; border-radius: 4px 9px 9px 4px; border-inline-start: 3px solid var(--accent); }
+  .visual-link { background: var(--canvas); padding-block: 6px; position: sticky; top: 48px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+  .visual-link input { flex: 1 1 120px; }
+  @container blog-workspace (max-width: 940px) {
+    .editor-mode button { padding-inline: 8px; }
+    .editor-bar .save-state { min-width: 0; overflow: hidden; }
+  }
+  @container blog-workspace (max-width: 540px) {
+    .editor-bar .save-state { font-size: 0; flex: 0 0 15px; gap: 0; }
+    .editor-bar .bar-actions { gap: 4px; }
+    .editor-bar .bar-actions .preview-toggle { padding: 0 5px; }
+    .editor-bar .bar-actions .preview-toggle svg { display: none; }
+    .editor-bar .bar-actions .btn { padding-inline: 7px; }
+    .editor-bar .save-state svg { display: inline-block; }
+  }
+  @container blog-workspace (max-width: 370px) {
+    .editor-bar .save-state, .editor-bar .save-btn svg { display: none; }
+    .editor-mode button { padding-inline: 5px; }
+    .editor-bar { padding-inline: 6px; }
+  }
   .blog-body textarea {
     display: block; width: 100%; padding: 0 3px 22px 0; resize: none; border: 0; font-size: 16px; line-height: 1.95; letter-spacing: .015em;
     color: var(--ink); background: transparent; border-radius: 0; box-shadow: none; caret-color: var(--green);
