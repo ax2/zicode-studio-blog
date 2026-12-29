@@ -1,19 +1,30 @@
 import { useState, type ComponentType } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "./index";
+import { useTerms } from "./BlogTerms";
 import { Icon, type SymbolName } from "./BlogIcon";
 
 // Fixed Astro front matter token (U+79C1 U+5BC6), independent of UI locale.
 // Keep in sync with standalone/visibility.mjs. Only the badge uses t("Private").
 const ASTRO_PRIVATE_TAG = "\u79c1\u5bc6";
 
-export type Filter = "articles" | "draft" | "changes" | "star";
+export type Filter = "articles" | "draft" | "changes" | "star" | "pinned";
 export type Panel = "editor" | "tags" | "images" | "sync" | "publish" | "settings" | "manage";
 export type View = {
-  panel: Panel; filter: Filter; show(panel: Panel): void; browse(filter: Filter, search?: string): void;
+  panel: Panel; filter: Filter; show(panel: Panel): void; browse(filter: Filter, tag?: string): void;
+  terms: { tag: string; category: string };
+  setTerms(terms: View["terms"]): void;
+  backToList(): void;
   create(): void; openArticle(path: string): void; mobile: "list" | "editor" | "nav";
   locked?: boolean;
+  placements?(area: "pinned" | "featured"): void;
+  placementView?: "pinned" | "featured";
 };
+
+function pinned(model: BlogWorkspace, path: string) {
+  const item = model.site?.catalog?.[path];
+  return item?.pinned || model.site?.managedPins?.includes(item?.urlSlug ?? path.replace(/\.mdx?$/i, "")) || false;
+}
 
 function recommended(model: BlogWorkspace, path: string) {
   const item = model.site?.catalog?.[path];
@@ -23,7 +34,8 @@ function recommended(model: BlogWorkspace, path: string) {
 export function selectFilter(model: BlogWorkspace, filter: Filter, path: string) {
   const item = model.site?.catalog?.[path];
   if (filter === "draft") return !!item?.draft;
-  if (filter === "star") return item?.pinned || recommended(model, path);
+  if (filter === "star") return recommended(model, path);
+  if (filter === "pinned") return pinned(model, path);
   if (filter === "changes") return model.workingChanges.has(path) || model.localCommits.has(path) || model.upstreamChanges.has(path);
   return true;
 }
@@ -34,6 +46,7 @@ export function latest(site: Site, paths = site.paths) {
 const filters = (): [Filter, SymbolName, string][] => [
   ["articles", "articles", t("All articles")],
   ["draft", "draft", t("Drafts")],
+  ["pinned", "pin", t("Pinned posts")],
   ["star", "star", t("Featured")],
   ["changes", "sync", t("Pending changes")],
 ];
@@ -103,7 +116,18 @@ export function Navigation({ model, view, theme, toggleTheme, SitePicker, isolat
 export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
   const { site, edit, dirty, limit, query, setQuery, setLimit } = model;
   const [order, setOrder] = useState("new");
-  const paths = site ? latest(site, model.paths.filter(path => selectFilter(model, view.filter, path))) : [];
+  const { category, tag } = view.terms;
+  const categories = useTerms(site, "categories");
+  const tags = useTerms(site, "tags");
+  const filtering = category || tag;
+  const paths = site ? latest(site, model.paths.filter(path => {
+    const item = site.catalog?.[path];
+    return selectFilter(model, view.filter, path) && (!category || item?.categories?.includes(category))
+      && (!tag || item?.tags?.includes(tag));
+  })) : [];
+  function reset() {
+    view.setTerms({ category: "", tag: "" }); setLimit(100);
+  }
   if (order === "old") paths.reverse();
   if (order === "name") paths.sort((a, b) => (site?.catalog?.[a]?.title || a).localeCompare(site?.catalog?.[b]?.title || b, document.documentElement.lang));
   return <aside className="library" hidden={!model.showArticleList} id={model.articleListId} aria-label={t("Article list")}>
@@ -121,6 +145,21 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
         aria-label={t("Find articles, categories or tags")} onChange={e => { setQuery(e.target.value); setLimit(100); }} />
       {!query && <kbd>/</kbd>}
     </div>
+    {!!(categories.length || tags.length || filtering) && <div className="term-filters">
+      <select aria-label={t("Filter by category")} value={category}
+        onChange={e => { view.setTerms({ category: e.target.value, tag }); setLimit(100); }}>
+        <option value="">{t("All categories")}</option>
+        {category && !categories.some(([name]) => name === category) && <option>{category}</option>}
+        {categories.map(([name]) => <option key={name}>{name}</option>)}
+      </select>
+      <select aria-label={t("Filter by tag")} value={tag}
+        onChange={e => { view.setTerms({ category, tag: e.target.value }); setLimit(100); }}>
+        <option value="">{t("All tags")}</option>
+        {tag && !tags.some(([name]) => name === tag) && <option>{tag}</option>}
+        {tags.map(([name]) => <option key={name}>{name}</option>)}
+      </select>
+      {filtering && <button className="icon-btn" aria-label={t("Clear filters")} onClick={reset}><Icon name="close" size={15} /></button>}
+    </div>}
     <div className="entries blog-files" ref={model.articleList}>
       {paths.slice(0, limit).map(path => {
         const item = site?.catalog?.[path];
@@ -137,7 +176,7 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
             <span className="blog-article-statuses">
               <span className="deployment-status" role="img" aria-label={t("Article deployment unknown")} title={t("Article deployment unknown")}><Icon name="cloud" size={13} /></span>
               {item?.offline && item.draft && <span role="img" title={t("Draft article")} aria-label={t("Draft article")}><Icon name="draft" size={13} /></span>}
-              {item?.pinned && <span role="img" title={t("Pinned article")} aria-label={t("Pinned article")}><Icon name="pin" size={13} /></span>}
+              {pinned(model, path) && <span role="img" title={t("Pinned article")} aria-label={t("Pinned article")}><Icon name="pin" size={13} /></span>}
               {featured && <span role="img" className="featured" title={t("Recommended article")} aria-label={t("Recommended article")}><Icon name="star" size={13} solid /></span>}
               {(model.workingChanges.has(path) || dirty && selected) && <span role="img" className="change" title={t("Local article changes")} aria-label={t("Local article changes")}><Icon name="draft" size={13} /></span>}
               {model.localCommits.has(path) && <span role="img" className="change" title={t("Local article commits awaiting push")} aria-label={t("Local article commits awaiting push")}>↑</span>}
@@ -147,8 +186,8 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
         </button>;
       })}
       {!paths.length && <div className="empty"><Icon name="articles" size={28} />
-        <p role="status">{query ? t("No matching articles") : t("No articles yet")}</p>
-        {query ? <button className="btn" onClick={() => setQuery("")}>{t("Clear search")}</button>
+        <p role="status">{query || filtering ? t("No matching articles") : t("No articles yet")}</p>
+        {query || filtering ? <button className="btn" onClick={() => { reset(); setQuery(""); }}>{filtering ? t("Reset search and filters") : t("Clear search")}</button>
           : null}</div>}
       {limit < paths.length && <button className="btn" onClick={() => setLimit(limit + 100)}>{t("Show more")}</button>}
     </div>

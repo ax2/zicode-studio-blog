@@ -1,0 +1,73 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "@zicode/studio-sdk";
+import type { BlogWorkspace } from "./index";
+import type { MediaTools } from "./BlogWriting";
+import { Icon } from "./BlogIcon";
+
+export function localImagePath(name?: string) {
+  if (!name?.startsWith("/") || name.startsWith("//")) return;
+  let path: string;
+  try { path = decodeURIComponent(name.split(/[?#]/, 1)[0]); } catch { return; }
+  if (/^\/(?:images|heroes|uploads|blog)\/.+\.(?:png|jpe?g|webp|svg|gif|avif)$/i.test(path)
+    && !path.includes("..") && !/[\\\p{Cc}]/u.test(path)) return path;
+}
+
+type Source = string | File;
+export function LocalImage({ source, alt, fallback, eager }: {
+  source: Source; alt: string; fallback?: ReactNode; eager?: boolean;
+}) {
+  const [preview, setPreview] = useState<{ source: File; url: string }>();
+  const [failed, setFailed] = useState<Source>();
+  useEffect(() => {
+    setFailed(undefined);
+    if (typeof source === "string") return;
+    const url = URL.createObjectURL(source);
+    setPreview({ source, url });
+    return () => URL.revokeObjectURL(url);
+  }, [source]);
+  const url = typeof source === "string" ? source : preview?.source === source ? preview.url : undefined;
+  if (source === failed) return fallback ?? (alt || t("Image unavailable"));
+  return url ? <img src={url} alt={alt} loading={eager ? "eager" : "lazy"} onError={() => setFailed(source)} /> : null;
+}
+
+// Older desktop hosts expose reference checks but no image bytes. A local file
+// chooser grants read access for this mount only. Never send these files to invoke.
+export function useDesktopImages(model: BlogWorkspace, isolated: boolean): MediaTools | undefined {
+  const { siteKey, root, framework, setStatus } = model;
+  const folder = framework === "hugo" ? "static" : "public";
+  const input = useRef<HTMLInputElement>(null);
+  const [selection, setSelection] = useState<{ key: string; files: Map<string, File> }>();
+  const files = selection?.key === siteKey ? selection.files : undefined;
+  useEffect(() => { setSelection(undefined); }, [siteKey]);
+  if (isolated || !root) return;
+  const label = t("Select {folder} for image previews").replace("{folder}", folder);
+  return {
+    asset(site, name) {
+      const path = localImagePath(name);
+      return site === root && path ? files?.get(path) : undefined;
+    },
+    folder: <div className="image-folder">
+      <input hidden type="file" multiple key={siteKey} ref={node => {
+        input.current = node;
+        node?.setAttribute("webkitdirectory", "");
+      }} onChange={event => {
+        const selected = new Map<string, File>();
+        for (const file of Array.from(event.target.files ?? [])) {
+          const path = file.webkitRelativePath;
+          if (!path.startsWith(folder + "/") || file.size > 32 * 1024 * 1024) continue;
+          const name = path.slice(folder.length);
+          if (localImagePath(encodeURI(name)) === name) selected.set(name, file);
+        }
+        event.target.value = "";
+        if (selected.size) setSelection({ key: siteKey, files: selected });
+        else setStatus(t("No supported images found. Choose the site's {folder} folder.").replace("{folder}", folder));
+      }} />
+      <button type="button" className="text-btn" onClick={() => input.current?.click()}>
+        <Icon name="folder" size={15} />{label}
+      </button>
+      {files && <button type="button" className="text-btn" onClick={() => setSelection(undefined)}>{t("Disconnect images")}</button>}
+      <small>{t("Read-only for this session. No files are uploaded.")}</small>
+    </div>,
+    connected: !!files,
+  };
+}

@@ -79,7 +79,8 @@ it.each(["astro", "hugo"] as const)("returns to the exact unsaved %s Markdown li
   const body = "🚀 未保存\n[同名](./start.md#选项)\n[同名](./start.md#未知)";
   fireEvent.change(editor, { target: { value: body } });
   fireEvent.click(view.getByRole("button", { name: "Markdown preview" }));
-  fireEvent.click(view.getByRole("button", { name: "Check article links" }));
+  expect(view.queryByText("Check article links")).toBeNull();
+  fireEvent.click(await view.findByText(/Links checked/));
   fireEvent.click(await view.findByRole("button", { name: /Body line 3.*Heading not found/ }));
   expect(document.activeElement).toBe(editor);
   expect(editor.value).toBe(body);
@@ -101,7 +102,8 @@ it.each(["astro", "hugo"] as const)("uses the opened %s article route when the c
   const editor = await view.findByRole("textbox", { name: "Markdown text" });
   fireEvent.change(editor, { target: { value: "# 说明\n[当前](/updated#说明)\n[旧地址](/intro#说明)\n[新网址](/current.html#说明)\n[旧网址](/previous.html#说明)" } });
   fireEvent.click(view.getByRole("button", { name: "Markdown preview" }));
-  fireEvent.click(view.getByRole("button", { name: "Check article links" }));
+  expect(view.queryByText("Check article links")).toBeNull();
+  fireEvent.click(await view.findByText(/Links checked/));
   const findings = await view.findAllByRole("button", { name: /Page not found in collection/ });
   expect(findings[0].textContent).toContain("/intro#说明");
   expect(findings[1].textContent).toContain("/previous.html#说明");

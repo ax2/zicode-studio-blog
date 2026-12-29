@@ -144,7 +144,7 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   const links = await open("links.md");
   const original = links.value;
   await preview();
-  await press(".blog-link-check > button");
+  await press(".blog-link-check > summary");
   await exact(".blog-link-check > small");
   const broken = all(".blog-link-check code").map((e) => e.textContent);
   assert(
@@ -161,8 +161,8 @@ export async function testBlog(phase, root, checkWrites = () => {}) {
   const pictures = await open("pictures.md");
   const checkImages = async () => {
     await preview();
-    await press(".blog-image-review button");
-    await exact(".blog-image-review [role=status]");
+    await press(".blog-image-review > summary");
+    await exact(".blog-image-review[open] li");
     return all(".blog-image-review li").length;
   };
   assert((await checkImages()) === 3, "original count");

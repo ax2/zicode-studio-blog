@@ -11,6 +11,8 @@ export type Article = {
   tags: string[];
   draft: boolean;
   heroImage?: string;
+  pinned?: boolean;
+  recommended?: boolean;
   body: string;
 };
 
@@ -88,6 +90,9 @@ export function readArticle(text: string, path: string, framework: Framework = "
     tags: strings(meta.tags),
     draft: meta.draft === true,
     ...(typeof meta.heroImage === "string" && { heroImage: meta.heroImage }),
+    ...(typeof meta.pinned === "boolean" && { pinned: meta.pinned }),
+    ...((typeof meta.recommended === "boolean" || typeof meta.featured === "boolean") &&
+      { recommended: meta.recommended === true || meta.featured === true }),
     body: parts[4],
   };
   const custom = customAddress(meta, framework);
@@ -120,6 +125,21 @@ export function writeArticle(
     for (const key of ["urlSlug", "url", "permalink", "aliases"]) doc.delete(key);
   }
   let changed = copy;
+  // A site's featured flag can predate recommended. Only edit boolean fields
+  // that contribute to the catalog flag, preserving unrelated structured YAML.
+  for (const key of ["pinned", "recommended"] as const) {
+    const value = copy ? false : next[key];
+    if (value === undefined || value === (before?.[key] ?? false)) continue;
+    const names = key === "recommended" ? ["recommended", "featured"] : [key];
+    const targets = value
+      ? [names.find(name => doc.get(name) === false) ?? names.find(name => !doc.has(name))]
+      : names.filter(name => doc.get(name) === true);
+    for (const name of targets) {
+      if (!name) throw Error("This placement uses custom metadata. Keep the original value.");
+      doc.set(name, value);
+      changed = true;
+    }
+  }
   // Keep non-string cover metadata and original YAML formatting until the author edits the cover.
   if (next.heroImage !== undefined && next.heroImage !== (before?.heroImage ?? "")) {
     if (next.heroImage) doc.set("heroImage", next.heroImage);

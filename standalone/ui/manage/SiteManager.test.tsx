@@ -36,7 +36,7 @@ afterEach(() => {
   document.documentElement.lang = "";
 });
 
-function mount({ conflict = false, stale = false, mixed = true, mismatch = false } = {}) {
+function mount({ conflict = false, stale = false, mixed = true, mismatch = false } = {}, placementView?: View["placementView"]) {
   const lock = vi.fn();
   const remote = { ...initial, seo: { ...initial.seo, siteTitle: "Remote copy" } };
   let proposed: SiteConfig;
@@ -70,11 +70,21 @@ function mount({ conflict = false, stale = false, mixed = true, mismatch = false
       default: throw Error("Unexpected call");
     }
   };
-  const model = { root: "blog", site: { name: "Journal", folder: "site/astro-site" },
+  const model = { root: "blog", site: { name: "Journal", folder: "site/astro-site" }, edit: { urlSlug: "first" },
     invoke, refreshAfterWrite: vi.fn() } as unknown as BlogWorkspace;
-  render(<SiteManager model={model} view={{ show: vi.fn(), openArticle: vi.fn() } as unknown as View} lock={lock} />);
+  render(<SiteManager model={model} view={{ show: vi.fn(), openArticle: vi.fn(), placementView } as unknown as View} lock={lock} />);
   return { actions, model, lock };
 }
+
+it.each(["pinned", "featured"] as const)("opens %s at the current slug without changing the homepage", async area => {
+  const { actions } = mount({}, area);
+  const search = await screen.findByLabelText("Search articles, slugs, categories or tags") as HTMLInputElement;
+  expect(search.value).toBe("first");
+  expect(screen.getByRole("button", { name: area === "pinned" ? /^Pinned on homepage/ : /^Featured / })
+    .getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Select · First" })).toBeTruthy();
+  expect(actions).toEqual([{ action: "siteSettings", site: "blog" }]);
+});
 
 it("opens article references and fetches weekly figures only on an explicit request", async () => {
   const { actions } = mount();

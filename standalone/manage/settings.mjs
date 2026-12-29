@@ -126,7 +126,7 @@ export function siteManager(site, now = Date.now) {
       const file = settings(site);
       if (!file) return {};
       const { hero, pinned, featured } = file.value.placements;
-      return { siteSettings: true, homepagePicks: false, managedPicks: [...new Set([hero, ...featured, ...pinned].filter(Boolean))] };
+      return { siteSettings: true, homepagePicks: false, managedPins: pinned, managedPicks: [...new Set([hero, ...featured].filter(Boolean))] };
     } catch {
       // An invalid settings file is recoverable without disabling article editing.
       return { siteSettings: true, homepagePicks: false, managedPicks: [] };

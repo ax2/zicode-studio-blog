@@ -26,7 +26,7 @@ export function SiteManager({ model, view, lock }: Props) {
   const [weekly, setWeekly] = useState<Weekly>();
   const [loadingWeekly, setLoadingWeekly] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [section, select] = useState<SiteSection>("overview");
+  const [section, select] = useState<SiteSection>(view.placementView ? "placements" : "overview");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -244,6 +244,7 @@ export function SiteManager({ model, view, lock }: Props) {
               section === "columns" ? <EditorialColumns key={generation} {...panel} /> :
               ["placements", "topics", "categories", "tags"].includes(section) ?
                 <Editorial key={section + generation} {...panel} weekly={weekly} loadingWeekly={loadingWeekly}
+                  initialArea={view.placementView} initialSlug={view.placementView ? model.edit?.urlSlug : undefined}
                   loadWeekly={data.canReadLive ? loadWeekly : undefined} /> : <ContentSettings key={section + generation} {...panel} />}
           {modal && <ReviewSettings mode={modal} close={() => setModal(undefined)} data={data} value={value} review={review}
             go={go} restore={restore} confirm={confirm} busy={readonly} sync={sync} adopt={adopt} />}

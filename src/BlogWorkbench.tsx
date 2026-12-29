@@ -23,11 +23,13 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
   const [mobile, setMobile] = useState<View["mobile"]>("list");
   const [panel, setPanel] = useState<Panel>(model.librarySettings && !isolated ? "settings" : "editor");
   const [filter, setFilter] = useState<Filter>("articles");
+  const [terms, setTerms] = useState({ category: "", tag: "" });
   const focus = !model.showArticleList;
   function setFocus(enabled: boolean) {
     if (enabled && model.articleList.current) model.articleListScroll.current = model.articleList.current.scrollTop;
     model.setShowArticleList(!enabled);
   }
+  const [placementView, setPlacementView] = useState<View["placementView"]>();
   const [locked, lock] = useState(false);
   const lastSite = useRef("");
   const navFrom = useRef<View["mobile"]>("list");
@@ -66,18 +68,20 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
       model.setPublishing(false);
       model.updatePublishingRoute(false);
     }
+    if (panel !== next) setPlacementView(undefined);
     setPanel(next);
     setFocus(false);
     setMobile(next === "editor" && !edit ? "list" : "editor");
     if (panel !== next) model.setStatus("");
     return true;
   }
-  function browse(next: Filter, search = "") {
+  function browse(next: Filter, tag = "") {
     if (!show("editor")) return;
     setFilter(next);
     setMobile("list");
-    model.setQuery(search);
-    if (filter !== next || model.query !== search) model.setLimit(100);
+    model.setQuery("");
+    setTerms({ category: "", tag });
+    model.setLimit(100);
   }
   function create() {
     if (busy || !root) return;
@@ -89,9 +93,13 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
     if (busy) return;
     if (!show("editor")) return;
     setMobile("editor");
-    if (edit?.path !== path || dirty) model.open(path);
+    // Returning from the list must not ask to discard this same draft.
+    // An explicit re-open after a disk conflict still offers a guarded reload.
+    if (edit?.path !== path || (model.conflict && mobile === "editor")) model.open(path);
   }
-  const view: View = { panel, filter, mobile, show, browse, create, openArticle, locked };
+  const view: View = { panel, filter, mobile, show, browse, create, openArticle, locked, placementView, terms, setTerms,
+    backToList() { setFocus(false); setMobile("list"); },
+    placements: SitePicker ? area => { if (show("manage")) setPlacementView(area); } : undefined };
   useEffect(() => {
     if (!isolated && model.publishing && model.librarySettings) {
       setPanel("settings");
@@ -101,7 +109,10 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
   }, [isolated, model.publishing, model.librarySettings, model.setShowArticleList]);
   useEffect(() => {
     if (!site || !root || busy || panel !== "editor" || lastSite.current === siteKey) return;
-    if (lastSite.current) setFilter("articles");
+    if (lastSite.current) {
+      setFilter("articles");
+      setTerms({ category: "", tag: "" });
+    }
     if (!edit) setMobile("list");
     lastSite.current = siteKey;
     if (!edit && site.paths.length && site.catalog) {

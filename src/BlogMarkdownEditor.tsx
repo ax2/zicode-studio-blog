@@ -69,6 +69,7 @@ export function BlogMarkdownEditor({
   onChange,
   formatIcon,
   extraTools,
+  illustrations,
   insertImage,
 }: {
   textarea: RefObject<HTMLTextAreaElement | null>;
@@ -76,6 +77,7 @@ export function BlogMarkdownEditor({
   onChange: (value: string) => void;
   formatIcon?: (action: FormatAction) => ReactNode;
   extraTools?: ReactNode;
+  illustrations?: ReactNode;
   insertImage?: () => void;
 }) {
   const composing = useRef(false);
@@ -122,6 +124,7 @@ export function BlogMarkdownEditor({
         ))}
         {extraTools}
       </fieldset>
+      {illustrations}
       <textarea
         ref={textarea}
         aria-label={t("Markdown text")}
