@@ -170,7 +170,7 @@ it("moves the SDK mount, releases shortcuts, restores unsaved text and saves onc
     await remount.findByText("Article saved locally");
     expect(disk["b.md"]).toContain("Durable copy");
     expect(requests.filter(r => r.action === "save")).toHaveLength(1);
-    expect(beforeUnload()).toBe(true);
+    await waitFor(() => expect(beforeUnload()).toBe(true));
   } finally {
     act(() => app.destroy());
     first.remove();
