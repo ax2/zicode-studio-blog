@@ -64,15 +64,22 @@ export async function inspectSource(site, rows, guard, signal) {
     // Avoid running repository-defined clean filters while inspecting files.
     const config = await run(["config", "--includes", "--name-only", "--list"]);
     if (/^filter\..+\.(?:clean|process)$/mi.test(config)) throw Error();
-    const head = await run(["rev-parse", "--verify", "HEAD"]);
-    const current = await run(["branch", "--show-current"]);
-    if (!oid.test(head)) throw Error();
     const base = selected === root ? "" : relative(root, selected).split(sep).join("/") + "/";
-    const entries = (await run(["status", "--porcelain=v1", "-z", "--no-renames", "-uall", "--ignore-submodules=all"]))
-      .split("\0").filter(Boolean);
     const prefix = base + site.collection + "/";
     const configPath = base + settingsPath;
-    const indexed = (await run(["ls-files", "-z", "-v", "--cached", "--", prefix, configPath])).split("\0").filter(Boolean);
+    // These are independent, read-only Git queries. Join all of them before
+    // the upstream comparison or letting the caller dispose of the checkout.
+    const reads = await Promise.allSettled([
+      run(["rev-parse", "--verify", "HEAD"]),
+      run(["branch", "--show-current"]),
+      run(["status", "--porcelain=v1", "-z", "--no-renames", "-uall", "--ignore-submodules=all"]),
+      run(["ls-files", "-z", "-v", "--cached", "--", prefix, configPath]),
+    ]);
+    if (reads.some(result => result.status !== "fulfilled")) throw Error();
+    const [head, current, status, index] = reads.map(result => result.value);
+    if (!oid.test(head)) throw Error();
+    const entries = status.split("\0").filter(Boolean);
+    const indexed = index.split("\0").filter(Boolean);
     // Skip-worktree and assume-unchanged can hide edits from git status.
     if (indexed.some(entry => !entry.startsWith("H "))) throw Error();
     const tracked = new Set(indexed.map(entry => entry.slice(2)));

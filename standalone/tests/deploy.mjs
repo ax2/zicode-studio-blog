@@ -15,7 +15,7 @@ import { git } from "../sync.mjs";
 import { inspectArticles, pageProtection } from "../deploy/articles.mjs";
 import { inspectSource, sourceGuard } from "../deploy/source-guard.mjs";
 import { configuration } from "../deploy/config.mjs";
-import { releaseSnapshot, validateManifest } from "../deploy/manifest.mjs";
+import { releaseSnapshot, scanOutput, validateManifest } from "../deploy/manifest.mjs";
 import { fixture } from "../deploy/fixture.mjs";
 import { githubFixture } from "../deploy/github-fixture.mjs";
 import { acceptanceTarget, verifyRelay } from "../deploy/acceptance.mjs";
@@ -589,6 +589,50 @@ test("receipts survive a process exit before acknowledgement and a modified stat
   writeFileSync(filename, JSON.stringify(state));
   writeFileSync(join(server.root, second.target, "index.html"), "corrupted at rest");
   await assert.rejects(receiver(server), /pull_mismatch/);
+});
+
+test("parallel scans keep manifest ordering, detect late private links and drain on cancellation", async () => {
+  const site = siteFixture(mkdtempSync(join(scratch, "large-")));
+  for (let i = 0; i < 36; i++) writeNew(site.output, "album/" + i + "/item.png", "data" + i);
+  const link = '<a href="/blog/locked/">hidden</a>';
+  writeNew(site.output, "archive.html", " ".repeat(256 * 1024 - 13) + link);
+  const config = { channel: "sample" };
+  const first = await releaseSnapshot(site, { external: true }, config);
+  assert.deepEqual(first.flagged, ["archive.html"]);
+  const again = await releaseSnapshot(site, { external: true }, config);
+  assert.equal(again.id, first.id);
+  const stop = new AbortController();
+  const reason = Error("cancel scan");
+  await assert.rejects(scanOutput(site.output, path => {
+    if (path.endsWith("item.png")) stop.abort(reason);
+  }, stop.signal), reason);
+  const files = await scanOutput(site.output);
+  assert.deepEqual(files, first.manifest.files);
+});
+
+test("a lost acknowledgement still prunes obsolete files and retries only the signed receipt", async t => {
+  const { site, writer, origin, server, behavior } = await setup(t);
+  const first = await submit(writer);
+  await origin.poll();
+  writeFileSync(join(site.output, "index.html"), "second");
+  const second = await submit(writer);
+  await origin.poll();
+  writeFileSync(join(site.output, "index.html"), "third");
+  const third = await submit(writer);
+  let observed;
+  behavior.failWrite = key => {
+    if (!key.startsWith("receipts/")) return false;
+    observed = existsSync(join(server.root, first.target));
+    return true;
+  };
+  await assert.rejects(origin.poll());
+  assert.equal(observed, true);
+  assert.equal(existsSync(join(server.root, first.target)), false);
+  assert.equal(existsSync(join(server.root, second.target)), true);
+  assert.equal(await (await fetch(origin.url)).text(), "third");
+  behavior.failWrite = undefined;
+  assert.equal((await origin.poll()).state, "unchanged");
+  assert.equal((await writer.status()).current, third.target);
 });
 
 test("the receiver retains just the two verified versions across cleanup and rollback", async t => {

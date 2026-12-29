@@ -72,7 +72,7 @@ export function configuration(path, role, login, install = false) {
       config.protectArticles = options.protectArticles;
     }
     if (role === "publisher") {
-      if ("probePaths" in options || "publicUrl" in options || "probeCA" in options) invalid();
+      if ("pollSeconds" in options || "probePaths" in options || "publicUrl" in options || "probeCA" in options) invalid();
       if (!isAbsolute(options.sourceDir)) invalid();
       config.sourceDir = realpathSync(options.sourceDir);
       excluded.push(config.sourceDir);
@@ -103,6 +103,9 @@ export function configuration(path, role, login, install = false) {
       if (inside(project, config.root) || inside(config.root, realpathSync(path))) invalid();
       excluded.push(config.root);
       config.port = options.port;
+      const { pollSeconds = 60 } = options;
+      if (!Number.isInteger(pollSeconds) || pollSeconds < 10 || pollSeconds > 60) invalid();
+      config.pollSeconds = pollSeconds;
       if (options.publicUrl) config.publicUrl = httpsBase(options.publicUrl);
       if ("publicUrl" in options && !config.publicUrl) invalid();
       if (options.probeCA && !config.publicUrl) invalid();

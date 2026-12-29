@@ -39,6 +39,9 @@ async function stage(config, job, live, dir, signal) {
       const old = new Map();
       if (live) for (const entry of live.files.values()) old.set(entry.sha256, entry.path);
       const folders = new Map();
+      // Keep the default bound for initial transfers and large assets.
+      // Small incremental releases mostly copy verified local files.
+      const count = live && manifest.files.every(entry => entry.bytes <= 4 * 1024 * 1024) ? 16 : 8;
       await parallel(manifest.files, async (entry, stop) => {
         const destination = join(dir, entry.path);
         const parent = dirname(destination);
@@ -64,7 +67,7 @@ async function stage(config, job, live, dir, signal) {
         const blob = await store.read("blobs/" + entry.sha256, entry.bytes, stop);
         if (blob?.bytes.length !== entry.bytes || digest(blob.bytes) !== entry.sha256) fail("blog_pull_mismatch");
         await writeFile(destination, blob.bytes, { flag: "wx", signal: stop });
-      }, signal, 8);
+      }, signal, count);
       await verifyTree(dir, manifest, signal);
       await installDirectory(dir, next.directory);
     } finally {
@@ -184,16 +187,21 @@ export async function receiver(config) {
       live = old;
       throw reason;
     }
-    // Retain current and previous only. Remove only a version we installed and
-    // can still identify, never the operator's original web root.
-    for (const id of [obsolete, job.version]) {
-      if (!id || id === state.current || id === state.previous) continue;
-      const path = join(root, id + ".json");
-      if (!existsSync(path) || digest(readFileSync(resolveFile(root, id + ".json"))) !== id) continue;
-      await rm(join(root, id), { recursive: true, force: true, maxRetries: 3 });
-      rmSync(path);
+    // The signed state is durable. Acknowledge it before slow cleanup,
+    // and still prune on transport failure so retries stay idempotent.
+    try {
+      await receipt(config, state, signal);
+    } finally {
+      // Retain current and previous only. Remove only a version we installed and
+      // can still identify, never the operator's original web root.
+      for (const id of [obsolete, job.version]) {
+        if (!id || id === state.current || id === state.previous) continue;
+        const path = join(root, id + ".json");
+        if (!existsSync(path) || digest(readFileSync(resolveFile(root, id + ".json"))) !== id) continue;
+        await rm(join(root, id), { recursive: true, force: true, maxRetries: 3 });
+        rmSync(path);
+      }
     }
-    await receipt(config, state, signal);
     return result;
   }
 

@@ -30,6 +30,7 @@ async function main() {
   console.log("Studio Blog origin", server.url, config.channel);
   try {
     while (!stop.signal.aborted) {
+      let seconds = config.pollSeconds;
       try {
         const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(30 * 60 * 1000)]);
         const result = await (initial ? initial.poll(server, signal) : server.poll(signal));
@@ -41,9 +42,11 @@ async function main() {
         if (["verified", "rejected"].includes(result.state)) console.log(JSON.stringify(result));
       } catch (error) {
         if (once) throw error;
+        // A faster healthy cadence must not increase retries on outage or rate limits.
+        seconds = 60;
         if (!stop.signal.aborted) console.error(code(error));
       }
-      await delay(60000, undefined, { signal: stop.signal }).catch(() => {});
+      await delay(seconds * 1000, undefined, { signal: stop.signal }).catch(() => {});
     }
   } finally { await server.close(); }
 }
