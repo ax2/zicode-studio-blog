@@ -40,10 +40,13 @@ export function autoFixture(root, replica, relay, build = buildSample) {
     const job = mkdtempSync(join(root, "job-"));
     try {
       const dir = realpathSync.native(directory(join(job, "source")));
-      await git(dir, ["init", "--initial-branch=main"]);
-      await git(dir, ["fetch", "--no-tags", "--no-recurse-submodules", replica, "refs/heads/main"], { fullSite: true });
-      if (await git(dir, ["rev-parse", "FETCH_HEAD"]) !== commit) fail("blog_publish_changed");
-      await git(dir, ["checkout", "-B", "main", commit], { fullSite: true });
+      // This fixture owns a local bare replica. Copy its objects without a
+      // pack round trip or shared writable objects, then pin the observed tip.
+      await git(job, ["clone", "--local", "--no-hardlinks", "--no-checkout", "--branch", "main",
+        "--no-tags", "--", replica, dir], { fullSite: true });
+      await git(dir, ["remote", "remove", "origin"]);
+      if (await git(dir, ["rev-parse", "HEAD"]) !== commit) fail("blog_publish_changed");
+      await git(dir, ["checkout", "main"], { fullSite: true });
       appendFileSync(join(dir, ".git/info/exclude"), "\n/dist/\n");
       const artifact = directory(join(job, "artifact"));
       await build(dir, directory(join(job, "build")), artifact);

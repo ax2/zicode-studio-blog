@@ -72,6 +72,13 @@ async function hashFile(file, size, signal, check, onMatch) {
 export async function scanOutput(dir, ignore, signal, publicRoot, inspectText) {
   const files = [];
   let total = 0, visited = 0;
+  // Bound open streams and drain every in-flight read, including on cancellation.
+  const batch = [];
+  async function flush() {
+    const results = await Promise.allSettled(batch.splice(0).map(load => load()));
+    const failed = results.find(r => r.status === "rejected");
+    if (failed) throw failed.reason;
+  }
   async function walk(directory, prefix) {
     const root = await lstat(directory);
     if (!root.isDirectory() || root.isSymbolicLink()) fail("blog_invalid_path");
@@ -93,11 +100,17 @@ export async function scanOutput(dir, ignore, signal, publicRoot, inspectText) {
       if (info.nlink !== 1) resolveFile(dir, path, publicRoot);
       total += info.size;
       if (info.size > limits.file || total > maxTotal || files.length >= maxFiles) fail("blog_publish_too_large");
-      files.push({ path, bytes: info.size, sha256: await hashFile(file, info.size, signal,
-        inspectText?.check(path), () => inspectText.flag(path)) });
+      const entry = { path, bytes: info.size };
+      files.push(entry);
+      batch.push(async () => {
+        entry.sha256 = await hashFile(file, info.size, signal,
+          inspectText?.check(path), () => inspectText.flag(path));
+      });
+      if (batch.length === 8) await flush();
     }
   }
   await walk(dir, "");
+  await flush();
   return files.sort((a, b) => fold(a.path) < fold(b.path) ? -1 : 1);
 }
 

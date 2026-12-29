@@ -19,6 +19,10 @@ test("only fresh site imports and clean build checkouts get the longer Git deadl
   observed[promisify.custom] = (command, args, options) => {
     if (command === "git") {
       const verb = args.find(arg => !arg.startsWith("-") && !arg.includes("="));
+      if (verb === "clone") {
+        assert.ok(args.includes("--local"));
+        assert.ok(args.includes("--no-hardlinks"));
+      }
       calls.push([verb, options.timeout]);
       assert.equal(options.env.GIT_ALLOW_PROTOCOL, "file");
     }
@@ -38,12 +42,14 @@ test("only fresh site imports and clean build checkouts get the longer Git deadl
   assert.equal(await git(replica, ["rev-parse", "HEAD"]), head);
   const job = autoFixture(root, replica, { behavior: {} }, async dir => {
     assert.equal(await git(dir, ["status", "--porcelain"]), "");
+    assert.equal(await git(dir, ["remote"]), "");
+    assert.equal(await git(dir, ["rev-parse", "HEAD"]), head);
     throw Error("stop before delivery");
   });
   await assert.rejects(job.tick(), /stop before delivery/);
   assert.deepEqual(calls.filter(([, ms]) => ms !== 30000), [
     ["add", 300000], ["commit", 300000], ["fetch", 300000],
-    ["fetch", 300000], ["checkout", 300000],
+    ["clone", 300000], ["checkout", 300000],
   ]);
   assert.ok(calls.some(([verb, ms]) => verb === "status" && ms === 30000));
 });
