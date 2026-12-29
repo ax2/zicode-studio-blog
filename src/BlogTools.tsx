@@ -11,6 +11,7 @@ import { ImageUsage } from "./ImageUsage";
 import { PermalinkCheck } from "./PermalinkCheck";
 import { TagAliases } from "./TagAliases";
 import { BlogSitePreview } from "./BlogSitePreview";
+import { PublishArticle } from "./PublishArticle";
 import { LocalSiteBuild } from "./LocalSiteBuild";
 import { LocalSitePublish } from "./LocalSitePublish";
 
@@ -54,7 +55,28 @@ function Images({ model, view, asset }: Props & { asset?: MediaTools["asset"] })
   </>;
 }
 
-export function ToolPage({ model, view, asset, folder, indicator, children }: Props & {
+function ArticlePublishing({ model, view, isolated }: Props & { isolated?: boolean }) {
+  const [review, setReview] = useState(false);
+  return <section className="publish-current">
+    <header>
+      <h2>{t("Single article")}</h2>
+      {model.edit && model.article && !review &&
+        <button type="button" className="btn primary" disabled={model.busy} onClick={() => setReview(true)}>
+          <Icon name="send" size={16} />{t("Publish article")}
+        </button>}
+    </header>
+    {!model.edit || !model.article ? <p>{t("Select an article in the editor to publish it here.")}</p> : <>
+      {!review && <strong>{model.article.title || t("New draft")}</strong>}
+      {model.framework === "astro" && model.site?.github && !isolated &&
+        <p className="hint">{t("With incremental builds enabled, body-only edits can reuse unchanged pages. Other changes may require a full build.")}</p>}
+      {review && <PublishArticle key={JSON.stringify([model.revision, model.dirty])} model={model}
+        view={view} isolated={isolated} close={() => setReview(false)} />}
+    </>}
+  </section>;
+}
+
+export function ToolPage({ model, view, asset, folder, indicator, children, isolated }: Props & {
+  isolated?: boolean;
   asset?: MediaTools["asset"]; folder?: ReactNode; indicator?: string; children?: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -78,6 +100,8 @@ export function ToolPage({ model, view, asset, folder, indicator, children }: Pr
     </header>
     <div className="tool-scroll" ref={scroller}><div className="tool-content">
       <h1>{title}</h1>
+      {view.panel === "publish" && <ArticlePublishing key={JSON.stringify([model.siteKey, model.edit?.path])}
+        model={model} view={view} isolated={isolated} />}
       {(tags || visitedTags) && <div hidden={!tags}><Tags model={model} view={view} /></div>}
       {view.panel === "images" && folder}
       {view.panel === "images" && <Images model={model} view={view} asset={asset} />}

@@ -64,7 +64,7 @@ async function stage(config, job, live, dir, signal) {
         const blob = await store.read("blobs/" + entry.sha256, entry.bytes, stop);
         if (blob?.bytes.length !== entry.bytes || digest(blob.bytes) !== entry.sha256) fail("blog_pull_mismatch");
         await writeFile(destination, blob.bytes, { flag: "wx", signal: stop });
-      }, signal);
+      }, signal, 8);
       await verifyTree(dir, manifest, signal);
       await installDirectory(dir, next.directory);
     } finally {

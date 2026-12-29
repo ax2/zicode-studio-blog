@@ -80,6 +80,10 @@ it.each(["astro", "hugo"] as const)("shares the %s library, draft, focus and pre
   expect(button("Save and review")).toBeTruthy();
   fireEvent.click(button("Site publishing"));
   expect(view.getByRole("heading", { name: "Publishing" })).toBeTruthy();
+  expect(view.getByRole("heading", { name: "Single article" })).toBeTruthy();
+  fireEvent.click(button("Publish article"));
+  expect(button("Save and review")).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Site publishing" })).toBeNull();
   fireEvent.click(button("Back to editor"));
   fireEvent.click(button("Markdown preview"));
   fireEvent.click(button("Article list"));

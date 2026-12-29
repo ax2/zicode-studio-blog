@@ -42,7 +42,7 @@ jobs:
           JS
       # Optional. Only for trusted sites with the matching image scripts.
       - uses: actions/checkout@v6
-        if: vars.BLOG_IMAGE_CACHE == 'true'
+        if: vars.BLOG_IMAGE_CACHE == 'true' || vars.BLOG_ASTRO_INCREMENTAL == 'true'
         with:
           repository: ax2/zicode-studio-blog
           ref: ${{ vars.BLOG_TOOL_SHA }}
@@ -56,23 +56,40 @@ jobs:
           key: blog-images-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('astro-site/package*.json', 'astro-site/scripts/*.mjs', 'astro-site/public/**') }}
           restore-keys: |
             blog-images-v1-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/cache/restore@v4
+        if: vars.BLOG_ASTRO_INCREMENTAL == 'true'
+        id: previous
+        with:
+          path: ${{ runner.temp }}/pages
+          key: astro-pages-v1-${{ vars.BLOG_TOOL_SHA }}-${{ github.event.before }}
       - name: Build without signing credentials
         env:
           TOOL_SHA: ${{ vars.BLOG_TOOL_SHA }}
+          INCREMENTAL: ${{ vars.BLOG_ASTRO_INCREMENTAL }}
           IMAGE_CACHE: ${{ vars.BLOG_IMAGE_CACHE }}
           EXACT: ${{ steps.images.outputs.cache-hit }}
         working-directory: astro-site
         run: |
           test ! -e dist
           npm ci
-          if [ "$IMAGE_CACHE" = true ]; then
+          test ! -e dist
+          tools=../.blog-builder/standalone/deploy
+          if [ "$IMAGE_CACHE" = true ] || [ "$INCREMENTAL" = true ]; then
             test "$(git -C ../.blog-builder rev-parse HEAD)" = "$TOOL_SHA"
+          fi
+          if [ "$INCREMENTAL" = true ] && [ -d "$RUNNER_TEMP/pages" ]; then
+            mv "$RUNNER_TEMP/pages" "$RUNNER_TEMP/parent"
+            node "$tools/astro-incremental.mjs" build "$RUNNER_TEMP/parent"
+          fi
+          if [ -d dist ]; then
+            echo "Verified incremental build"
+          elif [ "$IMAGE_CACHE" = true ]; then
             cache="$RUNNER_TEMP/blog-images"
             previous="$RUNNER_TEMP/previous-images"
             if [ -d "$cache" ]; then mv "$cache" "$previous"; fi
             args=("$previous")
             if [ "$EXACT" != true ]; then args+=("$cache"); fi
-            node ../.blog-builder/standalone/deploy/image-cache.mjs "${args[@]}"
+            node "$tools/image-cache.mjs" "${args[@]}"
           else
             npm run build
           fi
@@ -83,6 +100,14 @@ jobs:
             cp .astro/studio-site-build.json "$RUNNER_TEMP/pages/"
           fi
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/pages/commit.txt"
+          if [ "$INCREMENTAL" = true ]; then
+            node "$tools/astro-incremental.mjs" record "$RUNNER_TEMP/pages"
+          fi
+      - uses: actions/cache/save@v4
+        if: vars.BLOG_ASTRO_INCREMENTAL == 'true'
+        with:
+          path: ${{ runner.temp }}/pages
+          key: astro-pages-v1-${{ vars.BLOG_TOOL_SHA }}-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         with:
           name: pages-${{ github.sha }}

@@ -31,7 +31,11 @@ test("staging workflow accepts one post and its images, excluding code, deleted 
   assert.equal(cache.with.path, "${{ runner.temp }}/blog-images");
   assert.match(cache.with.key, /astro-site\/public/);
   assert.doesNotMatch(cache.with.key, /src\/content/);
-  assert.doesNotMatch(JSON.stringify(template.jobs.deliver), /blog-images|image-cache\.mjs/);
+  const prior = template.jobs.build.steps.find(step => step.id === "previous");
+  assert.equal(prior.if, "vars.BLOG_ASTRO_INCREMENTAL == 'true'");
+  assert.match(prior.with.key, /github\.event\.before/);
+  assert.equal(prior.with["restore-keys"], undefined);
+  assert.doesNotMatch(JSON.stringify(template.jobs.deliver), /blog-images|image-cache\.mjs|astro-incremental|astro-pages/);
   assert.equal(template.jobs.deliver.environment, "blog-staging");
   assert.doesNotMatch(JSON.stringify(template.jobs.build), /secrets|SIGNING_KEY|RELAY_TOKEN/);
   await git(root, ["init", "--initial-branch=main"]);
