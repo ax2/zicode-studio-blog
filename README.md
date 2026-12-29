@@ -159,3 +159,7 @@ bun run test:engines
 运行 `bun install --frozen-lockfile` 时从 [Studio SDK](https://github.com/ax2/zicode-studio-sdk) 的正式发布包按锁恢复。切换分支后可运行 `bun run sdk:restore`，使用 `bun run sdk:verify` 检查。首次离线恢复可用 `STUDIO_SDK_ARCHIVE` 指定对应版本的 `studio-sdk.json`，仍会检查摘要和版本。
 
 [使用清单](studio-sdk.files.json)中的路径都由[版本锁](studio-sdk.lock.json)管理。请在 SDK 仓库修改共享模块，本地编辑会阻止覆盖。[自动升级](.github/workflows/studio-sdk.yml)每六小时检查正式版，兼容升级只修改 SDK 锁，检查通过后合并。应用包声明接口版本 `1.0.0`，不包含 SDK 源码。更新 SDK 不会发布应用或桌面安装包。
+
+## Studio 共享设置
+
+独立调试与本地运行默认使用本机 Studio 的 programming 场景，可用 ZICODE_STUDIO_SCENE 指定场景，ZICODE_STUDIO_SETTINGS_ROOT 指向隔离配置的 system 目录。刷新页面读取主题和语言，显式语言参数优先。“Studio 设置”按需读取可用模型、默认模型和本应用选择。只读，不传递密钥，不改变离线样例或真实发送权限。旧版只能显示已保存的模型引用。独立工作台入口在“设置 → Studio 共享设置”，本地指定过的语言和明暗偏好优先。

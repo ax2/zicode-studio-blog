@@ -1,3 +1,4 @@
+import { studioSettingsHandler } from "../sdk/standalone-settings-server.js";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { client } from "./bundle.mjs";
@@ -46,11 +47,13 @@ function profile(root, ids, site, value) {
 }
 
 export async function host(options, clientDir = client) {
+  const settings = studioSettingsHandler("blog");
   const app = await workspace(options);
   let pending = 0;
   let inflight = 0;
   const editor = createServer(async (req, res) => {
     if (!localHost(req)) return res.writeHead(403).end();
+    if (req.url === "/__studio/settings") return settings(req, res);
     const origin = "http://" + req.headers.host;
     const path = req.url.split("?")[0];
     const config = path === "/v2/articles/config";

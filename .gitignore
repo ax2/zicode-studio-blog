@@ -12,3 +12,6 @@ target/
 /sdk/markdownFormatting.ts
 /sdk/markdownTextarea.ts
 /sdk/package.json
+
+/sdk/standalone-settings.ts
+/sdk/standalone-settings-server.js
