@@ -57,5 +57,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const plugin = diagramPlugin({ path, sha256 }, bytes(root, path));
   const require = createRequire(resolve("package.json"));
   const { build } = await import(pathToFileURL(require.resolve("astro")));
-  await build({ outDir: "dist-inc", build: { concurrency: 4 }, vite: { plugins: [plugin] } });
+  // Preserve site build settings. Changing even the page concurrency here
+  // invalidates Astro's content store on the first incremental render.
+  await build({ outDir: "dist-inc", vite: { plugins: [plugin] } });
 }
