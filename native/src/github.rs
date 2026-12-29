@@ -15,6 +15,7 @@ const PROTOCOLS: &str = "https";
 
 pub(super) struct Status {
     pub changed: Vec<String>,
+    pub staged: bool,
     pub pending: bool,
     pub pending_review: Option<PendingReview>,
 }
@@ -37,6 +38,32 @@ fn retry_id(
     let encoded =
         serde_json::to_vec(&("retry", root, name, oid, origin)).map_err(|_| "blog_git_refresh")?;
     Ok(format!("{:x}", Sha256::digest(encoded)))
+}
+
+// A worker owns one explicitly selected checkout for its entire lifetime.
+// A request, an ordinary folder selection or a parent .git cannot opt it in.
+static NESTED: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub(super) fn bind_checkout(root: &Path, selected: &Path) -> Result<(), String> {
+    if root == selected {
+        return Ok(());
+    }
+    if root != selected.join("astro-site")
+        || root.join(".git").try_exists().unwrap_or(true)
+        || site::Layout::at(root)? != site::Layout::Astro
+    {
+        return Err("blog_git_unavailable".into());
+    }
+    NESTED
+        .set(selected.to_owned())
+        .map_err(|_| "blog_git_unavailable".into())
+}
+
+fn checkout(root: &Path) -> &Path {
+    match NESTED.get() {
+        Some(parent) if root == parent.join("astro-site") => parent,
+        _ => root,
+    }
 }
 
 fn git_command(root: &Path, args: &[&str]) -> Command {
@@ -73,7 +100,7 @@ fn git_command(root: &Path, args: &[&str]) -> Command {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env(
             "GIT_CEILING_DIRECTORIES",
-            working_directory(root.parent().unwrap_or(root)),
+            working_directory(checkout(root).parent().unwrap_or(root)),
         )
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GCM_INTERACTIVE", "never")
@@ -309,6 +336,8 @@ fn key(layout: site::Layout, prefix: &str, path: &str) -> Option<String> {
 pub(super) struct ReviewedPreview {
     #[serde(flatten)]
     plan: assets::Preview,
+    repository: String,
+    branch: String,
     review_id: String,
 }
 
@@ -376,7 +405,14 @@ pub(super) fn reviewed_preview(root: &Path, owners: &[String]) -> Result<Reviewe
     let origin = review_origin(root)?;
     let plan = plan(root, &records(root)?, owners)?;
     let blobs = reviewed_blobs(root, &plan)?;
+    if origin.0 != origin.1 {
+        return Err("blog_git_remote".into());
+    }
     Ok(ReviewedPreview {
+        repository: github_repository(&origin.1)
+            .ok_or("blog_git_remote")?
+            .into(),
+        branch: name.clone(),
         review_id: review_id(root, &name, &local, &origin, &blobs)?,
         plan,
     })
@@ -545,7 +581,9 @@ pub(super) fn status(root: &Path) -> Result<Status, String> {
     let layout = site::Layout::at(root)?;
     let prefix = run(root, &["rev-parse", "--show-prefix"])?;
     let prefix = prefix.trim_end_matches(['\r', '\n']);
-    let changed = records(root)?
+    let records = records(root)?;
+    let staged = ensure_unstaged(&records).is_err();
+    let changed = records
         .into_iter()
         .filter_map(|(_, file)| key(layout, prefix, &file))
         .collect();
@@ -571,6 +609,7 @@ pub(super) fn status(root: &Path) -> Result<Status, String> {
     };
     Ok(Status {
         changed,
+        staged,
         pending: pending.is_some(),
         pending_review,
     })
@@ -737,11 +776,10 @@ fn commit_selected(
     if expected.is_empty() {
         return Err("blog_git_no_selection".into());
     }
-    // The standalone adapter requires the checkout root itself, with a real .git directory.
     // Acquire Git's normal lock *before* re-reading status. The remote check may have
     // taken long enough for another editor to stage a different version of this very file.
-    let index = root.join(".git/index");
-    let lock = root.join(".git/index.lock");
+    let index = checkout(root).join(".git/index");
+    let lock = checkout(root).join(".git/index.lock");
     std::fs::File::create_new(&lock).map_err(|_| "blog_git_index_busy")?;
     let result = (|| {
         ensure_unstaged(&records(root)?)?;
@@ -756,7 +794,7 @@ fn commit_selected(
             "rebase-apply",
             "sequencer",
         ] {
-            if root.join(".git").join(marker).exists() {
+            if checkout(root).join(".git").join(marker).exists() {
                 return Err("blog_git_index_busy".into());
             }
         }
@@ -779,12 +817,18 @@ fn commit_selected(
         let files = staged(&[
             "diff",
             "--cached",
+            "--no-relative",
             "--no-renames",
             "--name-only",
             "-z",
             local,
         ])?;
-        let actual: BTreeSet<_> = files.split_terminator('\0').collect();
+        let prefix = run(root, &["rev-parse", "--show-prefix"])?;
+        let prefix = prefix.trim_end_matches(['\r', '\n']);
+        let actual = files
+            .split_terminator('\0')
+            .map(|path| path.strip_prefix(prefix).ok_or("blog_git_refresh"))
+            .collect::<Result<BTreeSet<_>, _>>()?;
         if actual != paths.iter().copied().collect() {
             return Err("blog_git_refresh".into());
         }
@@ -988,9 +1032,14 @@ pub(super) fn command(
     message: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     use serde_json::json;
-    // Never inherit a parent application's repository or follow a .git file.
-    let meta = std::fs::symlink_metadata(root.join(".git")).map_err(|_| "blog_git_unavailable")?;
-    if !meta.is_dir() || meta.is_symlink() {
+    let repo = checkout(root);
+    let meta = std::fs::symlink_metadata(repo.join(".git")).map_err(|_| "blog_git_unavailable")?;
+    if !meta.is_dir()
+        || site::linked(&meta)
+        || (repo != root
+            && (root.join(".git").try_exists().unwrap_or(true)
+                || root.canonicalize().ok().as_deref() != Some(root)))
+    {
         return Err("blog_git_unavailable".into());
     }
     let layout = site::Layout::at(root)?;
@@ -1025,7 +1074,7 @@ pub(super) fn command(
             Ok(json!({
                 "gitAvailable": true, "github": true, "repository": repo,
                 "branch": branch(root)?, "head": head(root)?,
-                "changedPaths": status.changed, "pendingPush": status.pending,
+                "changedPaths": status.changed, "staged": status.staged, "pendingPush": status.pending,
                 "pendingReview": status.pending_review, "localCommitPaths": local, "upstreamChangedPaths": remote
             }))
         }
@@ -1050,6 +1099,65 @@ pub(super) fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_astro_checkout_commits_only_reviewed_article_and_keeps_parent_changes() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _enter = runtime.enter();
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().canonicalize().unwrap();
+        let site = repo.join("astro-site");
+        let posts = site.join(site::COLLECTION);
+        std::fs::create_dir_all(&posts).unwrap();
+        std::fs::write(site.join("astro.config.mjs"), "").unwrap();
+        std::fs::write(posts.join("one.md"), "first").unwrap();
+        std::fs::write(posts.join("two.md"), "second").unwrap();
+        let outer = repo.join("outside.txt");
+        std::fs::write(&outer, "outside").unwrap();
+        run(&repo, &["init", "-b", "main"]).unwrap();
+        for (key, value) in [
+            ("user.name", "Test Author"),
+            ("user.email", "author@example.invalid"),
+            ("commit.gpgsign", "false"),
+            ("core.autocrlf", "false"),
+        ] {
+            run(&repo, &["config", "--local", key, value]).unwrap();
+        }
+        run(&repo, &["add", "."]).unwrap();
+        run(&repo, &["commit", "-m", "initial"]).unwrap();
+        let list = serde_json::json!({"action":"gitStatus","collection":site::COLLECTION});
+        assert_eq!(command(&site, &list).unwrap_err(), "blog_git_unavailable");
+        bind_checkout(&site, &repo).unwrap();
+        std::fs::write(&outer, "do not submit").unwrap();
+        std::fs::write(posts.join("two.md"), "keep local").unwrap();
+        std::fs::write(posts.join("one.md"), "updated").unwrap();
+        let listing = command(&site, &list).unwrap();
+        assert_eq!(listing["changedPaths"].as_array().unwrap().len(), 2);
+        let owners = vec!["one.md".to_owned()];
+        let approved = preview(&site, &owners).unwrap();
+        let blobs = reviewed_blobs(&site, &approved).unwrap();
+        let parent = head(&site).unwrap();
+        run(&repo, &["add", "outside.txt"]).unwrap();
+        assert_eq!(
+            commit_selected(&site, &parent, "main", &blobs).unwrap_err(),
+            "blog_git_index_busy"
+        );
+        run(&repo, &["restore", "--staged", "outside.txt"]).unwrap();
+        let commit = commit_selected(&site, &parent, "main", &blobs).unwrap();
+        assert_eq!(
+            commit_paths(&site, &commit).unwrap(),
+            "astro-site/src/content/blog/one.md\0"
+        );
+        assert_eq!(
+            run(&repo, &["show", "HEAD:outside.txt"]).unwrap(),
+            "outside"
+        );
+        assert_eq!(
+            std::fs::read_to_string(posts.join("two.md")).unwrap(),
+            "keep local"
+        );
+        assert!(review_origin(&site).is_err());
+    }
 
     #[test]
     fn staged_article_during_review_is_never_overwritten() {

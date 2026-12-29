@@ -6,7 +6,7 @@ import { Icon, type SymbolName } from "./BlogIcon";
 
 // Fixed Astro front matter token (U+79C1 U+5BC6), independent of UI locale.
 // Keep in sync with standalone/visibility.mjs. Only the badge uses t("Private").
-const ASTRO_PRIVATE_TAG = "\u79c1\u5bc6";
+export const ASTRO_PRIVATE_TAG = "\u79c1\u5bc6";
 
 export type Filter = "articles" | "draft" | "changes" | "star" | "pinned";
 export type Panel = "editor" | "tags" | "images" | "sync" | "publish" | "settings" | "manage";

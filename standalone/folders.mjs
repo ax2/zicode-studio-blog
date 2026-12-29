@@ -17,6 +17,10 @@ $dialog = [System.Windows.Forms.FolderBrowserDialog]::new()
 try {
   $dialog.Description = 'ZiCode Blog · 选择 Astro 或 Hugo 站点根目录，或选择空目录新建站点'
   $dialog.ShowNewFolderButton = $true
+  if ($env:STUDIO_BLOG_PICKER_GITHUB -eq '1') {
+    $dialog.Description = 'ZiCode Blog · 为本次启动启用 GitHub 同步。请选择含 .git 的可信 HTTPS 仓库根目录。确认推送后可能触发部署。'
+    $dialog.ShowNewFolderButton = $false
+  }
   if ($env:STUDIO_BLOG_PICKER_CHECK -eq '1') { return }
   if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     [Console]::Write($dialog.SelectedPath)
@@ -24,12 +28,12 @@ try {
 } finally { $dialog.Dispose() }
 `;
 
-export async function windowsFolder(check = false) {
+export async function windowsFolder(check = false, github = false) {
   const shell = join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
   try {
     const { stdout } = await promisify(execFile)(shell, ["-NoProfile", "-NonInteractive", "-STA", "-Command", picker], {
       windowsHide: true, encoding: "utf8", timeout: 300000, maxBuffer: 131072,
-      env: { ...process.env, STUDIO_BLOG_PICKER_CHECK: check ? "1" : "0" },
+      env: { ...process.env, STUDIO_BLOG_PICKER_GITHUB: github ? "1" : "0", STUDIO_BLOG_PICKER_CHECK: check ? "1" : "0" },
     });
     return stdout || null;
   } catch { fail("blog_folder_picker"); }

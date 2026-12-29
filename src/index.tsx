@@ -273,13 +273,13 @@ export function useBlogWorkspace(host: Invoke) {
     const text = await invoke<string>({ action: "read", site: root, path });
     if (text !== edit.original) setEdit(editor(path, text, framework));
   }
-  async function pushed(next: Site) {
+  async function pushed(next: Site, message = t("Changes pushed")) {
     try {
       await loadSite(next);
-      setStatus(t("Changes pushed"));
+      setStatus(message);
     } catch (error) {
       if (site && !sameSite(site, next)) setSyncNeedsRefresh(true);
-      setStatus(`${t("Changes pushed")} · ${t(messageForError(error))}`);
+      setStatus(`${message} · ${t(messageForError(error))}`);
     }
   }
   useLayoutEffect(() => {
@@ -342,9 +342,9 @@ export function useBlogWorkspace(host: Invoke) {
       setDirty(true);
     }
   }
-  async function save(copySlug?: string) {
+  async function save(copySlug?: string, publish = false) {
     if (!edit || !site?.root) return;
-    const snapshot = articleSnapshot(edit, framework, copySlug === undefined ? "save" : { copySlug });
+    const snapshot = articleSnapshot(edit, framework, copySlug !== undefined ? { copySlug } : publish ? "publish" : "save");
     const next = editor(snapshot.path, snapshot.text, framework);
     try {
       if (site.collection && !guardedCollection) await currentSite(site, invoke);
@@ -357,6 +357,11 @@ export function useBlogWorkspace(host: Invoke) {
       const code = error instanceof Error ? error.message : String(error);
       if (code === "blog_site_changed") {
         throw Error("The selected site changed. Your edits are still here. Restore the original article folder before saving.");
+      }
+      if (edit.original !== null && ["blog_file_readonly", "blog_replace_denied", "blog_file_busy",
+        "blog_folder_write_denied", "blog_disk_full", "blog_write_failed"].includes(code)) {
+        setConflict(true);
+        setPreview(false);
       }
       if (code === "blog_file_changed") {
         if (copySlug !== undefined) throw Error("A file with this name already exists. Choose another draft slug.");

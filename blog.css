@@ -173,6 +173,16 @@
   .spinner { display: block; width: 13px; height: 13px; border: 2px solid var(--accent); border-top-color: var(--green); border-radius: 50%; animation: blog-spin 1s linear infinite; }
   .bar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
   .preview-toggle[aria-pressed=true] { background: var(--tint); color: var(--green); }
+  .article-publish {
+    flex: none; max-height: 48cqh; overflow: auto; overflow-wrap: anywhere;
+    padding: 14px clamp(12px, 3cqw, 28px); background: var(--tinted);
+    border-bottom: 1px solid var(--rule); font-size: 13px; line-height: 1.55;
+  }
+  .article-publish > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .article-publish strong { flex: 1; min-width: 0; font-size: 15px; }
+  .article-publish p, .article-publish ul { margin: 5px 0 10px; color: var(--sub); }
+  .article-publish ul { padding-left: 20px; }
+  .article-publish .primary { margin-left: auto; }
   .paper { flex: 1; overflow-y: auto; min-height: 0; scroll-padding-top: 26px; }
   .page-content { display: flex; flex-direction: column; padding: clamp(22px, 2.2cqw, 40px) clamp(28px, 4.3cqw, 88px) 14px;
     max-width: 1020px; width: 100%; margin: 0 auto; min-height: 100%; }
@@ -626,6 +636,7 @@
     align-items: center;
     gap: 0.4rem 0.65rem;
   }
+  .blog-draft-copy textarea { width: 100%; resize: vertical; color: inherit; background: transparent; }
   .blog-draft-copy input {
     min-width: 0;
     max-width: 100%;

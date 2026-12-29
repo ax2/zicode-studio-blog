@@ -202,27 +202,48 @@ pub(super) fn list(root: &Path) -> Result<Vec<String>, String> {
 
 pub(super) fn read(path: &Path) -> Result<String, String> {
     let mut text = String::new();
+    let read_error = |error: std::io::Error| {
+        if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) {
+            "blog_file_busy"
+        } else {
+            "blog_read_failed"
+        }
+    };
     fs::File::open(path)
-        .map_err(|_| "blog_read_failed")?
+        .map_err(read_error)?
         .take(MAX_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|_| "blog_read_failed")?;
+        .map_err(read_error)?;
     if text.len() as u64 > MAX_BYTES {
         return Err("blog_file_too_large".into());
     }
     Ok(text)
 }
 
+fn write_error(error: &std::io::Error, denied: &str) -> String {
+    if cfg!(windows) {
+        match error.raw_os_error() {
+            Some(32 | 33) => return "blog_file_busy".into(),
+            Some(39 | 112) => return "blog_disk_full".into(),
+            _ => {}
+        }
+    }
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        return denied.into();
+    }
+    "blog_write_failed".into()
+}
+
 pub(super) fn replace(path: &Path, bytes: &[u8], exclusive: bool) -> Result<(), String> {
     let mut temp = NamedTempFile::new_in(path.parent().ok_or("blog_invalid_path")?)
-        .map_err(|_| "blog_write_failed")?;
+        .map_err(|e| write_error(&e, "blog_folder_write_denied"))?;
     temp.write_all(bytes)
         .and_then(|_| temp.as_file().sync_all())
-        .map_err(|_| "blog_write_failed")?;
+        .map_err(|e| write_error(&e, "blog_folder_write_denied"))?;
     if let Ok(meta) = fs::metadata(path) {
         temp.as_file()
             .set_permissions(meta.permissions())
-            .map_err(|_| "blog_write_failed")?;
+            .map_err(|e| write_error(&e, "blog_folder_write_denied"))?;
     }
     if exclusive {
         temp.persist_noclobber(path)
@@ -231,9 +252,9 @@ pub(super) fn replace(path: &Path, bytes: &[u8], exclusive: bool) -> Result<(), 
     }
     .map_err(|e| {
         if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-            "blog_file_changed"
+            "blog_file_changed".to_owned()
         } else {
-            "blog_write_failed"
+            write_error(&e.error, "blog_replace_denied")
         }
     })?;
     Ok(())
@@ -260,12 +281,6 @@ pub(super) fn save_in(
     if new.len() as u64 > MAX_BYTES {
         return Err("blog_file_too_large".into());
     }
-    let path = layout.resolve(root, key, expected.is_none())?;
-    if let Some(old) = expected {
-        if read(&path)? != old {
-            return Err("blog_file_changed".into());
-        }
-    }
     if key == "@homepagePicks" {
         let original = expected
             .and_then(pick_scaffolding)
@@ -274,7 +289,43 @@ pub(super) fn save_in(
             return Err("blog_invalid_picks".into());
         }
     }
-    replace(&path, new.as_bytes(), expected.is_none())
+    // A scanner or editor may temporarily deny replacement on Windows.
+    // Retry the whole check, not just the rename of the stale temp file.
+    let mut delays = [40, 80, 160, 320].into_iter();
+    let attempt = || {
+        let path = layout.resolve(root, key, expected.is_none())?;
+        if let Some(old) = expected {
+            if read(&path)? != old {
+                return Err("blog_file_changed".into());
+            }
+            if new == old {
+                return Ok(());
+            }
+            if fs::metadata(&path)
+                .map_err(|_| "blog_read_failed")?
+                .permissions()
+                .readonly()
+            {
+                return Err("blog_file_readonly".into());
+            }
+        }
+        replace(&path, new.as_bytes(), expected.is_none())
+    };
+    loop {
+        match attempt() {
+            Err(code)
+                if cfg!(windows)
+                    && expected.is_some()
+                    && matches!(code.as_str(), "blog_file_busy" | "blog_replace_denied") =>
+            {
+                let Some(ms) = delays.next() else {
+                    return Err(code);
+                };
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+            }
+            result => return result,
+        }
+    }
 }
 
 // Only the article rows may change. Keep the declaration, documentation,
@@ -366,6 +417,72 @@ mod tests {
             pick_scaffolding(&format!("{after}run();"))
         );
     }
+    #[cfg(windows)]
+    #[test]
+    fn existing_article_handles_windows_sharing_and_readonly_without_losing_changes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::Duration;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join(COLLECTION)).unwrap();
+        fs::write(root.join("astro.config.mjs"), "").unwrap();
+        let path = root.join(COLLECTION).join("test.md");
+        fs::write(&path, "old").unwrap();
+        let exclusive = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert_eq!(read(&path).unwrap_err(), "blog_file_busy");
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(exclusive);
+        });
+        assert_eq!(save(&root, "test.md", "old", Some("old")), Ok(()));
+        reader.join().unwrap();
+        let lock = || {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(3)
+                .open(&path)
+                .unwrap()
+        };
+        let handle = lock();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            drop(handle);
+        });
+        let result = save(&root, "test.md", "edited", Some("old"));
+        release.join().unwrap();
+        assert_eq!(result, Ok(()));
+        let handle = lock();
+        assert_eq!(save(&root, "test.md", "edited", Some("edited")), Ok(()));
+        // MoveFileEx may return ACCESS_DENIED rather than SHARING_VIOLATION.
+        let error = save(&root, "test.md", "locked", Some("edited")).unwrap_err();
+        assert!(matches!(
+            error.as_str(),
+            "blog_file_busy" | "blog_replace_denied"
+        ));
+        let other = path.clone();
+        let change = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(75));
+            fs::write(other, "external").unwrap();
+            drop(handle);
+        });
+        let conflict = save(&root, "test.md", "stale", Some("edited"));
+        change.join().unwrap();
+        assert_eq!(conflict.unwrap_err(), "blog_file_changed");
+        let prior = fs::metadata(&path).unwrap().permissions();
+        let mut readonly = prior.clone();
+        readonly.set_readonly(true);
+        fs::set_permissions(&path, readonly).unwrap();
+        let blocked = save(&root, "test.md", "new", Some("external"));
+        fs::set_permissions(&path, prior).unwrap();
+        assert_eq!(blocked.unwrap_err(), "blog_file_readonly");
+        assert_eq!(read(&path).unwrap(), "external");
+        assert_eq!(fs::read_dir(root.join(COLLECTION)).unwrap().count(), 1);
+    }
+
     #[test]
     fn saves_nested_markdown_without_overwriting_another_revision() {
         let tmp = tempfile::tempdir().unwrap();

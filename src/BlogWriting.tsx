@@ -8,6 +8,7 @@ import { ImageAltReview } from "./ImageAltReview";
 import { LocalImage } from "./BlogImages";
 import { BodyImages, BlogDraftPreview } from "./BlogDraftPreview";
 import { BlogLinkCheck } from "./BlogLinkCheck";
+import { PublishArticle } from "./PublishArticle";
 import { DraftCopy } from "./DraftCopy";
 import { IncomingLinks } from "./IncomingLinks";
 import { Icon } from "./BlogIcon";
@@ -76,12 +77,15 @@ function Properties({ model, cover, view }: { model: BlogWorkspace; cover?(): vo
   </section>;
 }
 
-export function Editor({ model, view, focus, toggleFocus, media }: {
+export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
+  isolated?: boolean;
   model: BlogWorkspace; view: View; focus: boolean; toggleFocus(): void; media?: MediaTools;
 }) {
   const { site, busy, article, edit, preview, dirty, recovery, recoveryError, run, save, field, conflict } = model;
   const { sourceMode, setSourceMode } = model;
   const visual = useRef<VisualEditor | null>(null);
+  const [publish, setPublish] = useState(false);
+  useLayoutEffect(() => setPublish(false), [view.panel, model.siteKey]);
   const [properties, setProperties] = useState(false);
   const [compact, setCompact] = useState(false);
   const [header, setHeader] = useState(true);
@@ -101,6 +105,7 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
   useLayoutEffect(() => {
     // A save can change the original text without switching documents.
     if (opened.current?.siteKey === siteKey && opened.current.path === path) return;
+    if (opened.current?.path) setPublish(false);
     opened.current = { siteKey, path };
     setProperties(original === null);
     setPicker(undefined);
@@ -143,10 +148,14 @@ export function Editor({ model, view, focus, toggleFocus, media }: {
         <button className="btn save-btn" type="submit" aria-label={t("Save article")} form={formId} disabled={busy || !dirty} title="Ctrl + S">
           <Icon name="save" size={16} />{t("Save article")}
         </button>
-        <button className="btn primary" onClick={() => view.show("publish")}><Icon name="send" size={16} />{t("Publish")}</button>
+        <button className="btn primary" aria-expanded={publish} disabled={busy} onClick={() => setPublish(!publish)}>
+          <Icon name="send" size={16} />{t("Publish article")}
+        </button>
       </div>
     </header>
 
+    {publish && <PublishArticle key={JSON.stringify([siteKey, path, model.revision, dirty])}
+      model={model} view={view} isolated={isolated} close={() => setPublish(false)} />}
     <form className="paper" id={formId} ref={model.editorView}
       onInvalid={() => { setCompact(false); setProperties(true); }}
       onSubmit={event => { event.preventDefault(); void run(() => save()); }}>

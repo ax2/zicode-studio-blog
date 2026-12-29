@@ -8,6 +8,7 @@ param(
     [string]$LiveOrigin,
     [string]$SettingsGithub,
     [string[]]$Site = @(),
+    [string[]]$GitHubSite = @(),
     [switch]$Info,
     [switch]$AstroDirect,
     [switch]$Hugo
@@ -24,6 +25,7 @@ if ($LiveOrigin) { $options += @('--live-origin', $LiveOrigin) }
 if ($SettingsGithub) { $options += @('--settings-github', $SettingsGithub) }
 if ($Delivery) { $options += @('--delivery', [IO.Path]::GetFullPath($Delivery)) }
 foreach ($path in $Site) { $options += @('--site', [IO.Path]::GetFullPath($path)) }
+foreach ($path in $GitHubSite) { $options += @('--github-site', [IO.Path]::GetFullPath($path)) }
 if ($AstroDirect) { $options += @('--astro-direct', (Join-Path $PSScriptRoot '.cache/standalone-engines/astro-fixed')) }
 if ($Hugo) { $options += @('--hugo', (Join-Path $PSScriptRoot '.cache/standalone-engines/hugo.exe')) }
 & $runtime @options
