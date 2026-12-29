@@ -10,6 +10,7 @@
     "postinstall": "node scripts/studio-sdk.mjs restore",
     "start": "node standalone/start.mjs",
     "dev": "node standalone/start.mjs --dev",
+    "demo:auto": "node standalone/start.mjs --auto-demo",
     "demo:delivery": "cargo build --locked --manifest-path native/Cargo.toml && bun run build:standalone && node standalone/deploy/demo.mjs",
     "serve:delivery": "node standalone/deploy/agent.mjs",
     "build:receiver": "bun scripts/build-receiver.mjs && node --check .cache/blog-receiver/standalone/deploy/agent.mjs",

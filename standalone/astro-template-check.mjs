@@ -2,12 +2,15 @@
 // This separately exercises the prebuilt dist/ workflow. It does not certify Windows AppContainer.
 import { strict as assert } from "node:assert";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { digest, directory, writeNew } from "./files.mjs";
 import { project } from "./worker.mjs";
+import { autoFixture } from "./deploy/auto-fixture.mjs";
+import { githubFixture } from "./deploy/github-fixture.mjs";
+import { receiver } from "./deploy/receiver.mjs";
 import { workspace } from "./workspace.mjs";
 
 test("the bundled Astro starter renders with the pinned CLI and imports as a prebuilt site", { timeout: 180000 }, async t => {
@@ -25,8 +28,10 @@ test("the bundled Astro starter renders with the pinned CLI and imports as a pre
   pinned("LOCK", "bun.lock");
   const temp = mkdtempSync(join(tools, "template-"));
   const profile = directory(join(temp, "temp"));
-  let app;
+  let app, server, relay;
   t.after(async () => {
+    await server?.close();
+    await relay?.close();
     await app?.close();
     rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
   });
@@ -42,9 +47,10 @@ test("the bundled Astro starter renders with the pinned CLI and imports as a pre
     LOCALAPPDATA: profile, ProgramData: profile, PATH: tools, SystemRoot: process.env.SystemRoot,
     windir: process.env.SystemRoot,
   };
-  await promisify(execFile)(bun, ["--no-install", cli, "build", "--root", folder], {
-    cwd: folder, windowsHide: true, timeout: 120000, env,
+  const build = dir => promisify(execFile)(bun, ["--no-install", cli, "build", "--root", dir], {
+    cwd: dir, windowsHide: true, timeout: 120000, env,
   });
+  await build(folder);
   const review = await call("preparePull", { external: true });
   assert.ok(!review.files.some(file => file.path.includes("coast")));
   const result = await call("confirmPull", review);
@@ -61,4 +67,29 @@ test("the bundled Astro starter renders with the pinned CLI and imports as a pre
   assert.match(post, /冬日渡口/);
   assert.match(post, /2026-12-18/);
   assert.equal((await fetch(review.url + "blog/field-kit/")).status, 404);
+
+  // Exercise the actual article submission and a separate clean Astro build.
+  const path = "winter-ferry.md";
+  const { collection } = await call("list");
+  const expected = await call("read", { path, collection });
+  await call("save", { path, collection, expected, text: expected + "\n\nAstro delivery test\n" });
+  const owners = [path];
+  const plan = await call("preview", { paths: owners });
+  await call("push", { paths: plan.paths, owners, deletions: [], confirmationId: plan.reviewId });
+  relay = await githubFixture(temp);
+  server = await receiver({ ...relay.server, protectArticles: true, probePaths: ["blog/winter-ferry/"] });
+  const job = autoFixture(temp, join(temp, "new-workspace", site, "replica"), relay, async (dir, scratch, artifact) => {
+    const source = join(scratch, "astro-site");
+    cpSync(dir, source, { recursive: true });
+    writeNew(source, "package.json", readFileSync(join(folder, "package.json")));
+    await build(source);
+    cpSync(join(source, "dist"), join(artifact, "dist"), { recursive: true });
+  });
+  const pushed = await job.tick();
+  const verified = await server.poll();
+  assert.equal(verified.state, "verified");
+  assert.equal(verified.current, pushed.version);
+  const live = await (await fetch(server.url + "blog/winter-ferry/")).text();
+  assert.match(live, /Astro delivery test/);
+  assert.equal((await fetch(server.url + "blog/field-kit/")).status, 404);
 });

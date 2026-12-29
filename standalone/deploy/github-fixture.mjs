@@ -40,7 +40,14 @@ export async function githubFixture(root, tls = localCertificate(root), channel 
     try {
       const role = identities.get(req.headers.authorization);
       const url = new URL(req.url, "https://127.0.0.1");
-      if (!role || !localHost(req) || !url.pathname.startsWith(prefix)) return finish(403);
+      if (!role || !localHost(req)) return finish(403);
+      if (behavior.sourceHead && role === "source" && req.method === "GET") {
+        if (url.pathname === "/repos/studio-test/site") return finish(200, { id: 41, full_name: "studio-test/site" });
+        if (url.pathname === "/repos/studio-test/site/git/ref/heads/main") {
+          return finish(200, { ref: "refs/heads/main", object: { type: "commit", sha: await behavior.sourceHead() } });
+        }
+      }
+      if (!url.pathname.startsWith(prefix)) return finish(403);
       const path = url.pathname.slice(prefix.length);
       const method = req.method;
       const write = method !== "GET";
