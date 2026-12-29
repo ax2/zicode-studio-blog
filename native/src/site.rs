@@ -200,18 +200,21 @@ pub(super) fn list(root: &Path) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
+fn read_error(error: std::io::Error) -> &'static str {
+    if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) {
+        "blog_file_busy"
+    } else {
+        "blog_read_failed"
+    }
+}
+
 pub(super) fn read(path: &Path) -> Result<String, String> {
+    read_text(&fs::File::open(path).map_err(read_error)?)
+}
+
+fn read_text(file: &fs::File) -> Result<String, String> {
     let mut text = String::new();
-    let read_error = |error: std::io::Error| {
-        if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) {
-            "blog_file_busy"
-        } else {
-            "blog_read_failed"
-        }
-    };
-    fs::File::open(path)
-        .map_err(read_error)?
-        .take(MAX_BYTES + 1)
+    file.take(MAX_BYTES + 1)
         .read_to_string(&mut text)
         .map_err(read_error)?;
     if text.len() as u64 > MAX_BYTES {
@@ -235,6 +238,10 @@ fn write_error(error: &std::io::Error, denied: &str) -> String {
 }
 
 pub(super) fn replace(path: &Path, bytes: &[u8], exclusive: bool) -> Result<(), String> {
+    persist(stage(path, bytes)?, path, exclusive)
+}
+
+fn stage(path: &Path, bytes: &[u8]) -> Result<NamedTempFile, String> {
     let mut temp = NamedTempFile::new_in(path.parent().ok_or("blog_invalid_path")?)
         .map_err(|e| write_error(&e, "blog_folder_write_denied"))?;
     temp.write_all(bytes)
@@ -245,6 +252,10 @@ pub(super) fn replace(path: &Path, bytes: &[u8], exclusive: bool) -> Result<(), 
             .set_permissions(meta.permissions())
             .map_err(|e| write_error(&e, "blog_folder_write_denied"))?;
     }
+    Ok(temp)
+}
+
+fn persist(temp: NamedTempFile, path: &Path, exclusive: bool) -> Result<(), String> {
     if exclusive {
         temp.persist_noclobber(path)
     } else {
@@ -258,6 +269,36 @@ pub(super) fn replace(path: &Path, bytes: &[u8], exclusive: bool) -> Result<(), 
         }
     })?;
     Ok(())
+}
+
+// Flushing the staged file may outlast a sharing violation. Check the
+// original again after that wait, immediately before replacement.
+fn persist_edit(temp: NamedTempFile, path: &Path, expected: &str) -> Result<(), String> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_READ, FILE_SHARE_READ};
+        // Require replace access during the final read. A writer or a handle
+        // denying delete must cause a retry even if it closes during the read.
+        options
+            .access_mode(FILE_GENERIC_READ | DELETE)
+            .share_mode(FILE_SHARE_READ);
+    }
+    let original = options.open(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            "blog_replace_denied"
+        } else {
+            read_error(e)
+        }
+    })?;
+    if read_text(&original)? != expected {
+        return Err("blog_file_changed".into());
+    }
+    // Windows cannot replace the destination while our own handle is open.
+    drop(original);
+    persist(temp, path, false)
 }
 
 pub(super) fn save(
@@ -308,8 +349,11 @@ pub(super) fn save_in(
             {
                 return Err("blog_file_readonly".into());
             }
+            let temp = stage(&path, new.as_bytes())?;
+            let checked = layout.resolve(root, key, false)?;
+            return persist_edit(temp, &checked, old);
         }
-        replace(&path, new.as_bytes(), expected.is_none())
+        replace(&path, new.as_bytes(), true)
     };
     loop {
         match attempt() {
@@ -417,6 +461,21 @@ mod tests {
             pick_scaffolding(&format!("{after}run();"))
         );
     }
+    #[test]
+    fn changes_during_temp_file_flush_cancel_the_replace() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("post.md");
+        fs::write(&path, "old").unwrap();
+        let staged = stage(&path, b"editor").unwrap();
+        fs::write(&path, "external").unwrap();
+        assert_eq!(
+            persist_edit(staged, &path, "old").unwrap_err(),
+            "blog_file_changed"
+        );
+        assert_eq!(read(&path).unwrap(), "external");
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
     #[cfg(windows)]
     #[test]
     fn existing_article_handles_windows_sharing_and_readonly_without_losing_changes() {
