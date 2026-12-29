@@ -1,3 +1,4 @@
+import { checkEngine } from "./visual-engine.mjs";
 import { install } from "./studio-sdk.mjs";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -14,6 +15,7 @@ const paths = [
   "blog.css", "zh-CN.js",
 ].sort();
 const files = Object.fromEntries(paths.map(path => [path, read(path)]));
+await checkEngine();
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const artifact = JSON.stringify({ format: 1, id: "com.zicode.blog", version, sdk, revision, files }) + "\n";
 if (Buffer.byteLength(artifact) >= 8 * 1024 * 1024 || paths.length > 500)
