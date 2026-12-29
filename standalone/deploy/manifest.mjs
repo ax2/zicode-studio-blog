@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { checkFiles, digest, fail, limits, mediaType, MiB, resolveFile, safeName } from "../files.mjs";
+import { parallel } from "./parallel.mjs";
 import { inspectArticles } from "./articles.mjs";
 import { hiddenPaths } from "./article-scope.mjs";
 import { managedInput } from "../manage/delivery.mjs";
@@ -56,7 +57,7 @@ async function hashFile(file, size, signal, check, onMatch) {
   const hash = createHash("sha256");
   const decoder = check && new TextDecoder();
   let bytes = 0;
-  for await (const chunk of createReadStream(file, { signal })) {
+  for await (const chunk of createReadStream(file, { signal, highWaterMark: 256 * 1024 })) {
     bytes += chunk.length;
     if (bytes > size) fail("blog_publish_changed");
     hash.update(chunk);
@@ -72,45 +73,37 @@ async function hashFile(file, size, signal, check, onMatch) {
 export async function scanOutput(dir, ignore, signal, publicRoot, inspectText) {
   const files = [];
   let total = 0, visited = 0;
-  // Bound open streams and drain every in-flight read, including on cancellation.
-  const batch = [];
-  async function flush() {
-    const results = await Promise.allSettled(batch.splice(0).map(load => load()));
-    const failed = results.find(r => r.status === "rejected");
-    if (failed) throw failed.reason;
-  }
-  async function walk(directory, prefix) {
-    const root = await lstat(directory);
-    if (!root.isDirectory() || root.isSymbolicLink()) fail("blog_invalid_path");
-    for (const part of await readdir(directory)) {
-      signal?.throwIfAborted();
-      if (++visited > 100000) fail("blog_publish_too_large");
-      const path = prefix + part;
-      if (ignore?.(path)) continue;
-      const name = normalized(path);
-      const file = join(directory, part);
+  // Traverse one level at a time. A bounded pool overlaps metadata reads
+  // and hashing without making every group wait for its slowest file.
+  let level = [""];
+  while (level.length) {
+    const next = [];
+    await parallel(level, async (path, stop) => {
+      const file = join(dir, path);
       const info = await lstat(file);
-      if (info.isDirectory()) {
-        await walk(file, path + "/");
-        continue;
+      if (info.isDirectory() && !info.isSymbolicLink()) {
+        for (const part of await readdir(file)) {
+          if (++visited > 100000) fail("blog_publish_too_large");
+          const child = path ? path + "/" + part : part;
+          if (ignore?.(child)) continue;
+          normalized(child);
+          next.push(child);
+        }
+        return;
       }
-      if (!info.isFile()) fail("blog_invalid_path");
-      if (!mediaType(path) && ignore?.(path, true)) continue;
-      if (!mediaType(path) || reserved.test(name) || metadata.test(part)) fail("blog_invalid_path");
+      if (!path || !info.isFile()) fail("blog_invalid_path");
+      if (!mediaType(path) && ignore?.(path, true)) return;
+      if (!mediaType(path) || reserved.test(fold(path)) || metadata.test(posix.basename(path))) fail("blog_invalid_path");
       if (info.nlink !== 1) resolveFile(dir, path, publicRoot);
       total += info.size;
       if (info.size > limits.file || total > maxTotal || files.length >= maxFiles) fail("blog_publish_too_large");
       const entry = { path, bytes: info.size };
       files.push(entry);
-      batch.push(async () => {
-        entry.sha256 = await hashFile(file, info.size, signal,
-          inspectText?.check(path), () => inspectText.flag(path));
-      });
-      if (batch.length === 12) await flush();
-    }
+      entry.sha256 = await hashFile(file, info.size, stop,
+        inspectText?.check(path), () => inspectText.flag(path));
+    }, signal, Math.min(level.length, 12));
+    level = next;
   }
-  await walk(dir, "");
-  await flush();
   return files.sort((a, b) => fold(a.path) < fold(b.path) ? -1 : 1);
 }
 

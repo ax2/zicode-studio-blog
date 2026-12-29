@@ -116,8 +116,16 @@ impl Report {
                     }
                     for (n, line) in text.lines().enumerate() {
                         let location = || format!("{key}:{}", n + 1);
-                        if DYNAMIC.is_match(line) {
+                        // Every dynamic marker has one of these characters.
+                        // A file link also needs a literal extension separator.
+                        if line.contains(['{', '`', '<', '+']) && DYNAMIC.is_match(line) {
                             self.review.insert(location());
+                        }
+                        if self.review.len() > 10000 {
+                            return Err("blog_file_too_large".into());
+                        }
+                        if !line.contains('.') {
+                            continue;
                         }
                         for m in LINK.captures_iter(line) {
                             self.hits += 1;
@@ -128,9 +136,6 @@ impl Report {
                             if let Some(path) = resolve(&key, url, public) {
                                 self.uses.entry(path).or_default().insert(location());
                             }
-                        }
-                        if self.review.len() > 10000 {
-                            return Err("blog_file_too_large".into());
                         }
                     }
                 }

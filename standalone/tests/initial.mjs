@@ -3,7 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { digest, directory, jsonFile, writeNew } from "../files.mjs";
 import { listen } from "../http.mjs";
@@ -143,3 +143,15 @@ for (const [what, mutate] of [["block", { bytes: "Other site" }], ["range", { of
     assert.equal((await fetch(initial.server.url)).status, 503);
   });
 }
+
+test("receiver polling defaults to one minute and only accepts bounded whole seconds", async t => {
+  const { path } = await fixture(t);
+  const settings = jsonFile(dirname(path), "config.json");
+  const read = () => configuration(path, "receiver", undefined, true).pollSeconds;
+  assert.equal(read(), 60);
+  for (const pollSeconds of [10, 30, 60, 9, 61, 10.5, "15", null]) {
+    writeFileSync(path, JSON.stringify({ ...settings, pollSeconds }));
+    if ([10, 30, 60].includes(pollSeconds)) assert.equal(read(), pollSeconds);
+    else assert.throws(read, /blog_deploy_config/);
+  }
+});

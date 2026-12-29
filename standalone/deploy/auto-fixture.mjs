@@ -1,6 +1,7 @@
 // Local rehearsal only. The source is an isolated file-only replica and the
 // HTTPS relay, publisher keys and visitor origin belong to this one run.
-import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, realpathSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { builds } from "../builds.mjs";
@@ -61,7 +62,10 @@ export function autoFixture(root, replica, relay, build = buildSample) {
       const result = await deliverPush(config, event, data);
       last = commit;
       return { ...result, commit };
-    } finally { rmSync(job, { recursive: true, force: true, maxRetries: 5 }); }
+    } finally {
+      // Let the loopback receiver poll while the disposable checkout drains.
+      await rm(job, { recursive: true, force: true, maxRetries: 5 });
+    }
   }
   return {
     head, data,
