@@ -7,6 +7,7 @@ import { project } from "./worker.mjs";
 const { values } = parseArgs({ options: {
   port: { type: "string" }, "site-port": { type: "string" }, workspace: { type: "string" },
   site: { type: "string", multiple: true }, "github-site": { type: "string", multiple: true },
+  "auto-demo": { type: "boolean" },
   "choose-github-site": { type: "boolean" },
   delivery: { type: "string" }, "live-origin": { type: "string" },
   "settings-github": { type: "string" },
@@ -15,7 +16,7 @@ const { values } = parseArgs({ options: {
   strictPort: { type: "boolean" }, help: { type: "boolean" }, info: { type: "boolean" },
 } });
 if (values.help) {
-  console.log("bun run start [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout> | --choose-github-site] [--settings-github <id:owner/repo>] [--live-origin <https-origin>] [--delivery <publisher.json>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
+  console.log("bun run start [--auto-demo] [--port 5181] [--site-port 0] [--workspace .studio-blog] [--site <folder> ...] [--github-site <trusted HTTPS checkout> | --choose-github-site] [--settings-github <id:owner/repo>] [--live-origin <https-origin>] [--delivery <publisher.json>] [--astro <tools> | --astro-direct <tools>] [--hugo <hugo.exe>]");
   process.exit(0);
 }
 function port(value) {
@@ -30,6 +31,14 @@ const sitePort = port(values["site-port"] ?? 0);
 discover();
 if (values.info) {
   console.log({ project, home, editorPort, sitePort, node: process.version, target: process.env.CARGO_TARGET_DIR });
+  process.exit(0);
+}
+
+if (values["auto-demo"]) {
+  if (Object.keys(values).some(key => !["auto-demo", "dev"].includes(key)))
+    throw Error("The automatic delivery demo only accepts synthetic data.");
+  prepare();
+  await import("./deploy/auto-demo.mjs");
   process.exit(0);
 }
 

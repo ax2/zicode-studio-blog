@@ -7,7 +7,7 @@ export const output = join(project, ".cache/standalone");
 export const client = join(output, "client");
 export const renderer = join(output, "renderer/render.mjs");
 
-export async function bundle({ clientOnly = false, rendererOnly = false } = {}) {
+export async function bundle({ clientOnly = false, rendererOnly = false, clientDir = client } = {}) {
   const settings = { configFile: false, logLevel: "warn", publicDir: false };
   if (!clientOnly) {
     await build({
@@ -22,7 +22,7 @@ export async function bundle({ clientOnly = false, rendererOnly = false } = {}) 
     await build({
       ...settings, root: join(project, "standalone/ui"),
       resolve: { alias: { "@zicode/studio-sdk": join(project, "sdk/dev.ts") } },
-      build: { outDir: client, emptyOutDir: true },
+      build: { outDir: clientDir, emptyOutDir: true },
     });
   }
 }

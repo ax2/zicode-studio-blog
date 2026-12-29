@@ -99,6 +99,15 @@ test("the profile alone cannot request a login, redirect a credential, share a r
   }
   save({ credentials, sourceGuard: { ...sourceGuard, credentials: sourceCredential } });
   assert.equal(configuration(file, "publisher").authorProfile, undefined);
+  assert.throws(() => configuration(file, "automation"), /deploy_config/);
+  const auto = { role: "automation", credentials, sourceGuard: { ...sourceGuard, credentials: sourceCredential } };
+  save(auto);
+  assert.deepEqual(configuration(file, "automation").automation, { repository: "studio-test/site", repositoryId: 41 });
+  assert.throws(() => configuration(file, "publisher"), /deploy_config/);
+  for (const patch of [{ protectArticles: false }, { sourceGuard: undefined }, { repositoryId: 41 }, { offline: true }]) {
+    save({ ...auto, ...patch });
+    assert.throws(() => configuration(file, "automation"), /deploy_config/);
+  }
   save({ credentials, sourceGuard: { ...sourceGuard, credentials } });
   assert.throws(() => configuration(file, "publisher"), /deploy_config/);
 });
