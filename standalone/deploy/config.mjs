@@ -51,14 +51,22 @@ export function configuration(path, role, login, install = false) {
         !options.publicUrl || (options.provider ?? "github") !== "github" ||
         !Number.isSafeInteger(options.repositoryId) || options.repositoryId <= 0 ||
         !isAbsolute(options.credentials))) invalid();
-    if (options.role !== role || !["receiver", "publisher"].includes(role)) invalid();
+    if (options.role !== role || !["receiver", "publisher", "automation"].includes(role)) invalid();
     if ("offline" in options && (typeof options.offline !== "boolean" || role !== "publisher")) invalid();
+    const automation = role === "automation";
+    if (automation) {
+      if (login || install || options.offline || options.protectArticles !== true ||
+          (options.provider ?? "github") !== "github" || !Number.isSafeInteger(options.repositoryId) ||
+          options.repositoryId < 1 || !options.sourceGuard) invalid();
+      role = "publisher";
+    }
     const owner = login === undefined ? null : loginOwner(options, role);
     let shared;
     const { channel, exclude, region, endpoint } = options;
     if (typeof channel !== "string" || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(channel)) invalid();
     policy(exclude);
     const config = { channel, exclude };
+    if (automation) config.automation = { repository: options.sourceGuard.repository, repositoryId: options.sourceGuard.repositoryId };
     if (options.protectArticles !== undefined) {
       pageProtection(options.protectArticles);
       config.protectArticles = options.protectArticles;

@@ -116,10 +116,12 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
     return null;
   };
   let dir, files, source, publicRoot;
-  if (options.external === true && !options.buildId) {
+  const external = options.external === true && !options.buildId;
+  if (external) {
     dir = join(site.dir, framework === "astro" ? "dist" : "public");
     publicRoot = join(site.dir, framework === "astro" ? "public" : "static");
-    source = "external";
+    // Only the trusted push runner can bind an external build to its source commit.
+    source = site.pushSource ?? "external";
     files = await scanOutput(dir, (path, unsupported) => {
       const why = unsupported ? "unsupported" : reason(path);
       if (why) skipped[why]++;
@@ -144,7 +146,7 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
   validateManifest(manifest, channel, exclude);
   const raw = Buffer.from(JSON.stringify(manifest));
   if (raw.length > maxManifest) fail("blog_publish_too_large");
-  const { articles, input: articleInput } = await inspectArticles(site, list, files, dir, source === "external", signal);
-  const input = managedInput(site, source === "external", files, articleInput, reason);
+  const { articles, input: articleInput } = await inspectArticles(site, list, files, dir, external, signal);
+  const input = managedInput(site, external, files, articleInput, reason);
   return { dir, publicRoot, manifest, raw, id: digest(raw), skipped, flagged, articles, input };
 }

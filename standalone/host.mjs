@@ -1,3 +1,4 @@
+import { studioSettingsHandler } from "../sdk/standalone-settings-server.js";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { client } from "./bundle.mjs";
@@ -45,9 +46,7 @@ function profile(root, ids, site, value) {
   return { ok: true };
 }
 
-import { studioSettingsHandler } from "../sdk/standalone-settings-server.js";
-
-export async function host(options) {
+export async function host(options, clientDir = client) {
   const settings = studioSettingsHandler("blog");
   const app = await workspace(options);
   let pending = 0;
@@ -74,7 +73,7 @@ export async function host(options) {
     }
     if (!config && !api) {
       if (!["GET", "HEAD"].includes(req.method)) return res.writeHead(404).end();
-      return staticFile(req, res, client);
+      return staticFile(req, res, clientDir);
     }
     const getProfile = config && req.method === "GET";
     const post = req.method === "POST" && req.headers.origin === origin && req.headers["content-type"] === type;

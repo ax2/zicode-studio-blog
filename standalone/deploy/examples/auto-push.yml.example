@@ -1,0 +1,138 @@
+# Install in the protected SITE repository only after staging acceptance.
+name: Blog article delivery
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'astro-site/src/content/blog/**'
+      - 'astro-site/public/images/**'
+      - 'astro-site/public/heroes/**'
+      - 'astro-site/public/uploads/**'
+      - 'astro-site/public/blog/**'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Check one article push
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          node --input-type=module <<'JS'
+          import { execFileSync } from "node:child_process";
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+          if (git("show", "-s", "--format=%P", "HEAD").trim() !== process.env.BEFORE)
+            throw Error("Review merges or multiple commits manually");
+          const paths = git("diff", "--name-only", "--no-renames", "-z", "HEAD^", "HEAD").split("\0").filter(Boolean);
+          const article = /^astro-site\/src\/content\/blog\/.+\.mdx?$/;
+          const image = /^astro-site\/public\/(images|heroes|uploads|blog)\/.+\.(avif|webp|png|svg|gif|jpe?g)$/i;
+          if (!paths.length || paths.filter(p => article.test(p)).length > 1 ||
+              paths.some(p => !article.test(p) && !image.test(p)) ||
+              git("diff", "--name-only", "--no-renames", "--diff-filter=D", "HEAD^", "HEAD"))
+            throw Error("Use manual review for other changes or deletions");
+          JS
+      - name: Build without signing credentials
+        working-directory: astro-site
+        run: |
+          test ! -e dist
+          npm ci
+          npm run build
+          test -f dist/index.html
+          mkdir "$RUNNER_TEMP/pages"
+          mv dist "$RUNNER_TEMP/pages/dist"
+          if test -f .astro/studio-site-build.json; then
+            cp .astro/studio-site-build.json "$RUNNER_TEMP/pages/"
+          fi
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/pages/commit.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-${{ github.sha }}
+          path: ${{ runner.temp }}/pages/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+  deliver:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    environment: blog-staging
+    concurrency:
+      group: blog-staging-delivery
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ax2/zicode-studio-blog
+          ref: ${{ vars.BLOG_TOOL_SHA }}
+          path: sender
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Prepare trusted sender only
+        working-directory: sender
+        env:
+          TOOL_SHA: ${{ vars.BLOG_TOOL_SHA }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$TOOL_SHA"
+          bun install --frozen-lockfile --ignore-scripts
+          cargo build --locked --manifest-path native/Cargo.toml
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-${{ github.sha }}
+          path: transfer
+      - name: Materialize staging profile outside both checkouts
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+          RELAY_TOKEN: ${{ secrets.BLOG_RELAY_TOKEN }}
+          SIGNING_KEY: ${{ secrets.BLOG_SIGNING_KEY }}
+          AUTHOR_PUBLIC: ${{ vars.BLOG_AUTHOR_PUBLIC }}
+          RECEIVER_PUBLIC: ${{ vars.BLOG_RECEIVER_PUBLIC }}
+          RELAY: ${{ vars.BLOG_RELAY }}
+          RELAY_ID: ${{ vars.BLOG_RELAY_ID }}
+          SOURCE: ${{ vars.BLOG_SOURCE }}
+          SOURCE_ID: ${{ vars.BLOG_SOURCE_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import { mkdirSync, writeFileSync } from "node:fs";
+          import { join } from "node:path";
+          const env = process.env;
+          const dir = join(env.RUNNER_TEMP, "blog-signer");
+          mkdirSync(dir, { mode: 0o700 });
+          function file(name, value) {
+            const path = join(dir, name);
+            writeFileSync(path, value, { flag: "wx", mode: 0o600 });
+            return path;
+          }
+          const root = join(env.GITHUB_WORKSPACE, "source");
+          file("profile.json", JSON.stringify({
+            role: "automation", channel: "blog-staging", protectArticles: true,
+            sourceDir: join(root, "astro-site"), repository: env.RELAY, repositoryId: Number(env.RELAY_ID),
+            sourceGuard: { root, branch: "main", repository: env.SOURCE, repositoryId: Number(env.SOURCE_ID),
+              credentials: file("source.json", JSON.stringify({ token: env.SOURCE_TOKEN })) },
+            credentials: file("relay.json", JSON.stringify({ token: env.RELAY_TOKEN })),
+            signingKey: file("author.pem", env.SIGNING_KEY),
+            publishers: [file("author.pub", env.AUTHOR_PUBLIC)], receiver: file("receiver.pub", env.RECEIVER_PUBLIC)
+          }));
+          JS
+      - name: Verify source and site, sign and wait for server receipt
+        working-directory: sender
+        run: |
+          node standalone/deploy/auto.mjs "$RUNNER_TEMP/blog-signer/profile.json" \
+            "$RUNNER_TEMP/blog-signer/state" "$GITHUB_WORKSPACE/transfer"
