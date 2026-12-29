@@ -1,3 +1,4 @@
+import { showStudioSettings } from "../../sdk/standalone-settings";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "../../src";
@@ -143,6 +144,7 @@ function Settings({ model, locale }: { model: BlogWorkspace; locale(language: st
       <dl><dt>{l("站点目录", "Site folder")}</dt><dd><code>{site?.folder}</code></dd>
         <dt>{l("文章目录", "Collection")}</dt><dd><code>{site?.collection}</code></dd>
       </dl>
+      <button type="button" onClick={showStudioSettings}>{l("Studio 共享设置", "Studio settings")}</button>
       <label>{l("界面语言", "Language")}<select value={document.documentElement.lang} onChange={event => locale(event.target.value)}>
         <option value="zh-CN">简体中文</option><option value="en">English</option>
       </select></label>

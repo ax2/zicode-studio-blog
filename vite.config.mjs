@@ -1,11 +1,12 @@
 import { fileURLToPath } from "node:url";
+import { studioSettingsPlugin } from "./sdk/standalone-settings-server.js";
 import { defineConfig } from "vitest/config";
 import { nativeBridge } from "./dev/bridge.mjs";
 
 const privateFolders = ["**/.studio-blog/**", "**/.cache/**", "**/native/target/**"];
 
 export default defineConfig(({ mode }) => ({
-  plugins: mode === "native" ? [nativeBridge()] : [],
+  plugins: [studioSettingsPlugin("blog"), ...(mode === "native" ? [nativeBridge()] : [])],
   resolve: { alias: { "@zicode/studio-sdk": fileURLToPath(new URL("./sdk/dev.ts", import.meta.url)) } },
   optimizeDeps: { entries: ["index.html"] },
   server: {
@@ -14,7 +15,7 @@ export default defineConfig(({ mode }) => ({
     fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", ...privateFolders] },
     watch: { ignored: privateFolders },
   },
-  build: { sourcemap: true },
+  build: { target: "es2022", sourcemap: true },
   test: {
     // Never collect tests from a managed or linked blog's content tree.
     include: mode === "acceptance" ? ["scripts/acceptance/check.mjs"] :

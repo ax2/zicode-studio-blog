@@ -22,7 +22,7 @@ export async function bundle({ clientOnly = false, rendererOnly = false } = {}) 
     await build({
       ...settings, root: join(project, "standalone/ui"),
       resolve: { alias: { "@zicode/studio-sdk": join(project, "sdk/dev.ts") } },
-      build: { outDir: client, emptyOutDir: true },
+      build: { target: "es2022", outDir: client, emptyOutDir: true },
     });
   }
 }

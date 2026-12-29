@@ -3,5 +3,7 @@
   "sdk/index.ts": "core/index.ts",
   "sdk/markdownFormatting.ts": "shared/frontend/src/shared/markdownFormatting.ts",
   "sdk/markdownTextarea.ts": "shared/frontend/src/shared/markdownTextarea.ts",
-  "sdk/package.json": "core/package.json"
+  "sdk/package.json": "core/package.json",
+  "sdk/standalone-settings-server.js": "shared/public/standalone-settings-server.js",
+  "sdk/standalone-settings.ts": "shared/frontend/src/standalone-settings.ts"
 }
