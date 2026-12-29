@@ -173,6 +173,9 @@
   .spinner { display: block; width: 13px; height: 13px; border: 2px solid var(--accent); border-top-color: var(--green); border-radius: 50%; animation: blog-spin 1s linear infinite; }
   .bar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
   .preview-toggle[aria-pressed=true] { background: var(--tint); color: var(--green); }
+  .publish-current { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--rule); border-radius: 12px; overflow-wrap: anywhere; }
+  .publish-current > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  .publish-current > strong { font-size: 15px; }
   .article-publish {
     flex: none; max-height: 48cqh; overflow: auto; overflow-wrap: anywhere;
     padding: 14px clamp(12px, 3cqw, 28px); background: var(--tinted);

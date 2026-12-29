@@ -188,7 +188,7 @@ export function DesktopTools({ model, view, sceneId, isolated, media }: Props & 
   const publish = view.panel === "publish";
   const [visited, setVisited] = useState(false);
   useEffect(() => { if (publish) setVisited(true); }, [publish]);
-  return <ToolPage model={model} view={view} asset={media?.connected ? media.asset : undefined} folder={media?.folder}>
+  return <ToolPage model={model} view={view} isolated={isolated} asset={media?.connected ? media.asset : undefined} folder={media?.folder}>
     {view.panel === "settings" && <Settings model={model} isolated={isolated} sceneId={sceneId} />}
     {(publish || visited) && <div hidden={!publish}>
       <Publishing model={model} isolated={isolated} view={view} />

@@ -104,12 +104,19 @@ function aggregateCheck(routes, translations) {
       }
     }
   }
+  // Reject chunks with no possible route in one pass. Keep the original
+  // overlap and translation checks for matches and unusually large catalogs.
+  const prefixes = [...routes].flatMap(route => [route, encodeURI(route).toLowerCase()])
+    .map(route => route.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const candidate = prefixes.length < 32000 ? new RegExp(prefixes) : null;
   return path => {
     if (!/\.(?:html?|xml|atom|rss|json)$/i.test(path) && path.toLowerCase() !== "llms.txt") return;
     let tail = "";
     return text => {
       const carried = tail.endsWith("\\") ? tail.length - 1 : tail.length;
       const value = (tail + fold(text)).replaceAll("\\/", "/");
+      tail = value.slice(-overlap);
+      if (candidate && !candidate.test(value)) return false;
       for (const [needle, allowed] of needles) {
         // Only recheck matches crossing a chunk boundary. A previous match
         // retained in full might no longer have its locale prefix in tail.
@@ -121,7 +128,6 @@ function aggregateCheck(routes, translations) {
           index = value.indexOf(needle, index + 1);
         }
       }
-      tail = value.slice(-overlap);
       return false;
     };
   };

@@ -106,7 +106,7 @@ export async function scanOutput(dir, ignore, signal, publicRoot, inspectText) {
         entry.sha256 = await hashFile(file, info.size, signal,
           inspectText?.check(path), () => inspectText.flag(path));
       });
-      if (batch.length === 8) await flush();
+      if (batch.length === 12) await flush();
     }
   }
   await walk(dir, "");

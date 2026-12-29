@@ -91,7 +91,7 @@ export function PublishArticle({ model, view, isolated, close }: Props) {
         </>)}
     </>}
     <div>
-      <button className="text-btn" onClick={() => view.show("publish")}>{t("Site publishing")}</button>
+      {view.panel !== "publish" && <button className="text-btn" onClick={() => view.show("publish")}>{t("Site publishing")}</button>}
       {!isolated && site.gitAvailable && (error || blocked) &&
         <button className="text-btn" onClick={() => view.show("sync")}>{t("Open Version sync")}</button>}
       {!blocked && saveFirst && <button className="btn primary" disabled={disabled}
