@@ -610,6 +610,19 @@ test("parallel scans keep manifest ordering, detect late private links and drain
   assert.deepEqual(files, first.manifest.files);
 });
 
+test("the bounded scanner verifies empty files and rejects size changes after stat", async () => {
+  const root = mkdtempSync(join(scratch, "scan-"));
+  const file = join(root, "empty.txt");
+  writeFileSync(file, "");
+  assert.deepEqual(await scanOutput(root), [{ path: "empty.txt", bytes: 0, sha256: digest("") }]);
+  for (const value of ["longer", ""]) {
+    writeFileSync(file, "start");
+    await assert.rejects(scanOutput(root, undefined, undefined, undefined, {
+      check() { writeFileSync(file, value); },
+    }), /blog_publish_changed/);
+  }
+});
+
 test("a lost acknowledgement still prunes obsolete files and retries only the signed receipt", async t => {
   const { site, writer, origin, server, behavior } = await setup(t);
   const first = await submit(writer);
