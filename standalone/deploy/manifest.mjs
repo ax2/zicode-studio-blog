@@ -121,7 +121,7 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
     if (hidden(path, name)) return "hidden";
     return null;
   };
-  let dir, files, source, publicRoot;
+  let dir, files, source, publicRoot, pages;
   const external = options.external === true && !options.buildId;
   if (external) {
     dir = join(site.dir, framework === "astro" ? "dist" : "public");
@@ -133,6 +133,19 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
       if (why) skipped[why]++;
       return !!why;
     }, signal, publicRoot, { check, flag: path => flagged.push(path) });
+    if (site.pages) {
+      if (!site.pushSource || framework !== "astro") fail("blog_deploy_config");
+      pages = site.pages();
+      for (const { entry, data } of pages.values()) {
+        let why = reason(entry.path);
+        for (let slash = entry.path.indexOf("/"); !why && slash !== -1; slash = entry.path.indexOf("/", slash + 1))
+          why = reason(entry.path.slice(0, slash));
+        if (why) { skipped[why]++; continue; }
+        if (check(entry.path)?.(data.toString("utf8"))) flagged.push(entry.path);
+        files.push(entry);
+      }
+      files.sort((a, b) => fold(a.path) < fold(b.path) ? -1 : 1);
+    }
   } else if (options.buildId && !options.external) {
     const snapshot = await builds.snapshot(options.buildId);
     dir = snapshot.dir;
@@ -152,7 +165,7 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
   validateManifest(manifest, channel, exclude);
   const raw = Buffer.from(JSON.stringify(manifest));
   if (raw.length > maxManifest) fail("blog_publish_too_large");
-  const { articles, input: articleInput } = await inspectArticles(site, list, files, dir, external, signal);
+  const { articles, input: articleInput } = await inspectArticles(site, list, files, dir, external, signal, pages);
   const input = managedInput(site, external, files, articleInput, reason);
-  return { dir, publicRoot, manifest, raw, id: digest(raw), skipped, flagged, articles, input };
+  return { dir, publicRoot, pages, manifest, raw, id: digest(raw), skipped, flagged, articles, input };
 }

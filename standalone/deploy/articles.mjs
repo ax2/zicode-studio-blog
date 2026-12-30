@@ -47,7 +47,7 @@ export function privateArticleOutputs(list, path, item) {
 
 // Review information is local. Never put source names, titles or Git status in
 // a delivery manifest, receipt or log.
-export async function inspectArticles(site, list, files, output, external, signal) {
+export async function inspectArticles(site, list, files, output, external, signal, pages) {
   const emitted = new Set(files.map(f => f.path));
   const claims = new Map();
   const rows = [];
@@ -87,9 +87,12 @@ export async function inspectArticles(site, list, files, output, external, signa
     if (info.size > limits.file) fail("blog_publish_too_large");
     const body = digest(await readFile(file, { signal: stop }));
     evidence[index] = [row.path, body];
-    if (external && row.state === "included" && info.mtimeMs > (await lstat(resolveFile(output, row.output))).mtimeMs) {
-      row.state = "review";
-      row.reason = "stale";
+    if (external && row.state === "included") {
+      const built = pages?.get(row.output) ?? await lstat(resolveFile(output, row.output));
+      if (info.mtimeMs > built.mtimeMs) {
+        row.state = "review";
+        row.reason = "stale";
+      }
     }
   }, signal);
   for (const row of rows) counts[row.state]++;

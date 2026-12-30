@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { linkSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, linkSync, readdirSync, utimesSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { parse } from "yaml";
 import { digest, directory, writeNew } from "../files.mjs";
 import { git } from "../sync.mjs";
-import { scanOutput } from "../deploy/manifest.mjs";
-import { acceptPages, packPages, unpackPages } from "../deploy/runner-pages.mjs";
+import { stageArtifact } from "../deploy/auto-delivery.mjs";
+import { releaseSnapshot, scanOutput } from "../deploy/manifest.mjs";
+import { acceptPages, packPages, readPages, unpackPages } from "../deploy/runner-pages.mjs";
 import { buildPages, cacheKey, checkPush, checkWorker } from "../deploy/self-hosted.mjs";
 
 const parent = "a".repeat(40), sha = "b".repeat(40);
@@ -37,7 +38,7 @@ test("self-hosted jobs have independent clean checkouts, private caches and a pi
   assert.ok(steps.at(-3).env.BLOG_WORKER_SHA256);
   assert.match(steps.at(-3).run, /prepare/);
   assert.doesNotMatch(JSON.stringify(steps.slice(0, -2)), /secrets\./);
-  assert.match(steps.at(-2).run, /auto\.mjs/);
+  assert.match(steps.at(-2).run, /auto\.mjs[\s\S]+--runner/);
   assert.match(steps.at(-1).run, /accept/);
 });
 
@@ -145,4 +146,120 @@ test("only the provisioned worker with the pinned digest is eligible", t => {
   assert.throws(() => checkWorker(target, undefined));
   writeFileSync(join(target, path), "replaced");
   assert.throws(() => checkWorker(target, expected));
+});
+
+async function packedFixture(t) {
+  const root = scratch(t);
+  const build = directory(join(root, "build")), dir = directory(join(root, "site"));
+  const dist = directory(join(build, "dist")), cache = join(root, "cache");
+  const first = join(root, "first"), stage = join(root, "stage");
+  writeNew(dist, "index.html", "home");
+  writeNew(dist, "blog/secret/index.html", "not public");
+  writeNew(dist, "category/旧/index.html", "old");
+  writeNew(dist, "photo.png", "image");
+  for (let i = 0; i < 16; i++) writeNew(dist, "blog/post-" + i + "/index.html", "正文 " + i);
+  const original = await scanOutput(dist);
+  packPages(build, first, parent, original);
+  assert.equal(readdirSync(first).length, 3);
+  const then = new Date(Date.now() - 60000);
+  utimesSync(join(first, "html.deflate"), then, then);
+  await unpackPages(first, cache, stage, parent, null);
+  assert.throws(() => stageArtifact(dir, stage, parent));
+  const prior = stageArtifact(dir, stage, parent, true)();
+  acceptPages(dir, cache, stage, parent);
+  renameSync(join(dist, "category/旧"), join(dist, "category/新"));
+  writeNew(dist, "blog/new/index.html", "added");
+  writeFileSync(join(dist, "index.html"), "updated");
+  const files = await scanOutput(dist);
+  const artifact = join(root, "transfer"), next = join(root, "next");
+  assert.equal(packPages(build, artifact, sha, files, parent, original), 3);
+  assert.deepEqual(readdirSync(artifact).sort(), ["html.deflate", "pages.json"]);
+  return { dir, build, files, cache, next, prior, artifact, restore: () => unpackPages(artifact, cache, next, sha, parent) };
+}
+
+test("packed delta matches the full site, preserves freshness and applies the same visibility checks", async t => {
+  const { dir, build, next, prior, restore } = await packedFixture(t);
+  await restore();
+  const pages = stageArtifact(dir, next, sha, true);
+  const loaded = pages();
+  assert.equal(loaded.get("index.html").data.toString(), "updated");
+  assert.equal(loaded.get("category/新/index.html").data.toString(), "old");
+  assert.ok(!loaded.has("category/旧/index.html"));
+  const path = "blog/post-1/index.html";
+  assert.equal(loaded.get(path).mtimeMs, prior.get(path).mtimeMs);
+  assert.ok(loaded.get("index.html").mtimeMs > loaded.get(path).mtimeMs);
+  const list = { framework: "astro", collection: "src/content/blog", paths: ["post-1.md", "secret.md"],
+    catalog: { "post-1.md": {}, "secret.md": { draft: true } } };
+  const worker = { call: async msg => msg.action === "list" ? list : { used: {}, unused: [] } };
+  const snapshot = (dir, pages) => releaseSnapshot({ ...list, worker, dir, pages, pushSource: digest("push") },
+    { external: true }, { channel: "test", exclude: ["category/"] });
+  const full = await snapshot(build);
+  const result = await snapshot(dir, pages);
+  assert.equal(result.id, full.id);
+  assert.equal(result.input, full.input);
+  assert.ok(!result.manifest.files.some(f => /secret|category/.test(f.path)));
+  list.collectionGuard = true;
+  writeNew(dir, "src/content/blog/post-1.md", "new source");
+  assert.equal((await snapshot(dir, pages)).articles.rows[0].reason, "stale");
+  appendFileSync(join(next, "html.deflate"), "tampered after staging");
+  await assert.rejects(snapshot(dir, pages), /blog_publish_changed/);
+});
+
+test("packed pages reject missing, extra or corrupt bytes and stale parent metadata", async t => {
+  for (const damage of [
+    ({ artifact }) => writeFileSync(join(artifact, "html.deflate"), ""),
+    ({ artifact }) => {
+      const name = join(artifact, "pages.json");
+      const index = JSON.parse(readFileSync(name));
+      index.files.find(f => f.path === "index.html").sha256 = digest("wrong");
+      writeFileSync(name, JSON.stringify(index));
+    },
+    ({ artifact }) => appendFileSync(join(artifact, "html.deflate"), "extra"),
+    ({ cache }) => writeFileSync(join(cache, "html.deflate"), "bad parent"),
+    ({ cache }) => {
+      const name = join(cache, "html.json");
+      const data = JSON.parse(readFileSync(name));
+      writeFileSync(name, JSON.stringify({ ...data, sha }));
+    },
+  ]) {
+    const fixture = await packedFixture(t);
+    damage(fixture);
+    await assert.rejects(fixture.restore(), /blog_publish_changed/);
+  }
+});
+
+test("private links inside packed HTML still block publication", async t => {
+  const { build, dir, next, cache, files, restore } = await packedFixture(t);
+  await restore();
+  stageArtifact(dir, next, sha, true);
+  acceptPages(dir, cache, next, sha);
+  writeFileSync(join(build, "dist/index.html"), '<a href="/blog/secret/">draft</a>');
+  const transfer = join(build, "transfer"), staging = join(build, "stage");
+  const head = "c".repeat(40);
+  packPages(build, transfer, head, await scanOutput(join(build, "dist")), sha, files);
+  await unpackPages(transfer, cache, staging, head, sha);
+  assert.throws(() => readPages(staging, parent));
+  const pages = stageArtifact(dir, staging, head, true);
+  const list = { framework: "astro", collection: "src/content/blog", paths: ["secret.md"], catalog: { "secret.md": { draft: true } } };
+  const worker = { call: async msg => msg.action === "list" ? list : { used: {}, unused: [] } };
+  const result = await releaseSnapshot({ ...list, dir, pages, worker, pushSource: digest("push") },
+    { external: true }, { channel: "test" });
+  assert.deepEqual(result.flagged, ["index.html"]);
+});
+
+
+test("asset-only deltas keep the verified pages and their original timestamps", async t => {
+  const { build, dir, next, cache, files, restore } = await packedFixture(t);
+  await restore();
+  const prior = stageArtifact(dir, next, sha, true)();
+  acceptPages(dir, cache, next, sha);
+  writeFileSync(join(build, "dist/photo.png"), "new image");
+  const transfer = join(build, "transfer"), staging = join(build, "stage");
+  const head = "d".repeat(40);
+  assert.equal(packPages(build, transfer, head, await scanOutput(join(build, "dist")), sha, files), 1);
+  await unpackPages(transfer, cache, staging, head, sha);
+  assert.deepEqual(readPages(staging, head), prior);
+  assert.equal(readFileSync(join(staging, "dist/photo.png"), "utf8"), "new image");
+  renameSync(join(staging, "html.json"), join(staging, "missing"));
+  assert.throws(() => stageArtifact(dir, staging, head, true), /blog_publish_changed/);
 });

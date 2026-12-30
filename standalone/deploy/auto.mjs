@@ -5,16 +5,16 @@ import { deliverPush, pushIdentity, stageArtifact, waitForReceipt } from "./auto
 import { setTimeout as delay } from "node:timers/promises";
 
 async function main() {
-  const [, , profile, state, artifact] = process.argv;
-  if (process.argv.length !== 5 || ![profile, state, artifact].every(isAbsolute)) fail("blog_deploy_config");
+  const [, , profile, state, artifact, mode] = process.argv;
+  if ((process.argv.length !== 5 && (process.argv.length !== 6 || mode !== "--runner")) || ![profile, state, artifact].every(isAbsolute)) fail("blog_deploy_config");
   const config = configuration(profile, "automation");
   pushIdentity(config, process.env);
-  stageArtifact(config.sourceDir, artifact, process.env.GITHUB_SHA);
+  const pages = stageArtifact(config.sourceDir, artifact, process.env.GITHUB_SHA, mode === "--runner");
   const data = directory(state);
   const signal = AbortSignal.timeout(15 * 60 * 1000);
   let submitted;
   while (!submitted) {
-    try { submitted = await deliverPush(config, process.env, data); }
+    try { submitted = await deliverPush(config, process.env, data, pages); }
     catch (error) {
       if (error.message !== "blog_deploy_pending") throw error;
       await delay(15000, undefined, { signal });

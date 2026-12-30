@@ -205,7 +205,8 @@ export function publisher(site, config) {
     progress.total = rollbackId ? 0 : pending.length;
     progress.completed = 0;
     const load = async (file, stop = signal) => {
-      const data = await readFile(resolveFile(snapshot.dir, file.path, snapshot.publicRoot), { signal: stop });
+      const data = snapshot.pages?.get(file.path)?.data ??
+        await readFile(resolveFile(snapshot.dir, file.path, snapshot.publicRoot), { signal: stop });
       if (data.length !== file.bytes || digest(data) !== file.sha256) fail("blog_publish_changed");
       return data;
     };
