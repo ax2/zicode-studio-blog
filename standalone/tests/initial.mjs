@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { brotliCompressSync } from "node:zlib";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
@@ -39,9 +40,10 @@ async function fixture(t, mutate = {}) {
   const id = digest(release), stage = directory(root + ".install-" + id);
   writeNew(stage, "channel.json", mutate.instruction || release);
   writeNew(stage, "version-" + version + ".json", JSON.stringify({
-    format: 1, manifest, parts: [[[block, mutate.offset || 0, data.length]]],
+    format: mutate.compressed ? 2 : 1, manifest,
+    parts: [[[block, mutate.offset || 0, data.length, ...(mutate.compressed ? [data.length] : [])]]],
   }));
-  writeNew(stage, "block-" + block, mutate.bytes || data);
+  writeNew(stage, "block-" + block, mutate.bytes || (mutate.compressed ? brotliCompressSync(data) : data));
   let server;
   const web = await listen(createServer(tls, async (_, res) => {
     const reply = await fetch(server.url);
@@ -132,7 +134,11 @@ test("initial installation rejects changed commands before reading any candidate
   assert.equal((await fetch(initial.server.url)).status, 503);
 });
 
-for (const [what, mutate] of [["block", { bytes: "Other site" }], ["range", { offset: 1 }], ["public path", { page: "stale" }]]) {
+for (const [what, mutate] of [
+  ["block", { bytes: "Other site" }], ["range", { offset: 1 }], ["public path", { page: "stale" }],
+  ["compressed range", { compressed: true, offset: 1 }],
+  ["compressed digest", { compressed: true, bytes: brotliCompressSync(Buffer.from("Other site")) }],
+]) {
   test("failed initial " + what + " validation leaves the original web root in control", async t => {
     const { root, start } = await fixture(t, mutate);
     const initial = await start();
@@ -165,4 +171,19 @@ test("receiver profile enables standby only for an explicit boolean", async t =>
   assert.equal(read(), true);
   writeFileSync(path, JSON.stringify({ ...profile, reuseStaging: "false" }));
   assert.throws(read, /blog_deploy_config/);
+});
+
+test("a pinned import reads compressed blocks and rejects excess expansion and trailing bytes", async t => {
+  const good = await fixture(t, { compressed: true });
+  const install = await good.start();
+  assert.equal((await install.poll()).state, "verified");
+  assert.equal(await (await fetch(install.server.url)).text(), "First site");
+  const encoded = brotliCompressSync(Buffer.from("First site"));
+  for (const bytes of [encoded.subarray(0, -1), Buffer.concat([encoded, Buffer.from("extra")]),
+    brotliCompressSync(Buffer.from("First site!")), brotliCompressSync(Buffer.from("short"))]) {
+    const bad = await fixture(t, { compressed: true, bytes });
+    const result = await (await bad.start()).poll();
+    assert.equal(result.state, "rejected");
+    assert.equal(jsonFile(bad.root, "state.json").current, null);
+  }
 });

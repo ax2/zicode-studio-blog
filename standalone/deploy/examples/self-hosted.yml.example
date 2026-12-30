@@ -85,6 +85,7 @@ jobs:
         env:
           SOURCE_TOKEN: ${{ github.token }}
           RELAY_TOKEN: ${{ secrets.BLOG_RELAY_TOKEN }}
+          COMPRESS_BLOCKS: ${{ vars.BLOG_COMPRESS_BLOCKS }}
           SIGNING_KEY: ${{ secrets.BLOG_SIGNING_KEY }}
           AUTHOR_PUBLIC: ${{ vars.BLOG_AUTHOR_PUBLIC }}
           RECEIVER_PUBLIC: ${{ vars.BLOG_RECEIVER_PUBLIC }}
@@ -110,6 +111,7 @@ jobs:
           const root = env.GITHUB_WORKSPACE;
           file("profile.json", JSON.stringify({
             role: "automation", channel: "blog-staging", protectArticles: true,
+            compressBlocks: env.COMPRESS_BLOCKS === "true",
             sourceDir: join(root, "astro-site"), repository: env.RELAY, repositoryId: Number(env.RELAY_ID),
             sourceGuard: { root, branch: "main", repository: env.SOURCE, repositoryId: Number(env.SOURCE_ID),
               credentials: file("source.json", JSON.stringify({ token: env.SOURCE_TOKEN })) },

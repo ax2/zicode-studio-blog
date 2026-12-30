@@ -54,6 +54,7 @@ export function configuration(path, role, login, install = false) {
     if (options.role !== role || !["receiver", "publisher", "automation"].includes(role)) invalid();
     if ("offline" in options && (typeof options.offline !== "boolean" || role !== "publisher")) invalid();
     const automation = role === "automation";
+    if ("compressBlocks" in options && (!automation || typeof options.compressBlocks !== "boolean")) invalid();
     if (automation) {
       if (login || install || options.offline || options.protectArticles !== true ||
           (options.provider ?? "github") !== "github" || !Number.isSafeInteger(options.repositoryId) ||
@@ -138,7 +139,8 @@ export function configuration(path, role, login, install = false) {
         githubRepository(repository);
         return { ...config, signingKey, publishers, receiver, credentialPath: options.credentials };
       }
-      const store = githubStorage({ channel, role, repository, repositoryId, credentials, exclude });
+      const store = githubStorage({ channel, role, repository, repositoryId, credentials, exclude,
+        compressBlocks: options.compressBlocks });
       if (owner) {
         const keys = [identity, receiver, ...publishers].map(key => key.export({ type: "spki", format: "pem" }));
         config.authorProfile = fingerprint([digest(profile), config.sourceGuard.root, config.sourceDir, keys]);

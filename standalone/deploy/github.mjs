@@ -1,4 +1,5 @@
 import { digest, fail, MiB } from "../files.mjs";
+import { compress, decompress } from "./compression.mjs";
 import { githubApi, githubReceipts, githubRepository, parseJson } from "./github-api.mjs";
 import { isDigest, validateManifest } from "./manifest.mjs";
 
@@ -16,13 +17,20 @@ const json = value => Buffer.from(JSON.stringify(value));
 // Do not issue a GitHub mutation per asset. Coalesce adjacent bytes into
 // bounded, opaque Git blobs. No ZIP, archive extraction, source Git clone or
 // working tree. SHA-256 in the approved manifest authenticates the final bytes.
-async function pack(pending, load, completed, upload, signal) {
+async function pack(pending, load, completed, upload, signal, compressBlocks) {
   const parts = new Map();
   let chunks = [], queue = [], size = 0;
   async function flush() {
     if (!size) return;
-    const sha = await upload(Buffer.concat(chunks, size));
-    for (const [key, offset, length] of queue) parts.get(key).push([sha, offset, length]);
+    const raw = Buffer.concat(chunks, size);
+    const encoded = compressBlocks && size >= 4096 ? compress(raw) : null;
+    const compact = encoded && encoded.length < size * 0.9;
+    const sha = await upload(compact ? encoded : raw);
+    for (const [key, offset, length] of queue) {
+      const range = [sha, offset, length];
+      if (compact) range.push(size);
+      parts.get(key).push(range);
+    }
     chunks = [];
     queue = [];
     size = 0;
@@ -49,7 +57,7 @@ async function pack(pending, load, completed, upload, signal) {
 export function decodeIndex(config, raw, id, contains) {
   const record = parseJson(raw);
   const bytes = json(record.manifest);
-  if (record.format !== 1 || digest(bytes) !== id || !Array.isArray(record.parts)) invalid();
+  if (![1, 2].includes(record.format) || digest(bytes) !== id || !Array.isArray(record.parts)) invalid();
   validateManifest(record.manifest, config.channel, config.exclude);
   if (record.parts.length !== record.manifest.files.length) invalid();
   const parts = new Map();
@@ -58,10 +66,13 @@ export function decodeIndex(config, raw, id, contains) {
     if (!Array.isArray(ranges) || ranges.length > 10) invalid();
     let length = 0;
     for (const range of ranges) {
-      if (!Array.isArray(range) || range.length !== 3) invalid();
-      const [key, start, size] = range;
+      // v2 can reuse v1 blocks. A fourth field declares the exact
+      // uncompressed block length. Offsets always refer to plain bytes.
+      if (!Array.isArray(range) || (range.length !== 3 && !(record.format === 2 && range.length === 4))) invalid();
+      const [key, start, size, expanded = blockSize] = range;
+      if (!Number.isSafeInteger(expanded) || expanded < 1 || expanded > blockSize) invalid();
       if (!contains(oid(key)) || !Number.isSafeInteger(start) || start < 0 ||
-          !Number.isSafeInteger(size) || size <= 0 || start + size > blockSize) invalid();
+          !Number.isSafeInteger(size) || size <= 0 || start + size > expanded) invalid();
       length += size;
     }
     if (length !== file.bytes) invalid();
@@ -76,17 +87,23 @@ export function blockReader(blocks, part, blob) {
     if (!ranges) invalid();
     const result = [];
     let length = 0;
-    for (const [sha, offset, size] of ranges) {
+    for (const [sha, offset, size, expanded] of ranges) {
       length += size;
       if (length > max) invalid();
-      if (!blocks.has(sha)) {
+      const cacheKey = expanded ? sha + ":" + expanded : sha;
+      if (!blocks.has(cacheKey)) {
         // Share downloads across the receiver's workers. Do not cache failed requests.
         if (blocks.size >= 3) blocks.delete(blocks.keys().next().value);
-        const promise = blob(sha, blockSize, signal);
-        blocks.set(sha, promise);
-        promise.catch(() => { if (blocks.get(sha) === promise) blocks.delete(sha); });
+        const promise = blob(sha, blockSize, signal).then(raw => {
+          if (!expanded) return raw;
+          const bytes = decompress(raw, expanded, "blog_deploy_invalid");
+          if (bytes.length !== expanded) invalid();
+          return bytes;
+        });
+        blocks.set(cacheKey, promise);
+        promise.catch(() => { if (blocks.get(cacheKey) === promise) blocks.delete(cacheKey); });
       }
-      const bytes = await blocks.get(sha);
+      const bytes = await blocks.get(cacheKey);
       if (offset + size > bytes.length) invalid();
       result.push(bytes.subarray(offset, offset + size));
     }
@@ -192,14 +209,16 @@ export function githubStorage(config, transport) {
     }
     if (!entries.has(versionName(target))) {
       const reused = head?.versions.get(base.current)?.parts;
-      const changed = await pack(pending, load, completed, bytes => upload(bytes, signal), signal);
+      const changed = await pack(pending, load, completed, bytes => upload(bytes, signal), signal,
+        config.compressBlocks === true && !!base.current);
       const parts = manifest.files.map(entry => {
         const ranges = reused?.get(entry.sha256) ?? changed.get(entry.sha256);
         if (!ranges) invalid();
         include(ranges);
         return ranges;
       });
-      const record = json({ format: 1, manifest, parts });
+      const format = parts.some(ranges => ranges.some(range => range.length === 4)) ? 2 : 1;
+      const record = json({ format, manifest, parts });
       if (record.length > maxIndex) fail("blog_deploy_too_large");
       // Git trees can create small UTF-8 blobs inline. Keep large indexes
       // on the binary upload path to bound the JSON tree request.

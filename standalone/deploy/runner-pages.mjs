@@ -2,6 +2,7 @@
 import { constants, existsSync, lstatSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, rename, unlink } from "node:fs/promises";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { compress, decompress } from "./compression.mjs";
 import { parallel } from "./parallel.mjs";
 import { dirname, join } from "node:path";
 import { bytes, checkedBytes, digest, fail, fingerprint, resolveFile, writeNew } from "../files.mjs";
@@ -27,19 +28,24 @@ function encode(chunks) {
   return deflateRawSync(Buffer.concat(chunks), { level: 1 });
 }
 
-function stream(root) {
-  const file = resolveFile(root, "html.deflate");
+// Keep the signer's local cache and legacy format 2 readable.
+function inflate(compressed) {
+  try {
+    const { buffer, engine } = inflateRawSync(compressed, { info: true, maxOutputLength: maxPages });
+    if (engine.bytesWritten === compressed.length) return buffer;
+  } catch { /* Invalid compressed stream. */ }
+  changed();
+}
+
+function stream(root, brotli = false) {
+  const name = brotli ? "html.br" : "html.deflate";
+  const file = resolveFile(root, name);
   const info = lstatSync(file);
   // Allow a small overhead for incompressible input. Reject truncated
   // streams, trailing data and expansion beyond the page budget.
   if (info.size > maxPages + 1024 * 1024) changed();
-  const compressed = bytes(root, "html.deflate");
-  let body;
-  try {
-    const { buffer, engine } = inflateRawSync(compressed, { info: true, maxOutputLength: maxPages });
-    if (engine.bytesWritten !== compressed.length) changed();
-    body = buffer;
-  } catch { changed(); }
+  const compressed = bytes(root, name);
+  const body = brotli ? decompress(compressed, maxPages, "blog_publish_changed") : inflate(compressed);
   let offset = 0;
   return {
     take(entry, mtimeMs = info.mtimeMs) {
@@ -70,9 +76,9 @@ export function readPages(root, sha) {
   return pages;
 }
 
-function restorePages(artifact, cache, staging, sha, parent, files) {
+function restorePages(artifact, cache, staging, sha, parent, files, brotli) {
   const old = parent ? readPages(cache, parent) : new Map();
-  const source = stream(artifact);
+  const source = stream(artifact, brotli);
   const pages = files.map(file => {
     const previous = old.get(file.path);
     if (previous?.entry.sha256 !== file.sha256) return source.take(file);
@@ -109,8 +115,8 @@ export function packPages(pages, artifact, sha, files, parent = null, previous =
     writeNew(artifact, file.sha256, checkedBytes(join(pages, "dist"), file));
     sent.add(file.sha256);
   }
-  if (packed) writeNew(artifact, "html.deflate", encode(chunks));
-  const index = Buffer.from(JSON.stringify({ format: packed ? 2 : 1, sha, parent, files }));
+  if (packed) writeNew(artifact, "html.br", compress(Buffer.concat(chunks)));
+  const index = Buffer.from(JSON.stringify({ format: packed ? 3 : 1, sha, parent, files }));
   if (index.length > maxManifest) fail("blog_publish_too_large");
   writeNew(artifact, "pages.json", index);
   return sent.size + chunks.length;
@@ -123,7 +129,7 @@ export async function unpackPages(artifact, cache, staging, sha, before) {
   if (raw.length > maxManifest) changed();
   const index = JSON.parse(raw);
   const { parent, files } = index;
-  const packed = index.format === 2;
+  const packed = index.format === 2 || index.format === 3;
   if ((!packed && index.format !== 1) || !commit.test(sha) || index.sha !== sha ||
       (parent !== null && (!commit.test(before) || parent !== before))) changed();
   validate(files);
@@ -144,7 +150,7 @@ export async function unpackPages(artifact, cache, staging, sha, before) {
       else await unlink(resolveFile(dist, file.path));
     }, undefined, 12);
   } else mkdirSync(dist);
-  if (packed) restorePages(artifact, cache, staging, sha, parent, files.filter(html));
+  if (packed) restorePages(artifact, cache, staging, sha, parent, files.filter(html), index.format === 3);
   // Consume each downloaded blob once. The final scan checks every
   // destination, including duplicates, before any credential is loaded.
   const destinations = new Map();
