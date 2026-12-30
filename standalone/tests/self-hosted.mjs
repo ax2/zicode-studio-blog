@@ -148,7 +148,8 @@ test("cold warm-up isolates its output and a failed warm-up never seeds the cach
       directory(join(dir, ".astro"));
       const dist = directory(join(dir, "dist"));
       writeNew(dist, "index.html", "full");
-      writeNew(dist, "search-index.json", "[]");
+      writeNew(dist, "search-index.json", JSON.stringify([{ slug: "new" }, { slug: "middle" }, { slug: "old" }]));
+      writeNew(dist, "blog/middle/index.html", "full article");
       writeNew(dist, "_astro/BlogPost.astro_astro_type_script_index_0_lang.a.js",
         'import("./mermaid.core.b.js");import("./preload-helper.c.js")');
       for (const name of ["mermaid.core.b.js", "preload-helper.c.js"]) writeNew(dist, "_astro/" + name, "code");
@@ -156,7 +157,7 @@ test("cold warm-up isolates its output and a failed warm-up never seeds the cach
     let warmed = 0;
     await buildPages({ root, dir, cache, tmp, sha, before: parent }, npm, async (cwd, slug) => {
       warmed++;
-      assert.equal(slug, "");
+      assert.equal(slug, "middle");
       writeNew(cwd, "dist-inc/index.html", "warm");
       if (fail) throw Error("incomplete");
       writeFileSync(join(directory(join(cwd, "node_modules/.astro")), "data-store.json"), "primed");

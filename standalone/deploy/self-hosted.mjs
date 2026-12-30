@@ -79,13 +79,18 @@ export async function buildPages({ root, dir, cache, tmp, sha, before },
     delta ? JSON.parse(bytes(previous, "files.json")) : []);
   // Astro keys its content store on build configuration, including outDir.
   // Prime the incremental configuration once after packing the full output.
-  // Render listings only, without guessing which article will change next.
+  // Exercise both listings and article rendering. Choose a sample from
+  // the parent catalog alone, independent of the next push.
   if (!result && files.some(file => file.path === "search-index.json")) {
     const dist = join(cache, "dist");
     try {
       const entry = diagramEntry(dist, files);
       if (entry) {
-        await render(dir, "", env, { root: dist, ...entry });
+        const rows = JSON.parse(bytes(dist, "search-index.json"));
+        const slug = rows[Math.floor(rows.length / 2)]?.slug;
+        if (typeof slug !== "string" || !/^[a-z0-9-]+$/.test(slug) ||
+            !files.some(file => file.path === "blog/" + slug + "/index.html")) invalid();
+        await render(dir, slug, env, { root: dist, ...entry });
         renameSync(join(dir, "dist-inc"), join(tmp, "warm-output"));
       }
     } catch {
