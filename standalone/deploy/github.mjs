@@ -201,7 +201,10 @@ export function githubStorage(config, transport) {
       });
       const record = json({ format: 1, manifest, parts });
       if (record.length > maxIndex) fail("blog_deploy_too_large");
-      entries.set(versionName(target), await upload(record, signal));
+      // Git trees can create small UTF-8 blobs inline. Keep large indexes
+      // on the binary upload path to bound the JSON tree request.
+      entries.set(versionName(target), record.length <= MiB
+        ? { content: record.toString("utf8") } : await upload(record, signal));
     }
     return entries;
   }
@@ -210,8 +213,12 @@ export function githubStorage(config, transport) {
     if (role !== "publisher" || !entries) fail("blog_deploy_config");
     if (tip?.sha !== parent) fail("blog_publish_changed");
     await privateRepo(signal);
-    entries.set("channel.json", await upload(body, signal));
-    const tree = Array.from(entries, ([path, sha]) => ({ path, mode: "100644", type: "blob", sha }));
+    // The signed envelope is JSON. Commit it alongside the new index
+    // without two separate mutations. The ref update stays last.
+    entries.set("channel.json", { content: body.toString("utf8") });
+    const tree = Array.from(entries, ([path, value]) => ({
+      path, mode: "100644", type: "blob", ...(typeof value === "string" ? { sha: value } : value),
+    }));
     const created = await api("/git/trees", signal, { method: "POST", data: { tree } });
     const commit = await api("/git/commits", signal, { method: "POST", data: {
       message: "Studio Blog " + channel + " " + digest(body).slice(0, 12),

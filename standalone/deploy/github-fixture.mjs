@@ -92,7 +92,12 @@ export async function githubFixture(root, tls = localCertificate(root), channel 
         return finish(200, { sha: id, tree: { sha: sha(["rev-parse", id + "^{tree}"]) } });
       }
       if (path === "/git/trees" && method === "POST") {
-        const entries = data.tree.map(item => item.mode + " " + item.type + " " + item.sha + "\t" + item.path + "\n");
+        const entries = data.tree.map(item => {
+          if (("sha" in item) === ("content" in item)) throw Error("Expected a blob ID or inline text");
+          const id = item.sha ?? sha(["hash-object", "-w", "--stdin"], Buffer.from(item.content));
+          return item.mode + " " + item.type + " " + id + "\t" + item.path + "\n";
+        });
+        calls.at(-1).inline = data.tree.filter(item => "content" in item).map(item => item.path);
         return finish(201, { sha: sha(["mktree"], entries.join("")) });
       }
       if (path === "/git/commits" && method === "POST") {
