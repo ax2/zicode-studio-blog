@@ -1,6 +1,7 @@
 import { readFileSync, lstatSync } from "node:fs";
 import { readStudioSettings } from "../sdk/standalone-settings-server.js";
 import { fail, fingerprint, MiB } from "./files.mjs";
+import { studioArt } from "./studio-art.mjs";
 import { checkImage } from "./worker.mjs";
 
 // The Studio snapshot is a public reference only. No inference credentials
@@ -10,6 +11,7 @@ export async function imageModel(message, env = process.env) {
   const shared = snapshot.status === "shared" && snapshot.effective;
   const model = env.ZICODE_BLOG_IMAGE_MODEL || shared?.modelId;
   const url = env.ZICODE_BLOG_IMAGE_URL;
+  if (!url && shared) return studioArt(message, snapshot, env.ZICODE_STUDIO_SETTINGS_ROOT);
   if (!url || !model) {
     if (message.action !== "imageModel") fail("blog_image_unavailable");
     return { label: model ?? "", ready: false };
@@ -32,8 +34,9 @@ export async function imageModel(message, env = process.env) {
       if (!info.isFile() || info.nlink !== 1 || info.size > 8192) fail("blog_image_invalid");
       headers.Authorization = "Bearer " + readFileSync(key, "utf8").trim();
     }
+    const timeout = AbortSignal.timeout(120000);
     const result = await fetch(endpoint, {
-      method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(120000),
+      method: "POST", headers, redirect: "error", signal: message.signal ? AbortSignal.any([timeout, message.signal]) : timeout,
       body: JSON.stringify(vector ? { model, messages: [{ role: "user", content: message.text }] }
         : { model, prompt: message.text, n: 1 }),
     });

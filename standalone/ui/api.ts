@@ -79,9 +79,10 @@ export function explain(error: unknown) {
 
 let selected: string | undefined;
 export async function invoke<T>(message: Action): Promise<T> {
-  const request = message.site || !selected ? message : { ...message, site: selected };
+  const { signal, ...payload } = message;
+  const request = message.site || !selected ? payload : { ...payload, site: selected };
   const response = await fetch("/__studio/blog", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
+    method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify(request),
   });
   if (response.status === 413) throw Error("blog_file_too_large");
   if (!response.ok) throw Error(l("本地服务暂时不可用。", "The local service is unavailable."));

@@ -7,6 +7,7 @@ export type Target = "cover" | "body";
 export type ArtModel = {
   label: string;
   vector?: boolean;
+  desktop?: boolean;
   generate?: (prompt: string, signal: AbortSignal) => Promise<string>;
 };
 
@@ -87,11 +88,11 @@ export async function artModel(model: BlogWorkspace, models?: StudioModels): Pro
   }
   if (!model.site?.standalone) return { label: "" };
   const scope = { site: model.root, collection: model.site.collection };
-  const info = await model.invoke<{ label: string; ready: boolean; vector?: boolean; revision: string }>({ action: "imageModel", ...scope });
+  const info = await model.invoke<{ label: string; ready: boolean; desktop?: boolean; vector?: boolean; revision: string }>({ action: "imageModel", ...scope });
   if (!info.ready) return { label: info.label };
-  return { label: info.label, vector: info.vector, async generate(prompt, signal) {
+  return { label: info.label, desktop: info.desktop, vector: info.vector, async generate(prompt, signal) {
     const data = await model.invoke<string>({ action: "generateImage", ...scope, approved: true,
-      confirmationId: info.revision, text: prompt });
+      confirmationId: info.revision, text: prompt, signal });
     signal.throwIfAborted();
     if (info.vector) return rasterize(data);
     if (!/^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/.test(data)) throw Error("invalid");
