@@ -119,6 +119,6 @@ jobs:
           }));
           JS
           node standalone/deploy/auto.mjs "$RUNNER_TEMP/blog-signer/profile.json" \
-            "$RUNNER_TEMP/blog-signer/state" "$RUNNER_TEMP/staging"
+            "$RUNNER_TEMP/blog-signer/state" "$RUNNER_TEMP/staging" --runner
       - name: Keep only the verified baseline
         run: node "$BLOG_TOOLS/standalone/deploy/self-hosted.mjs" accept

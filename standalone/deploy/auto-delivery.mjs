@@ -7,6 +7,7 @@ import { bytes, fail, fingerprint } from "../files.mjs";
 import { git } from "../sync.mjs";
 import { fileWorker } from "../worker.mjs";
 import { publisher } from "./publisher.mjs";
+import { readPages } from "./runner-pages.mjs";
 import { readManifest } from "./protocol.mjs";
 
 const changed = () => fail("blog_publish_changed");
@@ -24,17 +25,20 @@ export function pushIdentity(config, event) {
 
 // Both checkout and artifact are fresh, separate job directories. Never
 // overlay another build or use a stale output already present in the checkout.
-export function stageArtifact(dir, artifact, commit) {
+export function stageArtifact(dir, artifact, commit, runner = false) {
   const output = join(artifact, "dist");
   const stamp = "studio-site-build.json";
   if (!lstatSync(artifact).isDirectory() || !lstatSync(output).isDirectory() ||
       bytes(artifact, "commit.txt").toString().trim() !== commit || existsSync(join(dir, "dist"))) changed();
+  const packed = existsSync(join(artifact, "html.json"));
+  if (packed !== existsSync(join(artifact, "html.deflate")) || (packed && !runner)) changed();
   if (existsSync(join(artifact, stamp))) {
     if (bytes(artifact, stamp).length > 8 * 1024 * 1024) changed();
     mkdirSync(join(dir, ".astro"));
     renameSync(join(artifact, stamp), join(dir, ".astro", stamp));
   }
   renameSync(output, join(dir, "dist"));
+  if (packed) return () => readPages(artifact, commit);
 }
 
 async function checkHead(config, commit, signal) {
@@ -53,7 +57,7 @@ async function previous(config, status, identity, signal) {
   if (status.state === "pending") fail("blog_deploy_pending");
 }
 
-export async function deliverPush(config, event, data) {
+export async function deliverPush(config, event, data, pages) {
   const pushSource = pushIdentity(config, event);
   const commit = event.GITHUB_SHA;
   const signal = AbortSignal.timeout(120000);
@@ -69,7 +73,7 @@ export async function deliverPush(config, event, data) {
     // A tracked output tree must never be mistaken for this run's artifact.
     const path = relative(root, output).split(sep).join("/");
     if (await git(root, ["ls-files", "--", path], { signal })) changed();
-    writer = publisher({ dir, worker, framework, collection, data, pushSource }, config);
+    writer = publisher({ dir, worker, framework, collection, data, pushSource, pages }, config);
     const base = await writer.status();
     const existing = await previous(config, base, pushSource, signal);
     if (existing) return existing;
