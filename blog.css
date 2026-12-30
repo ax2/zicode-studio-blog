@@ -424,6 +424,20 @@
   .live-page header { padding: 8px 16px; display: flex; align-items: center; gap: 15px; }
   iframe { width: 100%; background: white; border: 0; flex: 1; min-height: 0; }
   dialog { width: min(92cqw, 465px); max-height: 88cqh; background: var(--canvas); color: var(--text); border-radius: 15px; border: 1px solid var(--rule); padding: 23px; box-shadow: var(--shadow); }
+  .art-open { flex: none; }
+  dialog.art-sheet { width: min(94cqw, 670px); overflow: auto; overscroll-behavior: contain; }
+  .art-sheet[open], .art-job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .art-sheet :is(.art-choices, footer, .art-model, label) { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+  .art-sheet .art-model { padding: 10px 12px; background: var(--surface); border-radius: 8px; }
+  .art-sheet :is(.art-model, footer) span { flex: 1; overflow-wrap: anywhere; }
+  .art-choices [aria-pressed=true] { border-color: var(--accent); background: var(--tint); color: var(--green); }
+  .art-articles { max-height: 31cqh; overflow: auto; }
+  .art-articles label { padding: 10px 6px; border-bottom: 1px solid var(--rule); cursor: pointer; overflow-wrap: anywhere; }
+  .art-sheet :is(small, p) { color: var(--sub); font-size: 13px; line-height: 1.6; }
+  .art-job { padding-top: 16px; border-top: 1px solid var(--rule); }
+  .art-job img { width: 100%; max-height: 38cqh; object-fit: contain; background: var(--surface); border-radius: 9px; }
+  .art-sheet footer { position: sticky; bottom: -23px; padding: 14px 0; background: var(--canvas); justify-content: end; }
+  .art-sheet [role=alert] { color: var(--danger); }
   dialog::backdrop { background: #081e195c; }
   dialog header { justify-content: space-between; }
   dialog.live-page { padding: 0; width: 93cqw; height: 92cqh; }

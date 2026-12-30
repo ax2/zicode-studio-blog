@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createStudioApp, t, type Invoke as StudioInvoke } from "@zicode/studio-sdk";
+import { createStudioApp, t, type StudioModels, type Invoke as StudioInvoke } from "@zicode/studio-sdk";
 import { homepagePicks, type Article, type Framework } from "./article";
 import { articleSnapshot, editor, type BlogEdit as Edit } from "./articleEdit";
 import { revealSource } from "./reveal-source";
@@ -86,7 +86,7 @@ function normalizeSearch(value: string) {
 }
 
 // Both hosts use the same edit sessions, conflict checks, recovery copies and build identities.
-export function useBlogWorkspace(host: Invoke) {
+export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
   const [librarySettings, setLibrarySettings] = useState(() => location.hash === "#/blog/publishing/library");
   const [publishing, setPublishing] = useState(() => location.hash === "#/blog/publishing/library");
   function updatePublishingRoute(library: boolean) {
@@ -450,7 +450,7 @@ export function useBlogWorkspace(host: Invoke) {
 
   return {
     librarySettings, setLibrarySettings, publishing, setPublishing, updatePublishingRoute,
-    site, root, invoke, edit, setEdit, article, editorView, markdown, editPosition, preview, setPreview, sourceMode, setSourceMode, onLocate, togglePreview,
+    site, root, invoke, models, edit, setEdit, article, editorView, markdown, editPosition, preview, setPreview, sourceMode, setSourceMode, onLocate, togglePreview,
     dirty, setDirty, conflict, recovery, recoveryError, restore, query, setQuery, showArticleList, setShowArticleList,
     articleListId, directoryHelpId, siteOperationsId, articleList, articleListScroll, limit, setLimit,
     revision, syncNeedsRefresh, picks, status, setStatus, pullDivergence, setPullDivergence, busy, run, loadSite,
@@ -461,14 +461,14 @@ export function useBlogWorkspace(host: Invoke) {
 
 export type BlogWorkspace = ReturnType<typeof useBlogWorkspace>;
 
-export function Blog({ invoke: host, sceneId = "programming", isolated = false }: { invoke: Invoke; sceneId?: string; isolated?: boolean }) {
-  const model = useBlogWorkspace(host);
+export function Blog({ invoke: host, sceneId = "programming", isolated = false, models }: { invoke: Invoke; sceneId?: string; isolated?: boolean; models?: StudioModels }) {
+  const model = useBlogWorkspace(host, models);
   const media = useDesktopImages(model, isolated);
   return <BlogWorkbench model={model} media={media} isolated={isolated} empty={<DesktopStart model={model} isolated={isolated} />}>
     {view => <DesktopTools key={model.siteKey} model={model} media={media} sceneId={sceneId} view={view} isolated={isolated} />}
   </BlogWorkbench>;
 }
 
-export function setupBlogApp(invoke: Invoke, getSceneId: () => string = () => "programming", options: { isolated?: boolean } = {}) {
-  return createStudioApp("blog.open", () => <Blog invoke={invoke} sceneId={getSceneId()} isolated={options.isolated} />);
+export function setupBlogApp(invoke: Invoke, getSceneId: () => string = () => "programming", options: { isolated?: boolean; models?: StudioModels } = {}) {
+  return createStudioApp("blog.open", () => <Blog invoke={invoke} sceneId={getSceneId()} isolated={options.isolated} models={options.models} />);
 }

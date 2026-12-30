@@ -1,0 +1,66 @@
+import { readFileSync, lstatSync } from "node:fs";
+import { readStudioSettings } from "../sdk/standalone-settings-server.js";
+import { fail, fingerprint, MiB } from "./files.mjs";
+import { checkImage } from "./worker.mjs";
+
+// The Studio snapshot is a public reference only. No inference credentials
+// or endpoints are taken from the workspace, web client or desktop profile.
+export async function imageModel(message, env = process.env) {
+  const snapshot = await readStudioSettings("blog", env.ZICODE_STUDIO_SETTINGS_ROOT, env.ZICODE_STUDIO_SCENE);
+  const shared = snapshot.status === "shared" && snapshot.effective;
+  const model = env.ZICODE_BLOG_IMAGE_MODEL || shared?.modelId;
+  const url = env.ZICODE_BLOG_IMAGE_URL;
+  if (!url || !model) {
+    if (message.action !== "imageModel") fail("blog_image_unavailable");
+    return { label: model ?? "", ready: false };
+  }
+  const endpoint = new URL(url);
+  if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
+      !(endpoint.protocol === "https:" || (endpoint.protocol === "http:" && endpoint.hostname === "127.0.0.1")))
+    fail("blog_image_unavailable");
+  const vector = endpoint.pathname.endsWith("/chat/completions");
+  const revision = fingerprint([endpoint.href, model, shared?.fingerprint]);
+  if (message.action === "imageModel") return { ready: true, vector, revision, label: model + " · " + endpoint.host };
+  if (message.action !== "generateImage" || message.approved !== true ||
+      message.confirmationId !== revision || typeof message.text !== "string" ||
+      !message.text.trim() || message.text.length > 4000) fail("blog_image_changed");
+  try {
+    const headers = { "Content-Type": "application/json" };
+    const key = env.ZICODE_BLOG_IMAGE_KEY_FILE;
+    if (key) {
+      const info = lstatSync(key);
+      if (!info.isFile() || info.nlink !== 1 || info.size > 8192) fail("blog_image_invalid");
+      headers.Authorization = "Bearer " + readFileSync(key, "utf8").trim();
+    }
+    const result = await fetch(endpoint, {
+      method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(120000),
+      body: JSON.stringify(vector ? { model, messages: [{ role: "user", content: message.text }] }
+        : { model, prompt: message.text, n: 1 }),
+    });
+    if (!result.ok || !result.body) {
+      await result.body?.cancel();
+      fail("blog_image_invalid");
+    }
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of result.body) {
+      total += chunk.length;
+      if (total > 12 * MiB) fail("blog_image_invalid");
+      chunks.push(chunk);
+    }
+    // Never follow a URL supplied by a model.
+    const response = JSON.parse(Buffer.concat(chunks));
+    if (vector) {
+      const text = response.choices?.[0]?.message?.content;
+      if (typeof text !== "string" || text.length > 64000) fail("blog_image_invalid");
+      return text;
+    }
+    const encoded = response.data?.[0]?.b64_json;
+    if (typeof encoded !== "string") fail("blog_image_invalid");
+    const data = Buffer.from(encoded, "base64");
+    if (!data.length || data.length > 8 * MiB || data.toString("base64") !== encoded) fail("blog_image_invalid");
+    const ext = await checkImage(data);
+    if (!["png", "jpg", "webp"].includes(ext)) fail("blog_image_invalid");
+    return "data:image/" + (ext === "jpg" ? "jpeg" : ext) + ";base64," + encoded;
+  } catch { fail("blog_image_generation"); }
+}
