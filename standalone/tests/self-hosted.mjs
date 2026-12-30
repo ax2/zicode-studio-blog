@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, linkSync, readdirSync, utimesSync, mkdtempS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { brotliDecompressSync, deflateRawSync } from "node:zlib";
 import { parse } from "yaml";
 import { digest, directory, writeNew } from "../files.mjs";
 import { git } from "../sync.mjs";
@@ -38,6 +39,7 @@ test("self-hosted jobs have independent clean checkouts, private caches and a pi
   assert.ok(steps.at(-3).env.BLOG_WORKER_SHA256);
   assert.match(steps.at(-3).run, /prepare/);
   assert.doesNotMatch(JSON.stringify(steps.slice(0, -2)), /secrets\./);
+  assert.equal(steps.at(-2).env.COMPRESS_BLOCKS, "${{ vars.BLOG_COMPRESS_BLOCKS }}");
   assert.match(steps.at(-2).run, /auto\.mjs[\s\S]+--runner/);
   assert.match(steps.at(-1).run, /accept/);
 });
@@ -196,7 +198,7 @@ async function packedFixture(t) {
   packPages(build, first, parent, original);
   assert.equal(readdirSync(first).length, 3);
   const then = new Date(Date.now() - 60000);
-  utimesSync(join(first, "html.deflate"), then, then);
+  utimesSync(join(first, "html.br"), then, then);
   await unpackPages(first, cache, stage, parent, null);
   assert.throws(() => stageArtifact(dir, stage, parent));
   const prior = stageArtifact(dir, stage, parent, true)();
@@ -207,7 +209,7 @@ async function packedFixture(t) {
   const files = await scanOutput(dist);
   const artifact = join(root, "transfer"), next = join(root, "next");
   assert.equal(packPages(build, artifact, sha, files, parent, original), 3);
-  assert.deepEqual(readdirSync(artifact).sort(), ["html.deflate", "pages.json"]);
+  assert.deepEqual(readdirSync(artifact).sort(), ["html.br", "pages.json"]);
   return { dir, build, files, cache, next, prior, artifact, restore: () => unpackPages(artifact, cache, next, sha, parent) };
 }
 
@@ -241,14 +243,14 @@ test("packed delta matches the full site, preserves freshness and applies the sa
 
 test("packed pages reject missing, extra or corrupt bytes and stale parent metadata", async t => {
   for (const damage of [
-    ({ artifact }) => writeFileSync(join(artifact, "html.deflate"), ""),
+    ({ artifact }) => writeFileSync(join(artifact, "html.br"), ""),
     ({ artifact }) => {
       const name = join(artifact, "pages.json");
       const index = JSON.parse(readFileSync(name));
       index.files.find(f => f.path === "index.html").sha256 = digest("wrong");
       writeFileSync(name, JSON.stringify(index));
     },
-    ({ artifact }) => appendFileSync(join(artifact, "html.deflate"), "extra"),
+    ({ artifact }) => appendFileSync(join(artifact, "html.br"), "extra"),
     ({ cache }) => writeFileSync(join(cache, "html.deflate"), "bad parent"),
     ({ cache }) => {
       const name = join(cache, "html.json");
@@ -296,4 +298,17 @@ test("asset-only deltas keep the verified pages and their original timestamps", 
   assert.equal(readFileSync(join(staging, "dist/photo.png"), "utf8"), "new image");
   renameSync(join(staging, "html.json"), join(staging, "missing"));
   assert.throws(() => stageArtifact(dir, staging, head, true), /blog_publish_changed/);
+});
+
+test("a signer upgrade can still consume the previous deflate page stream", async t => {
+  const { artifact, next, restore } = await packedFixture(t);
+  const manifest = join(artifact, "pages.json");
+  const old = JSON.parse(readFileSync(manifest));
+  assert.equal(old.format, 3);
+  writeFileSync(manifest, JSON.stringify({ ...old, format: 2 }));
+  const data = brotliDecompressSync(readFileSync(join(artifact, "html.br")));
+  writeFileSync(join(artifact, "html.deflate"), deflateRawSync(data));
+  rmSync(join(artifact, "html.br"));
+  await restore();
+  assert.equal(readPages(next, sha).get("index.html").data.toString(), "updated");
 });

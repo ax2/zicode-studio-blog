@@ -610,6 +610,19 @@ test("parallel scans keep manifest ordering, detect late private links and drain
   assert.deepEqual(files, first.manifest.files);
 });
 
+test("the bounded scanner verifies empty files and rejects size changes after stat", async () => {
+  const root = mkdtempSync(join(scratch, "scan-"));
+  const file = join(root, "empty.txt");
+  writeFileSync(file, "");
+  assert.deepEqual(await scanOutput(root), [{ path: "empty.txt", bytes: 0, sha256: digest("") }]);
+  for (const value of ["longer", ""]) {
+    writeFileSync(file, "start");
+    await assert.rejects(scanOutput(root, undefined, undefined, undefined, {
+      check() { writeFileSync(file, value); },
+    }), /blog_publish_changed/);
+  }
+});
+
 test("a lost acknowledgement still prunes obsolete files and retries only the signed receipt", async t => {
   const { site, writer, origin, server, behavior } = await setup(t);
   const first = await submit(writer);
@@ -837,6 +850,32 @@ test("GitHub private relay packs small files, splits large ones, resumes receipt
   assert.equal((await origin.poll()).current, first.target);
   assert.equal(await (await fetch(origin.url)).text(), "home v1");
   assert.equal(deployments.length, 3);
+});
+
+test("compressed GitHub deltas share one download, preserve old files and roll back", async t => {
+  const { writer, origin, site, calls } = await setup(t, (root, cert) => githubFixture(root, cert, "demo", true));
+  const first = await submit(writer);
+  assert.equal((await origin.poll()).current, first.target);
+  calls.length = 0;
+  const body = "<p>正文 + article</p>".repeat(8192);
+  writeFileSync(join(site.output, "index.html"), body);
+  writeNew(site.output, "post.html", body + "end");
+  const second = await submit(writer);
+  const uploads = calls.filter(call => call.method === "POST" && call.path === "/git/blobs");
+  assert.equal(uploads.length, 1);
+  assert.ok(uploads[0].bytes < 4096);
+  calls.length = 0;
+  assert.equal((await origin.poll()).current, second.target);
+  // Signed command, version index, and one shared compressed block.
+  assert.equal(calls.filter(call => call.path.startsWith("/git/blobs/")).length, 3);
+  assert.equal(await (await fetch(origin.url + "post.html")).text(), body + "end");
+  writeFileSync(join(site.output, "logo.png"), "updated");
+  const third = await submit(writer);
+  assert.equal((await origin.poll()).current, third.target);
+  await submit(writer, { rollbackId: second.target });
+  assert.equal((await origin.poll()).current, second.target);
+  assert.equal(await (await fetch(origin.url)).text(), body);
+  assert.equal(await (await fetch(origin.url + "logo.png")).text(), "logo");
 });
 
 test("GitHub retains the separate upload for a large version index", async t => {

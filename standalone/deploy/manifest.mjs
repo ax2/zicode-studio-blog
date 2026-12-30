@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, open, readdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { checkFiles, digest, fail, limits, mediaType, MiB, resolveFile, safeName } from "../files.mjs";
 import { parallel } from "./parallel.mjs";
@@ -57,15 +56,25 @@ async function hashFile(file, size, signal, check, onMatch) {
   const hash = createHash("sha256");
   const decoder = check && new TextDecoder();
   let bytes = 0;
-  for await (const chunk of createReadStream(file, { signal, highWaterMark: 256 * 1024 })) {
-    bytes += chunk.length;
-    if (bytes > size) fail("blog_publish_changed");
-    hash.update(chunk);
-    if (check && check(decoder.decode(chunk, { stream: true }))) {
-      onMatch();
-      check = null;
+  signal?.throwIfAborted();
+  const handle = await open(file, "r");
+  try {
+    // One bounded buffer per active file. Read through EOF to detect growth.
+    const buffer = Buffer.allocUnsafe(Math.min(size + 1, 256 * 1024));
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer);
+      signal?.throwIfAborted();
+      if (!bytesRead) break;
+      bytes += bytesRead;
+      if (bytes > size) fail("blog_publish_changed");
+      const chunk = buffer.subarray(0, bytesRead);
+      hash.update(chunk);
+      if (check && check(decoder.decode(chunk, { stream: true }))) {
+        onMatch();
+        check = null;
+      }
     }
-  }
+  } finally { await handle.close(); }
   if (bytes !== size) fail("blog_publish_changed");
   return hash.digest("hex");
 }

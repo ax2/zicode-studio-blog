@@ -9,7 +9,7 @@ import { listen, localHost } from "../http.mjs";
 import { localCertificate } from "../origin.mjs";
 import { githubStorage } from "./github.mjs";
 
-export async function githubFixture(root, tls = localCertificate(root), channel = "demo") {
+export async function githubFixture(root, tls = localCertificate(root), channel = "demo", compressBlocks = false) {
   const gitRoot = directory(join(root, "relay.git"));
   const env = {
     PATH: process.env.PATH, SYSTEMROOT: process.env.SystemRoot, HOME: root, TMP: root, TEMP: root,
@@ -143,7 +143,7 @@ export async function githubFixture(root, tls = localCertificate(root), channel 
   const client = (role, pair) => {
     const token = randomBytes(32).toString("hex");
     identities.set("Bearer " + token, role);
-    const store = githubStorage({ repository, repositoryId: metadata.id, channel, role, credentials: { token } },
+    const store = githubStorage({ compressBlocks: role === "publisher" && compressBlocks, repository, repositoryId: metadata.id, channel, role, credentials: { token } },
       { base: api.url.slice(0, -1), ca: tls.cert, interval: 0 });
     return { channel, endpoint: api.url + repository + "/", store, signingKey: pair.privateKey,
       receiver: site.publicKey, publishers: authors.map(item => item.publicKey) };
