@@ -22,7 +22,7 @@ const asset = "/uploads/" + "a".repeat(64) + ".png";
 async function setup(models?: StudioModels) {
   const site: Site = {
     homepagePicks: false, changedPaths: [], pendingPush: false, root: "lab", framework: "astro", collection: "src/content/blog", collectionGuard: true,
-    imageImport: true, standalone: !models, paths: ["a.md", "b.md"],
+    imageImport: true, generatedImages: !!models, standalone: !models, paths: ["a.md", "b.md"],
     catalog: { "a.md": { title: "Lake", categories: [], tags: [], pubDate: "2026-03-01" }, "b.md": { title: "River", categories: [], tags: [], pubDate: "2026-01-01" } },
   };
   const files: Record<string, string> = {
@@ -38,6 +38,7 @@ async function setup(models?: StudioModels) {
       case "imageModel": return { label: "Test model", revision: "rev", ready: true };
       case "generateImage": return "data:image/png;base64,YQ==";
       case "importImage": return asset;
+      case "readGeneratedImage": return "data:image/png;base64,YQ==";
       case "save":
         expect(request.expected).toBe(files[request.path!]);
         return files[request.path!] = request.text!;
@@ -84,7 +85,7 @@ it("uses the pinned Studio model for manual art without sending article text", a
   const request = vi.fn().mockRejectedValueOnce(Error("no credit")).mockResolvedValue({
     model: effective, text: JSON.stringify({ background: "#334455", layers: [["#123456", "M0 0 L40 40 Z"]] }),
   });
-  const { panel, click, requests } = await setup({ load: async () => ({ revision: "one", effective,
+  const { view, panel, click, requests } = await setup({ load: async () => ({ revision: "one", effective,
     models: [effective], selection: null }), request, select: vi.fn(), openSettings: vi.fn() });
   vi.stubGlobal("Path2D", class {});
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: vi.fn(), fill: vi.fn() } as unknown as CanvasRenderingContext2D);
@@ -102,6 +103,23 @@ it("uses the pinned Studio model for manual art without sending article text", a
   expect(request.mock.calls[0][0].prompt).toContain("Moonrise");
   expect(request.mock.calls[0][0].prompt).not.toMatch(/Blue water|Lake/);
   expect(requests.some(r => r.action === "importImage" || r.action === "save")).toBe(false);
+  await click("Apply selected · 1");
+  await panel.findByText("Applied");
+  await waitFor(() => expect(requests).toContainEqual({ action: "readGeneratedImage", site: "lab", collection: "src/content/blog", path: asset }));
+  fireEvent.click(panel.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(view.container.querySelector('img[src="data:image/png;base64,YQ=="]')).toBeTruthy());
+});
+
+it("stops the batch when desktop permission is declined", async () => {
+  const effective = { modelId: "ink", provider: "lab", fingerprint: "f", name: "Ink", supportsImages: false };
+  const request = vi.fn().mockRejectedValue(Error("blog_image_denied"));
+  const { click, panel } = await setup({ load: async () => ({ revision: "one", effective,
+    models: [effective], selection: null }), request, select: vi.fn(), openSettings: vi.fn() });
+  await click("Cover and illustration");
+  await click("Review prompts");
+  await click("Generate remaining · 2");
+  await panel.findByText("Desktop approval declined. Queue stopped.");
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("rejects stale batch articles before importing or saving their images", async () => {

@@ -19,6 +19,7 @@ export type Site = {
   nativeBuilder?: boolean;
   directAstro?: boolean;
   imageImport?: boolean;
+  generatedImages?: boolean;
   imageUsage?: boolean;
   localReplica?: boolean;
   github?: boolean;
@@ -71,6 +72,7 @@ export type Request = {
   expected?: string | null;
   confirmationId?: string;
   approved?: boolean;
+  signal?: AbortSignal;
   buildId?: string;
   previewDraft?: boolean;
   confirmDirect?: boolean;

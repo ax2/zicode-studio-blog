@@ -39,12 +39,39 @@ export function useDesktopImages(model: BlogWorkspace, isolated: boolean): Media
   const [selection, setSelection] = useState<{ key: string; files: Map<string, File> }>();
   const files = selection?.key === siteKey ? selection.files : undefined;
   useEffect(() => { setSelection(undefined); }, [siteKey]);
+  const { invoke, article, site } = model;
+  const collection = site?.collection;
+  const names = !isolated && site?.generatedImages ?
+    [...new Set(((article?.heroImage ?? "") + "\n" + (article?.body ?? ""))
+      .match(/\/uploads\/[a-f0-9]{64}\.png\b/g))].slice(0, 16).join("\n") : "";
+  const [loaded, setLoaded] = useState<{ key: string; images: Map<string, string> }>();
+  const images = loaded?.key === siteKey ? loaded.images : undefined;
+  useEffect(() => {
+    if (!root || !names) { setLoaded(undefined); return; }
+    let active = true;
+    const next = new Map<string, string>();
+    void (async () => {
+      let bytes = 0;
+      for (const path of names.split("\n")) {
+        try {
+          const data = await invoke<string>({ action: "readGeneratedImage", site: root, collection, path });
+          if (!active) return;
+          if (!data.startsWith("data:image/png;base64,")) continue;
+          bytes += data.length;
+          if (bytes > 32 * 1024 * 1024) break;
+          next.set(path, data);
+        } catch { if (!active) return; } // Missing or replaced file. Keep the folder fallback.
+      }
+      if (active) setLoaded({ key: siteKey, images: next });
+    })();
+    return () => { active = false; };
+  }, [root, siteKey, collection, invoke, names]);
   if (isolated || !root) return;
   const label = t("Select {folder} for image previews").replace("{folder}", folder);
   return {
     asset(site, name) {
       const path = localImagePath(name);
-      return site === root && path ? files?.get(path) : undefined;
+      return site === root && path ? images?.get(path) ?? files?.get(path) : undefined;
     },
     folder: <div className="image-folder">
       <input hidden type="file" multiple key={siteKey} ref={node => {

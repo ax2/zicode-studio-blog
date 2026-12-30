@@ -83,8 +83,18 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
           const data = await service!.generate!(outgoing(service?.vector, job.prompt), signal);
           signal.throwIfAborted();
           update(index, { data, selected: true });
-        } catch {
-          if (!signal.aborted) update(index, { error: t("Generation failed. Check the model and retry.") });
+        } catch (reason) {
+          if (signal.aborted) return;
+          const code = reason instanceof Error ? reason.message : String(reason);
+          if (code === "blog_image_denied") {
+            update(index, { error: t("Desktop approval declined. Queue stopped.") });
+            return;
+          }
+          if (["blog_image_changed", "blog_image_unavailable", "module_model_config_changed"].includes(code)) {
+            update(index, { error: t("Model unavailable or changed. Refresh before retrying.") });
+            return;
+          }
+          update(index, { error: t("Generation failed. Check the model and retry.") });
         }
       }
     });
@@ -153,8 +163,9 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
       <button className="text-btn" disabled={working} onClick={() => setRefresh(v => v + 1)}>{t("Refresh")}</button>
     </div>
     {service && !service.generate && <p className="notice">{site?.standalone ?
-      t("No image service. Configure ZICODE_BLOG_IMAGE_URL and a Studio model, then restart.") :
+      t("Open Studio on Windows, select a blog model and refresh, or configure a standalone image service.") :
       t("This host has not connected a Studio model. You can still prepare prompts.")}</p>}
+    {service?.desktop && <p>{t("Confirm each image in the Studio desktop window.")}</p>}
     {!jobs.length ? <>
       <div className="art-choices">{(["cover", "body", "both"] as const).map(value =>
         <button className="btn" key={value} aria-pressed={kind === value} disabled={working} onClick={() => setKind(value)}>

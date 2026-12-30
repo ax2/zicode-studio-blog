@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createHash } from "node:crypto";
+import { createServer as pipeServer } from "node:net";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -61,4 +62,60 @@ test("generation pins the public blog selection, requires confirmation and never
   assert.equal(chat.vector, true);
   assert.equal(await imageModel({ ...command, confirmationId: chat.revision }, env), "vector plan");
   assert.deepEqual(requests[3], { model: "paint", messages: [{ role: "user", content: "winter forest" }] });
+});
+
+test("Windows Studio discovery, consent, disconnect and changed model", { skip: process.platform !== "win32" }, async t => {
+  const root = mkdtempSync(join(tmpdir(), "blog-pipe-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const scene = "lab";
+  const dir = join(root, "scenes", createHash("sha256").update(scene).digest("hex").slice(0, 32));
+  mkdirSync(dir, { recursive: true });
+  const selected = { provider: "local", modelId: "ink" };
+  const publish = mark => writeFileSync(join(dir, "standalone-settings.json"), JSON.stringify({
+    version: 1, scene, locale: "en", theme: "clean", catalog: {
+      bindings: { blog: { selection: selected } }, effective: null,
+      models: [{ ...selected, name: "Ink", fingerprint: mark.repeat(64) }],
+    },
+  }));
+  publish("a");
+  const peer = { scene, id: randomUUID(), client: randomUUID(), proof: randomUUID() };
+  writeFileSync(join(dir, "blog-art-v1.json"), JSON.stringify(peer));
+  let proof = peer.proof;
+  const requests = [];
+  const controller = new AbortController();
+  const server = pipeServer(socket => {
+    socket.on("error", () => {});
+    socket.write(proof + "\n");
+    socket.once("data", data => {
+      const request = JSON.parse(data);
+      requests.push(request);
+      if (request.prompt === "cancel") return controller.abort();
+      if (request.prompt === "drop") return socket.destroy();
+      socket.end(JSON.stringify(request.prompt === "deny" ? { error: "blog_image_denied" } : { text: "plan" }) + "\n");
+    });
+  });
+  await new Promise(resolve => server.listen("\\\\.\\pipe\\zicode-blog-art-" + peer.id, resolve));
+  t.after(() => server.close());
+  const env = { ZICODE_STUDIO_SETTINGS_ROOT: root, ZICODE_STUDIO_SCENE: scene };
+  const info = await imageModel({ action: "imageModel" }, env);
+  assert.equal(info.desktop, true);
+  assert.equal(info.vector, true);
+  assert.equal(JSON.stringify(info).includes(peer.client), false);
+  const generate = (text, approved = true) => imageModel({
+    action: "generateImage", approved, text, confirmationId: info.revision,
+  }, env);
+  await assert.rejects(generate("not approved", false), /blog_image_changed/);
+  proof = randomUUID();
+  await assert.rejects(generate("secret"), /blog_image_unavailable/);
+  assert.equal(requests.length, 0);
+  proof = peer.proof;
+  assert.equal(await generate("sky"), "plan");
+  assert.deepEqual(requests[0], { client: peer.client, fingerprint: "a".repeat(64), prompt: "sky" });
+  await assert.rejects(generate("deny"), /blog_image_denied/);
+  await assert.rejects(generate("drop"), /blog_image_unavailable/);
+  await assert.rejects(imageModel({ action: "generateImage", approved: true, text: "cancel",
+    confirmationId: info.revision, signal: controller.signal }, env), /blog_image_unavailable/);
+  publish("b");
+  await assert.rejects(generate("stale"), /blog_image_changed/);
+  assert.equal(requests.length, 4);
 });
