@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import test from "node:test";
+import { imageModel } from "../image-model.mjs";
+import { importImage } from "../media.mjs";
+
+test("generation pins the public blog selection, requires confirmation and never follows model URLs", async t => {
+  const root = mkdtempSync(join(tmpdir(), "blog-art-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const scene = "lab";
+  const snapshot = join(root, "scenes", createHash("sha256").update(scene).digest("hex").slice(0, 32));
+  mkdirSync(snapshot, { recursive: true });
+  const selected = { provider: "local", modelId: "paint" };
+  const publish = mark => writeFileSync(join(snapshot, "standalone-settings.json"), JSON.stringify({
+    version: 1, scene, locale: "en", theme: "clean", catalog: {
+      bindings: { blog: { selection: selected } }, effective: { ...selected, modelId: "other" },
+      models: [{ ...selected, name: "Paint", fingerprint: mark.repeat(64) }],
+    },
+  }));
+  publish("a");
+  const requests = [];
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  let result = { b64_json: png };
+  const service = createServer(async (req, res) => {
+    const data = [];
+    for await (const chunk of req) data.push(chunk);
+    requests.push(JSON.parse(Buffer.concat(data)));
+    res.end(JSON.stringify(req.url.endsWith("completions")
+      ? { choices: [{ message: { content: "vector plan" } }] } : { data: [result] }));
+  });
+  await new Promise(resolve => service.listen(0, "127.0.0.1", resolve));
+  t.after(() => service.close());
+  const env = { ZICODE_STUDIO_SETTINGS_ROOT: root, ZICODE_STUDIO_SCENE: scene };
+  const info = () => imageModel({ action: "imageModel" }, env);
+  assert.deepEqual(await info(), { label: "paint", ready: false });
+  env.ZICODE_BLOG_IMAGE_URL = "http://127.0.0.1:" + service.address().port + "/image";
+  const { revision } = await info();
+  const command = { action: "generateImage", text: "winter forest", confirmationId: revision };
+  await assert.rejects(imageModel(command, env), /blog_image_changed/);
+  command.approved = true;
+  publish("b");
+  await assert.rejects(imageModel(command, env), /blog_image_changed/);
+  assert.equal(requests.length, 0);
+  command.confirmationId = (await info()).revision;
+  const uri = await imageModel(command, env);
+  assert.deepEqual(requests, [{ model: "paint", n: 1, prompt: "winter forest" }]);
+  assert.equal(existsSync(join(root, "public")), false);
+  const path = await importImage(root, "astro", uri);
+  assert.match(path, /^\/uploads\/[a-f0-9]{64}\.png$/);
+  assert.equal(await importImage(root, "astro", uri), path);
+  for (result of [{ url: env.ZICODE_BLOG_IMAGE_URL }, { b64_json: "YmFk" }]) {
+    await assert.rejects(imageModel(command, env), /blog_image_generation/);
+  }
+  assert.equal(requests.length, 3);
+  env.ZICODE_BLOG_IMAGE_URL += "/chat/completions";
+  const chat = await info();
+  assert.equal(chat.vector, true);
+  assert.equal(await imageModel({ ...command, confirmationId: chat.revision }, env), "vector plan");
+  assert.deepEqual(requests[3], { model: "paint", messages: [{ role: "user", content: "winter forest" }] });
+});

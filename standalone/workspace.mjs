@@ -7,6 +7,7 @@ import { publisher } from "./deploy/publisher.mjs";
 import { bytes, directory, fail, jsonFile, safeName, writeJson } from "./files.mjs";
 import { folderId, folderIdentity, folderReviews, inspectSite, savedFolderId, windowsFolder } from "./folders.mjs";
 import { serveSite } from "./http.mjs";
+import { imageModel } from "./image-model.mjs";
 import { importImage } from "./media.mjs";
 import { siteManager } from "./manage/settings.mjs";
 import { settingsBinding } from "./manage/settings-sync.mjs";
@@ -102,6 +103,7 @@ async function openSite(home, info, sitePort, engines, deploy) {
       case "read": case "save": case "imageUsage":
         if (message.path === "@homepagePicks" && manager.summary().siteSettings) fail("blog_settings_managed");
         return worker.call({ ...message, collection });
+      case "imageModel": case "generateImage": return imageModel(message);
       case "importImage": {
         const current = await worker.call({ action: "list", collection });
         if (current.framework !== framework || current.collection !== collection) fail("blog_site_changed");

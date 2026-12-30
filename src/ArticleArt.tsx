@@ -1,0 +1,214 @@
+import { useEffect, useRef, useState } from "react";
+import { t } from "@zicode/studio-sdk";
+import { articleSnapshot, editor, type BlogEdit } from "./articleEdit";
+import { artModel, illustrate, outgoing, placements, suggest, type ArtModel, type Target } from "./article-art";
+import { readBlogDraft } from "./blogDraftRecovery";
+import { currentSite } from "./siteIdentity";
+import { localImagePath } from "./BlogImages";
+import { Icon } from "./BlogIcon";
+import type { BlogWorkspace } from "./index";
+
+type Job = {
+  edit: BlogEdit; target: Target; prompt: string; alt: string; position: number;
+  data?: string; error?: string; applied?: boolean; selected: boolean;
+};
+
+export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): void }) {
+  const { edit, site, root, invoke, framework, models } = model;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const controller = useRef<AbortController | null>(null);
+  const [service, setService] = useState<ArtModel>();
+  const [paths, setPaths] = useState([edit!.path]);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<Target | "both">("cover");
+  const [manual, setManual] = useState(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const working = !!progress || model.busy;
+  const title = (path: string) => (path === edit?.path ? edit.article.title : site?.catalog?.[path]?.title) || path || t("New draft");
+  const available = [edit!.path, ...site!.paths.filter(path => path !== edit!.path)]
+    .filter(path => (title(path) + " " + path).toLowerCase().includes(query.trim().toLowerCase()));
+  const count = paths.length * (kind === "both" ? 2 : 1);
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => { controller.current?.abort(); el.close(); };
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    setService(undefined);
+    void artModel(model, models).then(result => { if (alive) setService(result); },
+      () => { if (alive) setService({ label: "" }); });
+    return () => { alive = false; };
+  }, [models, root, refresh]);
+
+  function work(task: (signal: AbortSignal) => Promise<void>) {
+    void model.run(async () => {
+      const control = new AbortController();
+      controller.current = control;
+      setError("");
+      try { await task(control.signal); }
+      catch { if (!control.signal.aborted) setError(t("Unable to read the selected articles. Check the files and try again.")); }
+      finally { setProgress(""); controller.current = null; }
+    });
+  }
+  function prepare() {
+    work(async signal => {
+      setProgress(t("Reading articles…"));
+      const next: Job[] = [];
+      for (const path of paths) {
+        const source = path === edit!.path ? edit! : editor(path, await invoke<string>({ action: "read", site: root, path }), framework);
+        signal.throwIfAborted();
+        for (const target of ["cover", "body"] as const) {
+          if (kind === "both" || kind === target) next.push({ edit: source, target, selected: true, position: -1,
+            alt: source.article.title, prompt: manual ? "" : suggest(source.article, target) });
+        }
+      }
+      setJobs(next);
+    });
+  }
+  function update(index: number, change: Partial<Job>) {
+    setJobs(list => list.map((job, i) => i === index ? { ...job, ...change } : job));
+  }
+  function generate(list: Job[]) {
+    work(async signal => {
+      for (const [i, job] of list.entries()) {
+        signal.throwIfAborted();
+        setProgress(t("Generating images") + " " + (i + 1) + " / " + list.length);
+        const index = jobs.indexOf(job);
+        update(index, { error: undefined });
+        try {
+          const data = await service!.generate!(outgoing(service?.vector, job.prompt), signal);
+          signal.throwIfAborted();
+          update(index, { data, selected: true });
+        } catch {
+          if (!signal.aborted) update(index, { error: t("Generation failed. Check the model and retry.") });
+        }
+      }
+    });
+  }
+  const ready = jobs.filter(j => j.data && !j.applied && j.selected);
+  const pending = jobs.filter(j => !j.data && !j.applied);
+  const writing = progress === t("Applying images…");
+  function apply() {
+    work(async signal => {
+      setProgress(t("Applying images…"));
+      let saved = false;
+      for (const source of new Set(ready.map(job => job.edit))) {
+        signal.throwIfAborted();
+        const group = ready.filter(job => job.edit === source);
+        const current = source.path === edit!.path;
+        try {
+          if (current && source !== edit) throw Error("blog_file_changed");
+          if (!site!.collectionGuard) await currentSite(site!, invoke);
+          if (!current && (readBlogDraft(root, framework, source.path, localStorage, site!.collection) ||
+              await invoke<string>({ action: "read", site: root, path: source.path }) !== source.original))
+            throw Error("blog_file_changed");
+          const article = { ...source.article };
+          for (const job of group) {
+            signal.throwIfAborted();
+            const name = await invoke<string>({ action: "importImage", site: root, collection: site!.collection, text: job.data });
+            if (!localImagePath(name) || !/^\/uploads\/[a-f0-9]{64}\.(?:png|jpg|webp)$/.test(name)) throw Error("blog_image_invalid");
+            if (job.target === "cover") article.heroImage = name;
+            else article.body = illustrate(article.body, name, job.alt, job.position);
+          }
+          signal.throwIfAborted();
+          const next = { ...source, article };
+          let updated = next;
+          if (current) {
+            model.setEdit(next);
+            model.setDirty(true);
+          } else {
+            const snapshot = articleSnapshot(next, framework, "save");
+            await invoke({ action: "save", site: root, ...snapshot });
+            saved = true;
+            updated = editor(source.path, snapshot.text, framework);
+          }
+          setJobs(list => list.map(job => job.edit !== source ? job : { ...job,
+            edit: updated,
+            ...(group.includes(job) && { applied: true, error: undefined }) }));
+        } catch {
+          if (!signal.aborted) for (const job of group) update(jobs.indexOf(job), {
+            error: t("Not applied. Check for edits, recovery drafts or file errors.") });
+        }
+      }
+      if (saved) {
+        try { await model.refreshAfterWrite(); }
+        catch { setError(t("Saved locally. Refresh the article list.")); }
+      }
+    });
+  }
+  return <dialog ref={dialog} className="art-sheet" aria-label={t("AI images")} onCancel={event => {
+    event.preventDefault();
+    if (!working) close();
+  }}>
+    <header><h2>{t("AI images")}</h2>
+      <button type="button" className="icon-btn" disabled={working} onClick={close} aria-label={t("Close")}><Icon name="close" /></button>
+    </header>
+    <div className="art-model">
+      <span>{service?.label || t("Studio model")} {service?.vector && " · " + t("Vector illustration")}</span>
+      {models && <button className="text-btn" disabled={working} onClick={() => models.openSettings()}>{t("Model settings")}</button>}
+      <button className="text-btn" disabled={working} onClick={() => setRefresh(v => v + 1)}>{t("Refresh")}</button>
+    </div>
+    {service && !service.generate && <p className="notice">{site?.standalone ?
+      t("No image service. Configure ZICODE_BLOG_IMAGE_URL and a Studio model, then restart.") :
+      t("This host has not connected a Studio model. You can still prepare prompts.")}</p>}
+    {!jobs.length ? <>
+      <div className="art-choices">{(["cover", "body", "both"] as const).map(value =>
+        <button className="btn" key={value} aria-pressed={kind === value} disabled={working} onClick={() => setKind(value)}>
+          {value === "cover" ? t("Cover") : value === "body" ? t("Body illustration") : t("Cover and illustration")}</button>)}</div>
+      <label><input type="checkbox" checked={manual} disabled={working} onChange={e => setManual(e.target.checked)} />
+        {t("Write my own prompts without article excerpts")}</label>
+      <input type="search" aria-label={t("Find articles")} placeholder={t("Find articles")} value={query} onChange={e => setQuery(e.target.value)} />
+      <div className="art-articles">{available.map(path =>
+        <label key={path}><input type="checkbox" checked={paths.includes(path)} disabled={working || (!paths.includes(path) && count >= 8)}
+          onChange={e => setPaths(e.target.checked ? [...paths, path] : paths.filter(p => p !== path))} />
+          {title(path)} <small>{path === edit!.path ? t("Current article") : path}</small></label>)}</div>
+      <footer><span>{t("Images")} · {count} / 8</span>
+        <button className="btn primary" disabled={!count || count > 8 || working} onClick={prepare}>{t("Review prompts")}</button></footer>
+    </> : <>
+      <p>{t("Only the prompts below go to the model. Review private content and possible charges before sending.")}</p>
+      {service?.vector && <details><summary>{t("Shared drawing instructions")}</summary><p>{outgoing(true, "")}</p></details>}
+      {!site?.imageImport && <p className="notice">{t("This host cannot import images. Download the results instead.")}</p>}
+      {jobs.map((job, i) => <section className="art-job" key={i}>
+        <strong>{job.target === "cover" ? t("Cover") : t("Body illustration")} · {title(job.edit.path)}</strong>
+        <textarea aria-label={t("Prompt") + " " + (i + 1)} maxLength={2000} rows={3} value={job.prompt} disabled={working || job.applied}
+          onChange={e => update(i, { prompt: e.target.value, data: undefined, error: undefined })} />
+        {job.target === "body" && <>
+          <input aria-label={t("Image description")} placeholder={t("Image description")} value={job.alt} maxLength={180} disabled={working || job.applied}
+            onChange={e => update(i, { alt: e.target.value })} />
+          <select aria-label={t("Illustration position")} value={job.position} disabled={working || job.applied}
+            onChange={e => update(i, { position: Number(e.target.value) })}>
+            <option value={-1}>{t("Append to article")}</option>
+            {placements(job.edit.article.body).map((item, n) =>
+              <option key={item.start} value={n}>{t("Replace Markdown image at line")} {item.line}</option>)}
+          </select>
+        </>}
+        {job.data && <img src={job.data} alt={job.alt} />}
+        {job.error && <p role="alert">{job.error}</p>}
+        <div className="art-choices">
+          {job.applied ? <strong>{t("Applied")}</strong> : <>
+            {job.data && site?.imageImport && <label><input type="checkbox" checked={job.selected} disabled={working}
+              onChange={e => update(i, { selected: e.target.checked })} />{t("Use this image")}</label>}
+            <button className="text-btn" disabled={working || !service?.generate || !job.prompt.trim()} onClick={() => generate([job])}>
+              {job.data ? t("Regenerate") : t("Generate this image")}</button>
+          </>}
+          {job.data && <a download={job.target + "-" + (i + 1) + "." + job.data.split(";")[0].slice(11)} href={job.data}>{t("Download")}</a>}
+        </div>
+      </section>)}
+      {site?.imageImport && <p>{t("Applying imports files locally. The current article stays unsaved. Other selected articles are saved locally. Nothing is published.")}</p>}
+      <footer>
+        <button className="text-btn" disabled={working} onClick={() => setJobs([])}>{t("Choose articles")}</button>
+        {!!pending.length && <button className="btn" disabled={!service?.generate || working || pending.some(j => !j.prompt.trim())}
+          onClick={() => generate(pending)}>{t("Generate remaining")} · {pending.length}</button>}
+        {site?.imageImport && <button className="btn primary" disabled={!ready.length || working ||
+          ready.some(j => j.target === "body" && !j.alt.trim())} onClick={apply}>{t("Apply selected")} · {ready.length}</button>}
+      </footer>
+    </>}
+    {!!error && <p role="alert">{error}</p>}
+    {!!progress && <div className="art-model" role="status">{progress}
+      {!writing && <button className="text-btn" onClick={() => controller.current?.abort()}>{t("Stop queue")}</button>}</div>}
+  </dialog>;
+}

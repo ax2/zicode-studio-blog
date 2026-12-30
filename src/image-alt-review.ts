@@ -11,7 +11,7 @@ export type ImageFinding = {
 const tag = /<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/iy;
 const image = /!\[((?:\\[^\n]|[^\]\\\n])*)\](?:\((?:\\.|[^()\\\n"]|"(?:\\.|[^"\\])*"|\([^()\n]*\))*\)|\[([^\]\n]+)\])/y;
 
-export function reviewImages(body: string) {
+export function reviewImages(body: string, includeDescribed = false) {
   const text = body.replace(/\r\n?/g, "\n");
   const findings: ImageFinding[] = [];
   const template = document.createElement("template");
@@ -67,7 +67,7 @@ export function reviewImages(body: string) {
       template.innerHTML = match[0];
       alt = template.content.firstElementChild?.getAttribute("alt") ?? null;
     } else continue;
-    if (alt?.trim()) continue;
+    if (!includeDescribed && alt?.trim()) continue;
     while (counted < start) if (text[counted++] === "\n") line++;
     findings.push({ start, end: tokens.lastIndex, line, kind: raw === "![" ? "Markdown" : "HTML", empty: alt === "" });
   }

@@ -4,6 +4,7 @@ import type { BlogWorkspace } from "./index";
 import type { VisualEditor } from "./visualTypes";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
 import { TermField } from "./BlogTerms";
+import { ArticleArt } from "./ArticleArt";
 import { ImageAltReview } from "./ImageAltReview";
 import { LocalImage } from "./BlogImages";
 import { BodyImages, BlogDraftPreview } from "./BlogDraftPreview";
@@ -88,6 +89,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
   useLayoutEffect(() => setPublish(false), [view.panel, model.siteKey]);
   const [properties, setProperties] = useState(false);
   const [compact, setCompact] = useState(false);
+  const [art, setArt] = useState(false);
   const [header, setHeader] = useState(true);
   const [picker, setPicker] = useState<{ kind: "body" | "cover"; start: number; end: number; visual?: VisualEditor; selected?: string }>();
   const formId = useId();
@@ -108,6 +110,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
     if (opened.current?.path) setPublish(false);
     opened.current = { siteKey, path };
     setProperties(original === null);
+    setArt(false);
     setPicker(undefined);
     setHeader(true);
     setCompact(false);
@@ -154,6 +157,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
       </div>
     </header>
 
+    {art && <ArticleArt key={JSON.stringify([siteKey, path])} model={model} close={() => setArt(false)} />}
     {publish && <PublishArticle key={JSON.stringify([siteKey, path, model.revision, dirty])}
       model={model} view={view} isolated={isolated} close={() => setPublish(false)} />}
     <form className="paper" id={formId} ref={model.editorView}
@@ -177,6 +181,13 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
               {article.pubDate && <span><Icon name="calendar" size={15} />{article.pubDate.slice(0, 10)}</span>}
               {edit.categories && <span><Icon name="folder" size={15} />{edit.categories}</span>}
               {edit.tags && <span className="tag-text"><Icon name="tag" size={15} />{edit.tags}</span>}
+              <button type="button" className="text-btn art-open" onClick={() => {
+                // Keep the open dialog visible if the host narrows to one pane.
+                if (view.mobile === "list") view.show("editor");
+                setArt(true);
+              }}>
+                <Icon name="image" size={15} />{t("AI images")}
+              </button>
               {!header && <button type="button" className="text-btn" onClick={() => setHeader(true)}>{t("Show cover")}</button>}
               <button type="button" className="text-btn properties-btn" aria-expanded={properties} onClick={() => setProperties(value => !value)}>
                 {t("Properties")}<Icon name="down" size={14} />
