@@ -51,6 +51,7 @@ async function setup(models?: StudioModels) {
     fireEvent.click(el);
   };
   await click("AI images");
+  expect(view.container.querySelector(".studio")?.getAttribute("data-surface")).toBe("editor");
   const panel = within(view.getByRole("dialog"));
   return { view, click, panel, files, requests };
 }

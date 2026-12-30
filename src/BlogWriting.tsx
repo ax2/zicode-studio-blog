@@ -181,7 +181,11 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
               {article.pubDate && <span><Icon name="calendar" size={15} />{article.pubDate.slice(0, 10)}</span>}
               {edit.categories && <span><Icon name="folder" size={15} />{edit.categories}</span>}
               {edit.tags && <span className="tag-text"><Icon name="tag" size={15} />{edit.tags}</span>}
-              <button type="button" className="text-btn art-open" onClick={() => setArt(true)}>
+              <button type="button" className="text-btn art-open" onClick={() => {
+                // Keep the open dialog visible if the host narrows to one pane.
+                if (view.mobile === "list") view.show("editor");
+                setArt(true);
+              }}>
                 <Icon name="image" size={15} />{t("AI images")}
               </button>
               {!header && <button type="button" className="text-btn" onClick={() => setHeader(true)}>{t("Show cover")}</button>}
