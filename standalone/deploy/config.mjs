@@ -72,7 +72,7 @@ export function configuration(path, role, login, install = false) {
       config.protectArticles = options.protectArticles;
     }
     if (role === "publisher") {
-      if ("pollSeconds" in options || "probePaths" in options || "publicUrl" in options || "probeCA" in options) invalid();
+      if ("reuseStaging" in options || "pollSeconds" in options || "probePaths" in options || "publicUrl" in options || "probeCA" in options) invalid();
       if (!isAbsolute(options.sourceDir)) invalid();
       config.sourceDir = realpathSync(options.sourceDir);
       excluded.push(config.sourceDir);
@@ -106,6 +106,8 @@ export function configuration(path, role, login, install = false) {
       const { pollSeconds = 60 } = options;
       if (!Number.isInteger(pollSeconds) || pollSeconds < 10 || pollSeconds > 60) invalid();
       config.pollSeconds = pollSeconds;
+      if ("reuseStaging" in options && typeof options.reuseStaging !== "boolean") invalid();
+      config.reuseStaging = options.reuseStaging === true;
       if (options.publicUrl) config.publicUrl = httpsBase(options.publicUrl);
       if ("publicUrl" in options && !config.publicUrl) invalid();
       if (options.probeCA && !config.publicUrl) invalid();

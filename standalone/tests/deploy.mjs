@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -966,4 +966,99 @@ test("reused files stay independent of the previous version and damaged copies a
   const article = "blog/二/index.html";
   writeFileSync(join(previous, article), "old");
   assert.equal(readFileSync(join(current, article), "utf8"), "two");
+});
+
+test("standby reuse rotates independent files and still verifies rollback after restart", async t => {
+  const { server, writer, site, origin } = await setup(t);
+  await origin.close();
+  const settings = { ...server, reuseStaging: true };
+  const versions = [];
+  const file = id => join(server.root, id, "logo.png");
+  const inode = path => statSync(path, { bigint: true }).ino;
+  for (let n = 0; n < 4; n++) {
+    const next = await receiver(settings);
+    const old = versions.at(-1)?.id;
+    const cached = old && inode(file("standby-" + old));
+    writeFileSync(join(site.output, "index.html"), "page " + n);
+    const { target } = await submit(writer);
+    assert.equal((await next.poll()).current, target);
+    assert.equal(await (await fetch(next.url)).text(), "page " + n);
+    await next.close();
+    if (old) {
+      assert.equal(inode(file(target)), cached);
+      assert.notEqual(inode(file(old)), cached);
+    }
+    if (versions.length >= 2) assert.equal(inode(file("standby-" + target)), versions.at(-2).inode);
+    versions.push({ id: target, inode: inode(file(target)) });
+  }
+  const latest = await receiver(settings);
+  t.after(() => latest.close());
+  await submit(writer, { rollbackId: versions[2].id });
+  assert.equal((await latest.poll()).current, versions[2].id);
+  assert.equal(await (await fetch(latest.url)).text(), "page 2");
+});
+
+test("damaged and extra standby files are discarded, never promoted or served", async t => {
+  const { server, writer, site, origin } = await setup(t);
+  await origin.close();
+  const settings = { ...server, reuseStaging: true };
+  const first = await receiver(settings);
+  const { target } = await submit(writer);
+  assert.equal((await first.poll()).current, target);
+  await first.close();
+  const standby = join(server.root, "standby-" + target);
+  writeFileSync(join(standby, "logo.png"), "oops");
+  writeNew(standby, "unexpected.html", "hidden");
+  const second = await receiver(settings);
+  t.after(() => second.close());
+  assert.equal(await (await fetch(second.url + "logo.png")).text(), "logo");
+  writeFileSync(join(site.output, "index.html"), "page 2");
+  const update = await submit(writer);
+  assert.equal((await second.poll()).current, update.target);
+  assert.equal(await (await fetch(second.url + "logo.png")).text(), "logo");
+  assert.equal(existsSync(join(server.root, update.target, "unexpected.html")), false);
+  writeFileSync(join(server.root, target, "logo.png"), "edit old");
+  assert.equal(await (await fetch(second.url + "logo.png")).text(), "logo");
+});
+
+test("standby keeps valid files independent through removal, failed acknowledgement and retry", async t => {
+  const { server, writer, site, origin, behavior } = await setup(t);
+  await origin.close();
+  const next = await receiver({ ...server, reuseStaging: true });
+  t.after(() => next.close());
+  writeNew(site.output, "obsolete.css", "obsolete");
+  await submit(writer);
+  await next.poll();
+  rmSync(join(site.output, "obsolete.css"));
+  writeFileSync(join(site.output, "index.html"), "updated");
+  const { target } = await submit(writer);
+  behavior.failWrite = key => key.startsWith("receipts/");
+  await assert.rejects(next.poll(), /deploy_network/);
+  delete behavior.failWrite;
+  assert.equal((await next.poll()).state, "unchanged");
+  assert.equal((await writer.status()).current, target);
+  assert.equal((await fetch(next.url + "obsolete.css")).status, 404);
+  writeFileSync(join(site.output, "index.html"), "third");
+  const third = await submit(writer);
+  assert.equal((await next.poll()).current, third.target);
+  assert.equal(await (await fetch(next.url)).text(), "third");
+});
+
+test("a failed download never retries as a standby cache miss", async t => {
+  const { server, writer, site, origin, objects, calls } = await setup(t);
+  await origin.close();
+  const next = await receiver({ ...server, reuseStaging: true });
+  t.after(() => next.close());
+  const first = await submit(writer);
+  await next.poll();
+  writeFileSync(join(site.output, "index.html"), "page v2");
+  await submit(writer);
+  const key = "blobs/" + digest("page v2");
+  objects.set(key, Buffer.from("invalid"));
+  const offset = calls.length;
+  const result = await next.poll();
+  assert.equal(result.state, "rejected");
+  assert.equal(result.current, first.target);
+  assert.equal(calls.slice(offset).filter(c => c.method === "GET" && c.key === key).length, 1);
+  assert.equal(await (await fetch(next.url)).text(), "home v1");
 });
