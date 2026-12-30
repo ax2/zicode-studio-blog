@@ -155,3 +155,14 @@ test("receiver polling defaults to one minute and only accepts bounded whole sec
     else assert.throws(read, /blog_deploy_config/);
   }
 });
+
+test("receiver profile enables standby only for an explicit boolean", async t => {
+  const { path } = await fixture(t);
+  const profile = jsonFile(dirname(path), "config.json");
+  const read = () => configuration(path, "receiver", undefined, true).reuseStaging;
+  assert.equal(read(), false);
+  writeFileSync(path, JSON.stringify({ ...profile, reuseStaging: true }));
+  assert.equal(read(), true);
+  writeFileSync(path, JSON.stringify({ ...profile, reuseStaging: "false" }));
+  assert.throws(read, /blog_deploy_config/);
+});
