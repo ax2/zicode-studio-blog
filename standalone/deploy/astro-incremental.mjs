@@ -43,9 +43,9 @@ function metadata(text) {
 
 export async function changedPost(root, prefix, sha) {
   const read = args => git(root, args);
-  if (!/^[0-9a-f]{40}$/.test(sha) || await read(["rev-parse", "HEAD"]) !== sha) incompatible();
-  const parent = await read(["show", "-s", "--format=%P", sha]);
-  if (!/^[0-9a-f]{40}$/.test(parent)) incompatible();
+  if (!/^[0-9a-f]{40}$/.test(sha)) incompatible();
+  const [head, parent, merge] = (await read(["show", "-s", "--format=%H %P", "HEAD"])).split(" ");
+  if (head !== sha || merge || !/^[0-9a-f]{40}$/.test(parent)) incompatible();
   const changes = (await read(["diff", "--name-status", "--no-renames", "-z", parent, sha])).split("\0");
   const images = [];
   let article;
@@ -62,8 +62,11 @@ export async function changedPost(root, prefix, sha) {
     return { parent, images, slug: "" };
   }
   const { path, added } = article;
-  const { header, slug } = metadata(await read(["show", sha + ":" + path]));
-  const before = added ? null : metadata(await read(["show", parent + ":" + path]));
+  const [current, previous] = await together([
+    read(["show", sha + ":" + path]), added ? null : read(["show", parent + ":" + path]),
+  ]);
+  const { header, slug } = metadata(current);
+  const before = added ? null : metadata(previous);
   const catalog = header !== before?.header;
   if (catalog) {
     // Limit existing metadata edits to taxonomy and the cover. Leave arbitrary
@@ -220,11 +223,10 @@ export async function incremental({ dir, root, prefix, sha, pages, build, env = 
   try {
     if (existsSync(join(dir, "src/data/studio-site.json")) || existsSync(join(pages, "studio-site-build.json")))
       incompatible();
-    const change = await changedPost(root, prefix, sha);
+    const [change, baseline] = await together([changedPost(root, prefix, sha), tree(cached)]);
     const { parent, images, catalog } = change;
     const saved = JSON.parse(bytes(pages, "baseline.json"));
     if (saved.sha !== parent || bytes(pages, "commit.txt").toString().trim() !== parent) incompatible();
-    const baseline = await tree(cached);
     if (saved.id !== fingerprint([1, parent, environment(), baseline])) incompatible();
     const slugs = scope(cached, change);
     const restore = () => {

@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { bytes, digest, fail, fingerprint } from "../files.mjs";
 import { git } from "../sync.mjs";
 import { auditScope, incremental, recordBaseline, renderScope } from "./astro-incremental.mjs";
+import { diagramEntry } from "./astro-client.mjs";
 import { acceptPages, packPages, unpackPages } from "./runner-pages.mjs";
 
 const invalid = () => fail("blog_deploy_config");
@@ -38,7 +39,11 @@ export async function checkPush(root, sha, before) {
 }
 
 export async function buildPages({ root, dir, cache, tmp, sha, before },
-  npm = args => execFileSync("npm", args, { cwd: dir, stdio: "inherit" })) {
+  npm = (args, env = process.env) => execFileSync("npm", args, { cwd: dir, env, stdio: "inherit" }),
+  render = renderScope) {
+  // Node invalidates bytecode by version and source. Keep this cache
+  // inside the build-only dependencies, never in the transfer or signer.
+  const env = { ...process.env, NODE_COMPILE_CACHE: join(dir, "node_modules/.cache/studio-compile") };
   const previous = join(tmp, "previous");
   if (existsSync(cache)) renameSync(cache, previous);
   for (const name of [...dependencies, "dist", "dist-inc", "src/data/studio-site.json"])
@@ -49,12 +54,12 @@ export async function buildPages({ root, dir, cache, tmp, sha, before },
   if (reuse) {
     for (const name of dependencies) renameSync(join(previous, name), join(dir, name));
     result = await incremental({ root, dir, sha, pages: previous, prefix: "astro-site/",
-      build: (slug, entry) => renderScope(dir, slug, process.env, entry) });
+      build: (slug, entry) => render(dir, slug, env, entry) });
   } else npm(["ci"]);
   if (result) await auditScope(dir);
   else {
     if (existsSync(join(dir, "dist"))) invalid();
-    npm(["run", "build"]);
+    npm(["run", "build"], env);
   }
   if (existsSync(join(dir, ".astro/studio-site-build.json"))) invalid();
   mkdirSync(cache);
@@ -72,6 +77,24 @@ export async function buildPages({ root, dir, cache, tmp, sha, before },
   const delta = result && process.env.BLOG_FULL_TRANSFER !== "true";
   const sent = packPages(cache, join(tmp, "transfer"), sha, files, delta ? before : null,
     delta ? JSON.parse(bytes(previous, "files.json")) : []);
+  // Astro keys its content store on build configuration, including outDir.
+  // Prime the incremental configuration once after packing the full output.
+  // Render listings only, without guessing which article will change next.
+  if (!result && files.some(file => file.path === "search-index.json")) {
+    const dist = join(cache, "dist");
+    try {
+      const entry = diagramEntry(dist, files);
+      if (entry) {
+        await render(dir, "", env, { root: dist, ...entry });
+        renameSync(join(dir, "dist-inc"), join(tmp, "warm-output"));
+      }
+    } catch {
+      // The full transfer is complete. Never persist a partially warmed store.
+      console.warn("Incremental warm-up failed. The next build will use a fresh cache.");
+      console.log(JSON.stringify({ incremental: false, delta: false, files: files.length, sent }));
+      return;
+    }
+  }
   for (const name of dependencies) renameSync(join(dir, name), join(cache, name));
   writeFileSync(join(cache, "files.json"), JSON.stringify(files));
   writeFileSync(join(cache, "commit.txt"), sha + "\n");

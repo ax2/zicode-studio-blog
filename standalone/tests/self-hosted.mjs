@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, linkSync, readdirSync, utimesSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, linkSync, readdirSync, utimesSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -74,10 +74,11 @@ test("cold full build isolates public hard links and seeds the next Astro cache"
   for (const file of ["package.json", "package-lock.json"]) writeNew(dir, file, "{}");
   writeNew(dir, "public/cover.png", "original");
   const calls = [];
-  await buildPages({ root, dir, cache, tmp, sha, before: parent }, args => {
+  await buildPages({ root, dir, cache, tmp, sha, before: parent }, (args, env) => {
     calls.push(args);
     if (args[0] === "ci") directory(join(dir, "node_modules/.astro"));
     else {
+      assert.equal(env.NODE_COMPILE_CACHE, join(dir, "node_modules/.cache/studio-compile"));
       directory(join(dir, ".astro"));
       writeNew(dir, "dist/index.html", "hello");
       linkSync(join(dir, "public/cover.png"), join(dir, "dist/cover.png"));
@@ -135,6 +136,38 @@ test("wrong event, unsafe name, damaged payload or corrupted local baseline fail
   const stale = await fixture(t);
   writeFileSync(join(stale.cache, "dist/cover.png"), "wrong");
   await assert.rejects(stale.restore());
+});
+
+test("cold warm-up isolates its output and a failed warm-up never seeds the cache", async t => {
+  for (const fail of [false, true]) {
+    const root = scratch(t), dir = directory(join(root, "astro-site"));
+    const cache = join(root, "cache"), tmp = directory(join(root, "tmp"));
+    for (const name of ["package.json", "package-lock.json"]) writeNew(dir, name, "{}");
+    const npm = args => {
+      if (args[0] === "ci") return directory(join(dir, "node_modules"));
+      directory(join(dir, ".astro"));
+      const dist = directory(join(dir, "dist"));
+      writeNew(dist, "index.html", "full");
+      writeNew(dist, "search-index.json", "[]");
+      writeNew(dist, "_astro/BlogPost.astro_astro_type_script_index_0_lang.a.js",
+        'import("./mermaid.core.b.js");import("./preload-helper.c.js")');
+      for (const name of ["mermaid.core.b.js", "preload-helper.c.js"]) writeNew(dist, "_astro/" + name, "code");
+    };
+    let warmed = 0;
+    await buildPages({ root, dir, cache, tmp, sha, before: parent }, npm, async (cwd, slug) => {
+      warmed++;
+      assert.equal(slug, "");
+      writeNew(cwd, "dist-inc/index.html", "warm");
+      if (fail) throw Error("incomplete");
+      writeFileSync(join(directory(join(cwd, "node_modules/.astro")), "data-store.json"), "primed");
+    });
+    assert.equal(warmed, 1);
+    assert.equal(existsSync(join(cache, "key")), !fail);
+    if (!fail) assert.equal(readFileSync(join(cache, "node_modules/.astro/data-store.json"), "utf8"), "primed");
+    const staged = join(root, "staged");
+    await unpackPages(join(tmp, "transfer"), join(root, "unused"), staged, sha, parent);
+    assert.equal(readFileSync(join(staged, "dist/index.html"), "utf8"), "full");
+  }
 });
 
 test("only the provisioned worker with the pinned digest is eligible", t => {

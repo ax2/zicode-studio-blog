@@ -804,7 +804,8 @@ test("GitHub private relay packs small files, splits large ones, resumes receipt
   writeNew(site.output, "duplicate.txt", "file 2");
   const first = await submit(writer);
   assert.equal(first.files.length, 126);
-  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 4);
+  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 2);
+  assert.deepEqual(calls.find(call => call.path === "/git/trees").inline, ["version-" + first.target + ".json", "channel.json"]);
   assert.equal((await other.status()).state, "pending");
   await writer.close();
   behavior.denyStatus = true;
@@ -825,15 +826,33 @@ test("GitHub private relay packs small files, splits large ones, resumes receipt
   writeFileSync(join(site.output, "index.html"), "modified");
   const second = await submit(other);
   assert.equal(second.uploadBytes, 8);
-  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 3);
+  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 1);
+  assert.deepEqual(calls.find(call => call.path === "/git/trees").inline, ["version-" + second.target + ".json", "channel.json"]);
   assert.equal((await origin.poll()).current, second.target);
   assert.equal(await (await fetch(origin.url)).text(), "modified");
   calls.length = 0;
   await submit(other, { rollbackId: first.target });
-  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 1);
+  assert.equal(calls.filter(call => call.method === "POST" && call.path === "/git/blobs").length, 0);
+  assert.deepEqual(calls.find(call => call.path === "/git/trees").inline, ["channel.json"]);
   assert.equal((await origin.poll()).current, first.target);
   assert.equal(await (await fetch(origin.url)).text(), "home v1");
   assert.equal(deployments.length, 3);
+});
+
+test("GitHub retains the separate upload for a large version index", async t => {
+  const { authors, calls } = await setup(t, githubFixture);
+  const body = Buffer.from("one");
+  const file = { path: "index.html", bytes: body.length, sha256: digest(body) };
+  const files = [file, ...Array.from({ length: 1400 }, (_, i) =>
+    ({ ...file, path: ("p".repeat(90) + "/").repeat(8) + String(i).padStart(4, "0") + ".html" }))];
+  const manifest = { format: 1, channel: "demo", source: "external", files };
+  validateManifest(manifest, "demo");
+  const target = digest(JSON.stringify(manifest));
+  const entries = await authors[0].store.stage({
+    base: {}, target, manifest, pending: [file], load: async () => body, completed() {},
+  }, new AbortController().signal);
+  assert.match(entries.get("version-" + target + ".json"), /^[a-f0-9]{40}$/);
+  assert.ok(calls.some(call => call.path === "/git/blobs" && call.bytes > 1024 * 1024));
 });
 
 test("GitHub rejects public repositories, renamed or replaced targets, redirects, and invalid deploy reports", async t => {
