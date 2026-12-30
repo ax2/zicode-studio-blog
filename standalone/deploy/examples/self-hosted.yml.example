@@ -1,0 +1,124 @@
+# Install in the protected SITE repository only after staging acceptance.
+name: Blog article delivery on isolated runners
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'astro-site/src/content/blog/**'
+      - 'astro-site/public/images/**'
+      - 'astro-site/public/heroes/**'
+      - 'astro-site/public/uploads/**'
+      - 'astro-site/public/blog/**'
+permissions:
+  contents: read
+concurrency:
+  group: blog-staging-runners
+  cancel-in-progress: false
+env:
+  BEFORE: ${{ github.event.before }}
+  BLOG_TOOL_SHA: ${{ vars.BLOG_TOOL_SHA }}
+  BLOG_TOOLS: /opt/studio-blog
+jobs:
+  build:
+    runs-on:
+      group: blog-build
+      labels: linux
+    timeout-minutes: 25
+    env:
+      BLOG_RUNNER_CACHE: /var/lib/studio-blog/build
+      BLOG_FULL_TRANSFER: ${{ vars.BLOG_FULL_TRANSFER }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          clean: true
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check the administrator-installed tools
+        run: |
+          tool_git() { git -c safe.directory="$BLOG_TOOLS" -C "$BLOG_TOOLS" "$@"; }
+          test "$(tool_git rev-parse HEAD)" = "$BLOG_TOOL_SHA"
+          dirty=$(tool_git status --porcelain --untracked-files=no)
+          test -z "$dirty"
+      - name: Reuse only the build runner's local cache
+        run: node "$BLOG_TOOLS/standalone/deploy/self-hosted.mjs" build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pages-${{ github.sha }}
+          path: ${{ runner.temp }}/transfer/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+  deliver:
+    needs: build
+    runs-on:
+      group: blog-sign
+      labels: linux
+    timeout-minutes: 55
+    environment: blog-staging
+    concurrency:
+      group: blog-staging-delivery
+      cancel-in-progress: false
+    env:
+      BLOG_RUNNER_CACHE: /var/lib/studio-blog/verified
+      CARGO_TARGET_DIR: /opt/studio-blog/native/target
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          clean: true
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check the administrator-installed tools
+        run: |
+          tool_git() { git -c safe.directory="$BLOG_TOOLS" -C "$BLOG_TOOLS" "$@"; }
+          test "$(tool_git rev-parse HEAD)" = "$BLOG_TOOL_SHA"
+          dirty=$(tool_git status --porcelain --untracked-files=no)
+          test -z "$dirty"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: pages-${{ github.sha }}
+          path: ${{ runner.temp }}/transfer
+      - name: Check the worker, push scope and complete output before loading secrets
+        env:
+          BLOG_WORKER_SHA256: ${{ vars.BLOG_WORKER_SHA256 }}
+        run: node "$BLOG_TOOLS/standalone/deploy/self-hosted.mjs" prepare
+      - name: Sign using the private staging environment and wait for verification
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+          RELAY_TOKEN: ${{ secrets.BLOG_RELAY_TOKEN }}
+          SIGNING_KEY: ${{ secrets.BLOG_SIGNING_KEY }}
+          AUTHOR_PUBLIC: ${{ vars.BLOG_AUTHOR_PUBLIC }}
+          RECEIVER_PUBLIC: ${{ vars.BLOG_RECEIVER_PUBLIC }}
+          RELAY: ${{ vars.BLOG_RELAY }}
+          RELAY_ID: ${{ vars.BLOG_RELAY_ID }}
+          SOURCE: ${{ vars.BLOG_SOURCE }}
+          SOURCE_ID: ${{ vars.BLOG_SOURCE_ID }}
+        run: |
+          set -eu
+          cd "$BLOG_TOOLS"
+          trap 'rm -rf -- "$RUNNER_TEMP/blog-signer"' EXIT
+          node --input-type=module <<'JS'
+          import { mkdirSync, writeFileSync } from "node:fs";
+          import { join } from "node:path";
+          const env = process.env;
+          const dir = join(env.RUNNER_TEMP, "blog-signer");
+          mkdirSync(dir, { mode: 0o700 });
+          function file(name, value) {
+            const path = join(dir, name);
+            writeFileSync(path, value, { flag: "wx", mode: 0o600 });
+            return path;
+          }
+          const root = env.GITHUB_WORKSPACE;
+          file("profile.json", JSON.stringify({
+            role: "automation", channel: "blog-staging", protectArticles: true,
+            sourceDir: join(root, "astro-site"), repository: env.RELAY, repositoryId: Number(env.RELAY_ID),
+            sourceGuard: { root, branch: "main", repository: env.SOURCE, repositoryId: Number(env.SOURCE_ID),
+              credentials: file("source.json", JSON.stringify({ token: env.SOURCE_TOKEN })) },
+            credentials: file("relay.json", JSON.stringify({ token: env.RELAY_TOKEN })),
+            signingKey: file("author.pem", env.SIGNING_KEY),
+            publishers: [file("author.pub", env.AUTHOR_PUBLIC)], receiver: file("receiver.pub", env.RECEIVER_PUBLIC)
+          }));
+          JS
+          node standalone/deploy/auto.mjs "$RUNNER_TEMP/blog-signer/profile.json" \
+            "$RUNNER_TEMP/blog-signer/state" "$RUNNER_TEMP/staging"
+      - name: Keep only the verified baseline
+        run: node "$BLOG_TOOLS/standalone/deploy/self-hosted.mjs" accept
