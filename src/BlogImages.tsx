@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { marked } from "marked";
+import { useDeferredValue, useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace } from "./index";
 import type { MediaTools } from "./BlogWriting";
@@ -10,6 +11,25 @@ export function localImagePath(name?: string) {
   try { path = decodeURIComponent(name.split(/[?#]/, 1)[0]); } catch { return; }
   if (/^\/(?:images|heroes|uploads|blog)\/.+\.(?:png|jpe?g|webp|svg|gif|avif)$/i.test(path)
     && !path.includes("..") && !/[\\\p{Cc}]/u.test(path)) return path;
+}
+
+export function fragment(body: string) {
+  // Template content is inert. Only newly constructed nodes below reach the page.
+  const template = document.createElement("template");
+  try { template.innerHTML = marked.parse(body, { async: false }); }
+  catch { template.content.textContent = body; }
+  return template.content;
+}
+
+export function bodyImages(body: string) {
+  const paths = new Map<string, string>();
+  if (/!\[|<img\b/i.test(body)) {
+    for (const element of Array.from(fragment(body).querySelectorAll("img[src]"))) {
+      const path = element.getAttribute("src")!;
+      if (localImagePath(path)) paths.set(path, element.getAttribute("alt") || path.split("/").pop()!);
+    }
+  }
+  return [...paths];
 }
 
 type Source = string | File;
@@ -41,10 +61,15 @@ export function useDesktopImages(model: BlogWorkspace, isolated: boolean): Media
   useEffect(() => { setSelection(undefined); }, [siteKey]);
   const { invoke, article, site } = model;
   const collection = site?.collection;
-  const names = !isolated && site?.generatedImages ?
-    [...new Set(((article?.heroImage ?? "") + "\n" + (article?.body ?? ""))
-      .match(/\/uploads\/[a-f0-9]{64}\.png\b/g))].slice(0, 16).join("\n") : "";
-  const [loaded, setLoaded] = useState<{ key: string; images: Map<string, string> }>();
+  const body = useDeferredValue(isolated ? "" : article?.body ?? "");
+  const cover = article?.heroImage ?? site?.catalog?.[model.edit?.path ?? ""]?.heroImage;
+  const paths = useMemo(() => {
+    const names = [cover, ...bodyImages(body).map(([name]) => name)];
+    return [...new Set(names.map(localImagePath).filter((name): name is string => !!name))];
+  }, [body, cover]);
+  const names = !isolated && site?.generatedImages
+    ? paths.filter(path => /^\/uploads\/[a-f0-9]{64}\.png$/.test(path)).slice(0, 16).join("\n") : "";
+  const [loaded, setLoaded] = useState<{ key: string; names: string; images: Map<string, string> }>();
   const images = loaded?.key === siteKey ? loaded.images : undefined;
   useEffect(() => {
     if (!root || !names) { setLoaded(undefined); return; }
@@ -62,7 +87,7 @@ export function useDesktopImages(model: BlogWorkspace, isolated: boolean): Media
           next.set(path, data);
         } catch { if (!active) return; } // Missing or replaced file. Keep the folder fallback.
       }
-      if (active) setLoaded({ key: siteKey, images: next });
+      if (active) setLoaded({ key: siteKey, names, images: next });
     })();
     return () => { active = false; };
   }, [root, siteKey, collection, invoke, names]);
@@ -96,5 +121,9 @@ export function useDesktopImages(model: BlogWorkspace, isolated: boolean): Media
       <small>{t("Read-only for this session. No files are uploaded.")}</small>
     </div>,
     connected: !!files,
+    // Keep the library picker available. In the editor, wait for the host
+    // before asking the author for additional access to the image folder.
+    needsFolder: !files && (!names || (loaded?.key === siteKey && loaded.names === names)) &&
+      paths.some(path => !images?.has(path)),
   };
 }

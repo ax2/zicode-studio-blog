@@ -1,21 +1,12 @@
 import { createElement, useEffect, useMemo, useState, type ReactNode } from "react";
-import { marked } from "marked";
 import { t } from "@zicode/studio-sdk";
-import { LocalImage, localImagePath } from "./BlogImages";
+import { fragment, bodyImages, LocalImage, localImagePath } from "./BlogImages";
 import { formatting, omit } from "./previewMarkup";
 import { placements } from "./article-art";
 import { Icon } from "./BlogIcon";
 import type { MediaTools } from "./BlogWriting";
 
 type Images = { site: string; media?: MediaTools };
-
-function fragment(body: string) {
-  // Template content is inert. Only newly constructed nodes below reach the page.
-  const template = document.createElement("template");
-  try { template.innerHTML = marked.parse(body, { async: false }); }
-  catch { template.content.textContent = body; }
-  return template.content;
-}
 
 function render(node: Node, key: number, images: Images, depth = 0): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent;
@@ -61,16 +52,7 @@ export function BodyImages({ site, media, body, updateImage }: Images & { body: 
     const timer = setTimeout(() => setSnapshot(body), 250);
     return () => clearTimeout(timer);
   }, [body, snapshot]);
-  const items = useMemo(() => {
-    const paths = new Map<string, string>();
-    if (/!\[|<img\b/i.test(snapshot)) {
-      for (const element of Array.from(fragment(snapshot).querySelectorAll("img[src]"))) {
-        const path = element.getAttribute("src")!;
-        if (localImagePath(path)) paths.set(path, element.getAttribute("alt") || path.split("/").pop()!);
-      }
-    }
-    return [...paths];
-  }, [snapshot]);
+  const items = useMemo(() => bodyImages(snapshot), [snapshot]);
   if (!media || !items.length) return null;
   const photos = items.flatMap(([path, alt]) => {
     const source = media.asset(site, path);

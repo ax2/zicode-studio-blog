@@ -20,6 +20,7 @@ export type MediaTools = {
   asset(site: string, name?: string): string | File | undefined;
   folder?: ReactNode;
   connected?: boolean;
+  needsFolder?: boolean;
   ImagePicker?: ComponentType<{
     model: BlogWorkspace; kind: "body" | "cover"; selected: string; close(): void;
     apply(path: string, description: string): void;
@@ -184,8 +185,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
           <button className="btn" type="button" disabled={busy} onClick={model.restore}>{t("Restore local copy")}</button>
         </div>}
         {recoveryError && <p role="status">{t("Local recovery storage is unavailable.")}</p>}
-        {view.panel === "editor" && media?.folder && !media.connected && (preview || !compact) &&
-          (coverName || /!\[|<img\b/i.test(article.body)) && media.folder}
+        {view.panel === "editor" && media?.needsFolder && (preview || !compact) && media.folder}
         {!preview && !compact && !focus && header && coverImage}
         <fieldset className="write" disabled={busy || preview} hidden={preview}>
           <div className="title-panel" hidden={compact}>

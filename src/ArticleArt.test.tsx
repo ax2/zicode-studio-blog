@@ -4,7 +4,7 @@ import { setLocale, type StudioModels } from "@zicode/studio-sdk";
 import { Blog, type Invoke, type Request, type Site } from "./index";
 import { parseDraft } from "./WriteDraft";
 import { rulesFor } from "./AuthoringSettings";
-import { coverFrame, paintTitle, illustrate, rasterize } from "./article-art";
+import { automatic, illustrationAnchor, coverFrame, paintTitle, illustrate, rasterize } from "./article-art";
 
 beforeEach(() => {
   setLocale("en");
@@ -141,6 +141,14 @@ it("uses the pinned Studio model for manual art without sending article text", a
   await waitFor(() => expect(requests).toContainEqual({ action: "readGeneratedImage", site: "lab", collection: "src/content/blog", path: asset }));
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(view.container.querySelector('img[src="data:image/png;base64,YQ=="]')).toBeTruthy());
+  expect(view.queryByText("Select public for image previews")).toBeNull();
+  await click("Markdown preview");
+  expect(view.queryByText("Select public for image previews")).toBeNull();
+  await click("Markdown preview");
+  fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: "![Missing](/images/missing.png)" } });
+  await view.findByText("Select public for image previews");
+  fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: "![Remote](https://example.invalid/a.png)" } });
+  await waitFor(() => expect(view.queryByText("Select public for image previews")).toBeNull());
 });
 
 it.each([
@@ -329,4 +337,64 @@ it("keeps a Chinese word and its closing punctuation together in the local title
   } as unknown as CanvasRenderingContext2D, "本机程序如何运行程序？", 1680, 720);
   expect(lines.join("")).toBe("本机程序如何运行程序？");
   expect(lines.at(-1)).toContain("程序？");
+});
+
+it.each([0, 255])("balances title phrases with a fine contrasting outline on background %i", value => {
+  const lines: string[] = [];
+  const ctx = {
+    font: "", strokeText: vi.fn(), fillText: (s: string) => lines.push(s),
+    getImageData: () => ({ data: [value, value, value, 255] }),
+    measureText(s: string) { return { width: Array.from(s).length * Number(this.font.match(/(\d+)px/)![1]) }; },
+  };
+  const canvas = ctx as unknown as CanvasRenderingContext2D;
+  paintTitle(canvas, "只改一篇博客，为什么要重建整站？", 1533, 657);
+  expect(lines).toEqual(["只改一篇博客，", "为什么要重建整站？"]);
+  expect(canvas.lineWidth).toBeLessThan(3);
+  expect(canvas.fillStyle).toBe(value ? "#142d52" : "#fffaf1");
+});
+
+it("matches a whole paragraph, leaving notes, tables, fenced examples and CRLF intact", () => {
+  const body = [
+    '<div role="note">', "", "搜索索引与 RSS", "", "</div>", "", "## 实践", "",
+    "~~~", "搜索索引与 RSS", "~~~", "", "|搜索索引|RSS|", "|---|---|", "",
+    "这次只修改正文，", "同时更新搜索索引与 RSS。", "", "其他页面复用。",
+  ].join("\r\n");
+  expect(illustrationAnchor(body, "搜索索引与 RSS")?.line).toBe(17);
+  expect(illustrate(body, asset, "搜索索引与 RSS", automatic))
+    .toBe(body.replace("其他页面复用。", "![搜索索引与 RSS](" + asset + ")\r\n\r\n其他页面复用。"));
+  expect(illustrate("", asset, "Empty", automatic)).toBe("![Empty](" + asset + ")\n");
+  expect(illustrationAnchor("> Quote\n\n- List\n\n![Only](/images/x.png)", "Quote")).toBeUndefined();
+});
+
+it("previews automatic placement, supports manual append and uses the edited description", async () => {
+  const { click, view } = await setup();
+  await click("Close");
+  const input = view.getByLabelText("Markdown text");
+  fireEvent.change(input, { target: { value: "Intro\n\n## Water\n\nLake waves\n\nRiver delta\n\nEnd" } });
+  await click("AI images");
+  await click("Body illustration");
+  await click("Review prompts");
+  const dialog = within(view.getByRole("dialog"));
+  const picker = await dialog.findByLabelText("Illustration position") as HTMLSelectElement;
+  expect(picker.selectedOptions[0].textContent).toContain("Lake waves");
+  fireEvent.change(picker, { target: { value: "-1" } });
+  expect(picker.selectedOptions[0].textContent).toBe("Append to article");
+  fireEvent.change(picker, { target: { value: String(automatic) } });
+  fireEvent.change(dialog.getByLabelText("Image description"), { target: { value: "River delta" } });
+  expect(picker.selectedOptions[0].textContent).toContain("River delta");
+  await click("Generate this image");
+  await click("Apply selected · 1");
+  await dialog.findByText("Applied");
+  await click("Close");
+  expect((input as HTMLTextAreaElement).value).toContain("River delta\n\n![River delta](" + asset + ")\n\nEnd");
+});
+
+it("prefers explanatory prose over the summary and skips a paragraph already illustrated", () => {
+  const intro = "The introduction is long enough to fill a full paragraph.";
+  const first = "A change to a single post also affects the search index.";
+  const second = "A new category affects both the old and the new archives.";
+  const article = [intro, "## Building", "Three cases.", first, second].join("\n\n");
+  expect(illustrationAnchor(article, "")?.line).toBe(7);
+  const updated = illustrate(article, asset, "Index", automatic, "");
+  expect(illustrationAnchor(updated, "")?.line).toBe(11);
 });

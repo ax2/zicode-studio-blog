@@ -385,3 +385,21 @@ it.each(["blog_folder_write_denied", "blog_disk_full", "blog_write_failed", "blo
   expect(disk["backup.md"]).toContain("Protected work");
   expect(disk["b.md"]).not.toContain("Protected work");
 });
+
+it("waits for a generated file before offering folder access, and restores it on read failure", async () => {
+  const { site, disk, invoke } = fixture();
+  site.generatedImages = true;
+  const image = "/uploads/" + "c".repeat(64) + ".png";
+  disk["b.md"] += "\n\n![River](" + image + ")";
+  let rejectRead!: () => void;
+  const pending = new Promise<string>((_, reject) => { rejectRead = () => reject(Error("missing")); });
+  const read = vi.fn(() => pending);
+  const bridge = ((r: Request) => r.action === "readGeneratedImage" ? read() : invoke(r)) as Invoke;
+  const view = render(<Blog invoke={bridge} />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  expect(view.queryByText("Select public for image previews")).toBeNull();
+  rejectRead();
+  await view.findByText("Select public for image previews");
+  fireEvent.click(view.getByRole("button", { name: "Atlas" }));
+  await waitFor(() => expect(view.queryByText("Select public for image previews")).toBeNull());
+});
