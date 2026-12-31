@@ -80,6 +80,29 @@ it("reviews four prompts, preserves the current draft and saves only the other s
   await waitFor(() => expect(files["a.md"]).toContain("heroImage: " + asset));
 });
 
+it("requests PNG output from the dedicated image route and never retries on the text model", async () => {
+  const effective = { modelId: "gpt-image-2", provider: "openai-studio", fingerprint: "img", name: "Paint", supportsImages: false };
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const request = vi.fn().mockResolvedValue({ model: effective, text: png });
+  const imageV1 = { load: async () => ({ revision: "art", effective, models: [effective], selection: effective }),
+    request, select: vi.fn(), openSettings: vi.fn() };
+  const models = { imageV1, load: vi.fn(), request: vi.fn(), select: vi.fn(), openSettings: vi.fn() };
+  const { panel, click } = await setup(models);
+  fireEvent.click(panel.getByRole("checkbox", { name: /Write my own/ }));
+  await click("Review prompts");
+  fireEvent.change(await panel.findByLabelText("Prompt 1"), { target: { value: "Lake at dawn" } });
+  await click("Generate this image");
+  await panel.findByText("Regenerate");
+  expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    prompt: "Lake at dawn", confirmed: true, fingerprint: "img", revision: "art",
+  }));
+  request.mockRejectedValueOnce(Error("module_model_provider_rejected"));
+  await click("Regenerate");
+  await panel.findByRole("alert");
+  expect(models.load).not.toHaveBeenCalled();
+  expect(models.request).not.toHaveBeenCalled();
+});
+
 it("uses the pinned Studio model for manual art without sending article text", async () => {
   const effective = { modelId: "ink", provider: "lab", fingerprint: "f", name: "Ink", supportsImages: false };
   const request = vi.fn().mockRejectedValueOnce(Error("no credit")).mockResolvedValue({

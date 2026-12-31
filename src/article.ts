@@ -1,4 +1,4 @@
-import { isMap, parseDocument } from "yaml";
+import { isMap, isScalar, parseDocument } from "yaml";
 
 export type Framework = "astro" | "hugo";
 
@@ -140,8 +140,18 @@ export function writeArticle(
       changed = true;
     }
   }
+  let coverOnly: string | undefined;
   // Keep non-string cover metadata and original YAML formatting until the author edits the cover.
   if (next.heroImage !== undefined && next.heroImage !== (before?.heroImage ?? "")) {
+    const cover = doc.get("heroImage", true);
+    // Replacing a simple scalar should not reformat unrelated lists and comments.
+    if (!changed && next.heroImage && isScalar(cover) && typeof cover.value === "string" &&
+        !cover.anchor && !cover.tag && cover.range && !cover.type?.startsWith("BLOCK")) {
+      const [start, end] = cover.range;
+      const plain = cover.type === "PLAIN" && /^\/uploads\/[a-zA-Z0-9._-]+$/.test(next.heroImage);
+      const value = plain ? next.heroImage : JSON.stringify(next.heroImage);
+      coverOnly = parts[2].slice(0, start) + value + parts[2].slice(end);
+    }
     if (next.heroImage) doc.set("heroImage", next.heroImage);
     else doc.delete("heroImage");
     changed = true;
@@ -156,13 +166,14 @@ export function writeArticle(
     "draft",
   ] as const) {
     if (before && JSON.stringify(before[key]) === JSON.stringify(next[key])) continue;
+    coverOnly = undefined;
     const name = key === "pubDate" || key === "category" ? fields[key] : key;
     if (key === "pubDate" && !date) doc.delete(name);
     else doc.set(name, next[key]);
     changed = true;
   }
   const newline = parts[1].includes("\r\n") ? "\r\n" : "\n";
-  const yaml = changed ? doc.toString({ lineWidth: 0 }).replace(/\r?\n/g, newline) : parts[2];
+  const yaml = coverOnly ?? (changed ? doc.toString({ lineWidth: 0 }).replace(/\r?\n/g, newline) : parts[2]);
   const body =
     before && next.body === before.body ? next.body : next.body.replace(/\r?\n/g, newline);
   return parts[1] + yaml + parts[3] + (!parts[3].endsWith("\n") && body ? newline : "") + body;

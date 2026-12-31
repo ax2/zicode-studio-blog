@@ -77,9 +77,9 @@ test("Windows Studio discovery, consent, disconnect and changed model", { skip: 
   const dir = join(profile, "system", "scenes", createHash("sha256").update(scene).digest("hex").slice(0, 32));
   mkdirSync(dir, { recursive: true });
   const selected = { provider: "local", modelId: "ink" };
-  const publish = mark => writeFileSync(join(dir, "standalone-settings.json"), JSON.stringify({
+  const publish = (mark, blogImage) => writeFileSync(join(dir, "standalone-settings.json"), JSON.stringify({
     version: 1, scene, locale: "en", theme: "clean", catalog: {
-      bindings: { blog: { selection: selected } }, effective: null,
+      bindings: { blog: { selection: selected } }, effective: null, blogImage,
       models: [{ ...selected, name: "Ink", fingerprint: mark.repeat(64) }],
     },
   }));
@@ -95,6 +95,7 @@ test("Windows Studio discovery, consent, disconnect and changed model", { skip: 
     socket.once("data", data => {
       const request = JSON.parse(data);
       requests.push(request);
+      if (request.raster) return socket.end(JSON.stringify({ text: "data:image/png;base64,iVBORw0KGgo" + "A".repeat(300000) }) + "\n");
       if (request.prompt === "cancel") return controller.abort();
       if (request.prompt === "drop") return socket.destroy();
       if (request.prompt === "length") return socket.end(JSON.stringify({ error: "module_model_output_truncated" }) + "\n");
@@ -130,4 +131,14 @@ test("Windows Studio discovery, consent, disconnect and changed model", { skip: 
   publish("a");
   await assert.rejects(generate("length"), /blog_module_model_output_truncated/);
   await assert.rejects(generate("unsafe"), /blog_image_unavailable/);
+  const selection = { provider: "openai-studio", modelId: "gpt-image-2" };
+  publish("a", { selection, effective: null });
+  assert.equal((await imageModel({ action: "imageModel" }, env)).ready, false);
+  publish("a", { selection, effective: { ...selection, fingerprint: "c".repeat(64) } });
+  await assert.rejects(generate("old approval"), /blog_image_changed/);
+  const image = await imageModel({ action: "imageModel" }, env);
+  assert.equal(image.vector, false);
+  const png = await imageModel({ action: "generateImage", text: "night", approved: true, confirmationId: image.revision }, env);
+  assert.ok(png.length > 300000);
+  assert.deepEqual(requests.at(-1), { client: peer.client, fingerprint: "c".repeat(64), prompt: "night", raster: true });
 });

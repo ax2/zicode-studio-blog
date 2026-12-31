@@ -79,6 +79,23 @@ export function outgoing(vector: boolean | undefined, prompt: string) {
 
 export async function artModel(model: BlogWorkspace, models?: StudioModels): Promise<ArtModel> {
   if (models) {
+    // Optional capability added by Studio. Older hosts support vector plans only.
+    const images = (models as StudioModels & { imageV1?: StudioModels }).imageV1;
+    const route = await images?.load();
+    if (images && route?.selection) {
+      const { effective, revision } = route;
+      if (!effective) return { label: route.selection.modelId };
+      return {
+        label: effective.provider + " / " + effective.modelId, vector: false,
+        async generate(prompt, signal) {
+          const result = await images.request({ prompt, signal, confirmed: true, revision, fingerprint: effective.fingerprint });
+          signal.throwIfAborted();
+          if (result.model.fingerprint !== effective.fingerprint) throw Error("blog_image_changed");
+          if (!result.text.startsWith("data:image/png;base64,iVBORw0KGgo")) throw Error("module_model_response_invalid");
+          return result.text;
+        },
+      };
+    }
     const { revision, effective } = await models.load();
     if (!effective) return { label: "" };
     return {

@@ -1,6 +1,15 @@
 import { expect, it, vi } from "vitest";
 import { blankArticle, homepagePicks, readArticle, writeArticle } from "./article";
 
+it("changes just the image and body without normalizing YAML lists or dropping concurrent text edits", () => {
+  const source = "---\r\ntitle: Tree\r\npubDate: 2026-03-01\r\ntags: ['a', 'b']\r\nheroImage: \"old.png\" # credit\r\n---\r\nBody";
+  const { article } = readArticle(source, "tree.md");
+  const next = { ...article, heroImage: "/uploads/new.png", body: "Lake" };
+  expect(writeArticle(source, "tree.md", next)).toBe(source.replace("old.png", next.heroImage).replace("Body", next.body));
+  const both = writeArticle(source, "tree.md", { ...next, title: "Sky" });
+  expect(readArticle(both, "tree.md").article).toMatchObject({ title: "Sky", heroImage: next.heroImage });
+});
+
 it("edits a cover without rewriting unrelated fields or an untouched structured cover", () => {
   const source = "---\ntitle: Tree\npubDate: 2026-03-01\nheroImage: {src: forest.png}\ncustom: keep\n---\nBody";
   const { article } = readArticle(source, "tree.md");
