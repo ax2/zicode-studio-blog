@@ -128,8 +128,10 @@ export function publisher(site, config) {
     return progress;
   }
 
-  function prepare({ buildId, external, rollbackId }) {
-    return scan({ buildId, external }, rollbackId);
+  function prepare({ buildId, external, rollbackId, unpublish }) {
+    if (unpublish !== undefined && (rollbackId != null || typeof unpublish !== "string" || !unpublish))
+      fail("blog_deploy_articles");
+    return scan({ buildId, external, unpublish }, rollbackId);
   }
 
   // Only the trusted push runner has a pinned source identity, no user
@@ -146,6 +148,7 @@ export function publisher(site, config) {
       if (base.state === "pending") fail("blog_deploy_pending");
       const previous = base.current ? (await readManifest(config, base.current, signal)).files : [];
       let snapshot, manifest, target, skipped, sourcePath, flagged, articles, sourceCheck, protectedPages;
+      let candidate;
       if (rollbackId != null) {
         if (!online || !isDigest(rollbackId) || rollbackId !== base.previous) fail("blog_publish_changed");
         manifest = await readManifest(config, rollbackId, signal);
@@ -156,6 +159,15 @@ export function publisher(site, config) {
         sourceCheck = await inspectSource(site, articles.rows, config.sourceGuard, signal);
         options.input = approvalInput(snapshot.input, sourceCheck);
         protectedPages = removedArticles(previous.map(file => file.path), manifest.files, config.protectArticles);
+      }
+      // A normal publish (including automation) remains blocked. A separate
+      // author review must explicitly name the single page backed by a draft.
+      if (online && !push && !rollbackId && config.protectArticles) {
+        candidate = snapshot.draftRemoval(protectedPages);
+      }
+      if (options.unpublish !== undefined) {
+        if (!candidate || candidate !== options.unpublish) fail("blog_deploy_articles");
+        protectedPages = [];
       }
       signal.throwIfAborted();
       const { pending, ...diff } = changes(previous, manifest.files);
@@ -174,7 +186,7 @@ export function publisher(site, config) {
       if (online && base.current !== target && !blocked) review = plan;
       return { phase: "review", confirmationId, expires, current: base.current, target,
         articles, sourceCheck, protectedPages, blocked, coverageBlocked,
-        rollback: !!rollbackId, source: manifest.source, sourcePath, skipped, flagged, ...diff,
+        candidate, unpublish: options.unpublish, rollback: !!rollbackId, source: manifest.source, sourcePath, skipped, flagged, ...diff,
         uploadBytes: rollbackId ? 0 : pending.reduce((sum, file) => sum + file.bytes, 0) };
     });
   }
@@ -227,6 +239,7 @@ export function publisher(site, config) {
     const issued = Date.now();
     const body = envelope(config.signingKey, "release", channel, {
       sequence: base.sequence + 1, parent: base.id, before: base.current, version: target,
+      ...(options.unpublish && { unpublish: options.unpublish }),
       operation: rollbackId ? "rollback" : "publish", issued, expires: issued + validity,
     });
     const id = digest(body);
@@ -264,7 +277,7 @@ export function publisher(site, config) {
     reviewDigest() {
       if (!review) fail("blog_publish_changed");
       const { base, options, target, rollbackId } = review;
-      return digest(JSON.stringify([base.sequence, base.id, base.etag, base.current, target, rollbackId, options.input]));
+      return digest(JSON.stringify([base.sequence, base.id, base.etag, base.current, target, rollbackId, options.input, options.unpublish]));
     },
     leave() {
       if (progress.phase === "scanning" || progress.phase === "review") cancel();

@@ -3,7 +3,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { checkFiles, digest, fail, limits, mediaType, MiB, resolveFile, safeName } from "../files.mjs";
 import { parallel } from "./parallel.mjs";
-import { inspectArticles } from "./articles.mjs";
+import { draftRemoval, inspectArticles } from "./articles.mjs";
 import { hiddenPaths } from "./article-scope.mjs";
 import { managedInput } from "../manage/delivery.mjs";
 
@@ -176,5 +176,6 @@ export async function releaseSnapshot(site, options, { channel, exclude }, signa
   if (raw.length > maxManifest) fail("blog_publish_too_large");
   const { articles, input: articleInput } = await inspectArticles(site, list, files, dir, external, signal, pages);
   const input = managedInput(site, external, files, articleInput, reason);
-  return { dir, publicRoot, pages, manifest, raw, id: digest(raw), skipped, flagged, articles, input };
+  return { dir, publicRoot, pages, manifest, raw, id: digest(raw), skipped, flagged, articles, input,
+    draftRemoval: removed => draftRemoval(list, removed) };
 }

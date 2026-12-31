@@ -57,6 +57,14 @@ node standalone/deploy/author.mjs review $profilePath --github-cli
 - `unchanged: true` 表示该清单已在当前版本。无变化或被阻止时均不产生确认摘要。
 - `target` 是静态清单的版本标识。只有 `approval` 可用于确认。它还绑定源码证据、交付分支基准、配置、签名身份和有效期。有效期为 15 分钟，`expires` 为 Unix 毫秒时间。仍需逐项核对文件内容、媒体和页面展示。
 
+## 单篇下线
+
+将文章转为草稿并同步，再用当前源码重新构建。普通审核会将单篇下线作为受保护的删除拦截。只有 candidate 对应本次要下线的公开文章页，且其他审核项均通过时，才按其精确路径再次核对。以下示例使用虚构路径。
+
+    node standalone/deploy/author.mjs review $profilePath --github-cli --files --unpublish blog/sample/index.html
+
+核实返回的 unpublish、版本摘要及完整变更，再按下一节使用新生成的一次性确认摘要。不能将该选项传给发布命令。路径必须唯一对应一篇现有草稿，且只能移除一个受保护的常规文章页。自定义路由、集合、首页和多页移除仍被拦截。接收端根据签名指令和当前清单重新核对，未通过时保留现有版本。
+
 ## 确认与回执
 
 核对后，手动将下面的占位值替换为本次审核的完整 `approval`。不要将审核命令的输出直接管道到确认命令。

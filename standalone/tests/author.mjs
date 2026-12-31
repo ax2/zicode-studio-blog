@@ -231,3 +231,25 @@ test("stale, superseded, changed-source, changed-content and altered-profile app
   assert.equal(blocked.approval, undefined);
   assert.equal(relay.calls.some(call => call.method !== "GET"), false);
 });
+
+test("the one-use approval binds an explicitly named draft removal", async t => {
+  const { dir, config, data, run, relay } = await scenario(t);
+  const agent = await receiver({ ...relay.server, protectArticles: true });
+  t.after(() => agent.close());
+  await run("publish", (await run("review")).approval);
+  assert.equal((await agent.poll()).state, "verified");
+  const file = join(dir, "src/content/blog/public.md");
+  writeFileSync(file, readFileSync(file, "utf8").replace("draft: false", "draft: true"));
+  await git(dir, ["commit", "-am", "Unpublish public"]);
+  const blocked = await run("review");
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.candidate, "blog/public/index.html");
+  assert.equal(blocked.approval, undefined);
+  const options = authorOptions(["review", join(data, "profile.json"), "--github-cli", "--unpublish", blocked.candidate]);
+  const removal = await runAuthor(options, config, data);
+  assert.equal(removal.unpublish, blocked.candidate);
+  await run("publish", removal.approval);
+  assert.equal((await agent.poll()).state, "verified");
+  assert.equal((await fetch(agent.url + "blog/public/")).status, 404);
+  await assert.rejects(run("publish", removal.approval), /publish_changed/);
+});

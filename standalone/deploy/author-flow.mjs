@@ -12,14 +12,14 @@ const changed = () => fail("blog_publish_changed");
 
 export function authorOptions(args) {
   const { values, positionals, tokens } = parseArgs({ args, allowPositionals: true, tokens: true, options: {
-    "github-cli": { type: "boolean" }, approve: { type: "string" }, files: { type: "boolean" },
+    "github-cli": { type: "boolean" }, approve: { type: "string" }, unpublish: { type: "string" }, files: { type: "boolean" },
   } });
   const [action, path] = positionals;
   if (positionals.length !== 2 || !isAbsolute(path) || !["review", "publish", "status", "collections"].includes(action) ||
-      !values["github-cli"] || (action !== "review" && values.files) ||
+      !values["github-cli"] || (action !== "review" && (values.files || values.unpublish !== undefined)) ||
       (action === "publish" ? !isDigest(values.approve) : values.approve !== undefined) ||
       tokens.filter(item => item.kind === "option").length !== Object.keys(values).length) invalid();
-  return { action, path, approve: values.approve, files: values.files };
+  return { action, path, approve: values.approve, unpublish: values.unpublish, files: values.files };
 }
 
 // Only the CLI entry point calls this function. The profile can never supply
@@ -43,7 +43,7 @@ function summary(review, details) {
   const changes = { added: 0, changed: 0, same: 0, removed: removed.length };
   for (const file of files) changes[file.change]++;
   return {
-    phase: "review", current, target, blocked, coverageBlocked, unchanged: current === target,
+    phase: "review", current, target, candidate: review.candidate, unpublish: review.unpublish, blocked, coverageBlocked, unchanged: current === target,
     sourceCheck, articles: articles.counts, skipped, flagged: flagged.length, protectedPages: protectedPages.length,
     fileCount: files.length, totalBytes, uploadBytes, changes,
     ...(details && { files, removed }),
@@ -70,7 +70,7 @@ async function collectionPaths(config, data) {
 
 // Only the one-use local review can authorize a write. Recovery IDs are
 // for comparison only and never stand in for an approval.
-export async function runAuthor({ action, approve, files }, config, data, workerFactory = fileWorker) {
+export async function runAuthor({ action, approve, files, unpublish }, config, data, workerFactory = fileWorker) {
   const { authorProfile, sourceDir: dir } = config;
   if (!isDigest(authorProfile) || !config.store || !config.sourceGuard?.upstream || config.protectArticles !== true)
     invalid();
@@ -82,15 +82,18 @@ export async function runAuthor({ action, approve, files }, config, data, worker
     return id ? { ...status, submission: { id, matches: id === status.id } } : status;
   }
   if (action === "collections") return collectionPaths(config, data);
-  if (action === "publish") validate(jsonFile(data, recordName), approve);
-  else if (action !== "review") invalid();
+  if (action === "publish") {
+    const saved = jsonFile(data, recordName);
+    validate(saved, approve);
+    unpublish = saved.unpublish;
+  } else if (action !== "review") invalid();
   const worker = workerFactory(dir);
   let writer;
   try {
     const { framework, collection } = await worker.call({ action: "list" });
     if (!["astro", "hugo"].includes(framework) || !collection) fail("blog_invalid_site");
     writer = publisher({ dir, worker, framework, collection, data }, config);
-    writer.prepare({ external: true });
+    writer.prepare({ external: true, unpublish });
     const review = await writer.settled();
     if (review.phase === "error") fail(review.error);
     if (review.phase !== "review") changed();
@@ -99,7 +102,7 @@ export async function runAuthor({ action, approve, files }, config, data, worker
       const result = summary(review, files);
       let record = null;
       if (!review.blocked && !result.unchanged) {
-        record = { expires: review.expires, nonce: review.confirmationId };
+        record = { expires: review.expires, nonce: review.confirmationId, unpublish };
         record.approval = proof(record);
         Object.assign(result, { approval: record.approval, expires: record.expires });
       }
