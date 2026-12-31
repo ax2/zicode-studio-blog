@@ -167,12 +167,19 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
       }
     });
   }
+  function dismiss() {
+    if (working) return;
+    // Leave the modal top layer before the editor restores the launch button's focus.
+    dialog.current?.close();
+    close();
+  }
+
   return <dialog ref={dialog} className="art-sheet" aria-label={t("AI images")} onCancel={event => {
     event.preventDefault();
-    if (!working) close();
+    dismiss();
   }}>
     <header><h2>{t("AI images")}</h2>
-      <button type="button" className="icon-btn" disabled={working} onClick={close} aria-label={t("Close")}><Icon name="close" /></button>
+      <button type="button" className="icon-btn" disabled={working} onClick={dismiss} aria-label={t("Close")}><Icon name="close" /></button>
     </header>
     <div className="art-model">
       <span>{service?.label || t("Studio model")} {service?.vector && " · " + t("Vector illustration")}</span>

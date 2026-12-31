@@ -90,6 +90,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
   const [properties, setProperties] = useState(false);
   const [compact, setCompact] = useState(false);
   const [art, setArt] = useState(false);
+  const artButton = useRef<HTMLButtonElement>(null);
   const [header, setHeader] = useState(true);
   const [picker, setPicker] = useState<{ kind: "body" | "cover"; start: number; end: number; visual?: VisualEditor; selected?: string }>();
   const formId = useId();
@@ -157,7 +158,10 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
       </div>
     </header>
 
-    {art && <ArticleArt key={JSON.stringify([siteKey, path])} model={model} close={() => setArt(false)} />}
+    {art && <ArticleArt key={JSON.stringify([siteKey, path])} model={model} close={() => {
+      setArt(false);
+      artButton.current?.focus({ preventScroll: true });
+    }} />}
     {publish && <PublishArticle key={JSON.stringify([siteKey, path, model.revision, dirty])}
       model={model} view={view} isolated={isolated} close={() => setPublish(false)} />}
     <form className="paper" id={formId} ref={model.editorView}
@@ -181,7 +185,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
               {article.pubDate && <span><Icon name="calendar" size={15} />{article.pubDate.slice(0, 10)}</span>}
               {edit.categories && <span><Icon name="folder" size={15} />{edit.categories}</span>}
               {edit.tags && <span className="tag-text"><Icon name="tag" size={15} />{edit.tags}</span>}
-              <button type="button" className="text-btn art-open" onClick={() => {
+              <button ref={artButton} type="button" className="text-btn art-open" onClick={() => {
                 // Keep the open dialog visible if the host narrows to one pane.
                 if (view.mobile === "list") view.show("editor");
                 setArt(true);

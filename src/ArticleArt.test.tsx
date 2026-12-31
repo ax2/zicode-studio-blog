@@ -76,7 +76,9 @@ it("reviews four prompts, preserves the current draft and saves only the other s
   expect(files["a.md"]).not.toContain(asset);
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("![Lake](" + asset + ")");
-  await click("Save article");
+  const opener = view.getByRole("button", { name: "AI images" });
+  expect(document.activeElement).toBe(opener);
+  fireEvent.keyDown(opener, { key: "s", ctrlKey: true });
   await waitFor(() => expect(files["a.md"]).toContain("heroImage: " + asset));
 });
 
