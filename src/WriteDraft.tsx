@@ -12,7 +12,7 @@ async function loadWriter({ models, site, root, invoke }: BlogWorkspace): Promis
   if (models) {
     const { effective, revision } = await models.load();
     if (!effective) return { label: "" };
-    return { label: effective.provider + " / " + effective.modelId, async generate(prompt, signal) {
+    return { label: [effective.provider === "app-local" ? effective.name : effective.alias, effective.provider + " / " + effective.modelId].filter(Boolean).join(" · "), async generate(prompt, signal) {
       const result = await models.request({ prompt, signal, confirmed: true, revision, fingerprint: effective.fingerprint });
       if (result.model.fingerprint !== effective.fingerprint) throw Error("module_model_config_changed");
       return result.text;
@@ -110,7 +110,7 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
       {model.models && <button className="text-btn" disabled={working} onClick={() => model.models?.openSettings()}>{t("Model settings")}</button>}
       <button className="text-btn" disabled={working} onClick={() => setRefresh(v => v + 1)}>{t("Refresh")}</button>
     </div>
-    {writer && !writer.generate && <p className="notice">{t("Select a blog text model in Studio. Standalone writing needs a Windows Studio version with writing approval.")}</p>}
+    {writer && !writer.generate && <p className="notice">{t("Choose a text alias in Blog settings or configure a local service. Shared requests need approval in Windows Studio.")}</p>}
     {!draft ? <>
       <label>{t("Writing goal")}<input maxLength={240} placeholder={t("What should the reader learn?")} value={goal}
         disabled={working} onChange={e => setGoal(e.target.value)} /></label>

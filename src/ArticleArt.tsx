@@ -222,7 +222,7 @@ export function ArticleArt({ model, close, selection, batch = false }: {
       }}>{t("Refresh")}</button>
     </div>
     {service && !service.generate && <p className="notice">{site?.standalone ?
-      t("Open Studio on Windows, select a blog model and refresh, or configure a standalone image service.") :
+      t("Choose a Studio alias or an independent service in Blog model settings, then refresh.") :
       t("This host has not connected a Studio model. You can still prepare prompts.")}</p>}
     {service?.desktop && <p>{t("Confirm each image in the Studio desktop window.")}</p>}
     {!jobs.length ? <>

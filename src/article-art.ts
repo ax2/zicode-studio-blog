@@ -136,13 +136,13 @@ export function outgoing(vector: boolean | undefined, prompt: string) {
 export async function artModel(model: BlogWorkspace, models?: StudioModels): Promise<ArtModel> {
   if (models) {
     // Optional capability added by Studio. Older hosts support vector plans only.
-    const images = (models as StudioModels & { imageV1?: StudioModels }).imageV1;
+    const images = models.imageV1;
     const route = await images?.load();
-    if (images && route?.selection) {
+    if (images && route && (route.selection || route.effective)) {
       const { effective, revision } = route;
-      if (!effective) return { label: route.selection.modelId };
+      if (!effective) return { label: route.selection?.modelId ?? "" };
       return {
-        label: effective.provider + " / " + effective.modelId, vector: false,
+        label: [effective.provider === "app-local" ? effective.name : effective.alias, effective.provider + " / " + effective.modelId].filter(Boolean).join(" · "), vector: false,
         async generate(prompt, signal) {
           const result = await images.request({ prompt, signal, confirmed: true, revision, fingerprint: effective.fingerprint });
           signal.throwIfAborted();
@@ -155,7 +155,7 @@ export async function artModel(model: BlogWorkspace, models?: StudioModels): Pro
     const { revision, effective } = await models.load();
     if (!effective) return { label: "" };
     return {
-      label: effective.provider + " / " + effective.modelId, vector: true,
+      label: [effective.provider === "app-local" ? effective.name : effective.alias, effective.provider + " / " + effective.modelId].filter(Boolean).join(" · "), vector: true,
       async generate(prompt, signal) {
         const result = await models.request({ prompt, signal, confirmed: true, revision, fingerprint: effective.fingerprint });
         signal.throwIfAborted();
