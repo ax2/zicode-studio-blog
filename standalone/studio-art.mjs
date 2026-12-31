@@ -8,6 +8,15 @@ import { fail, fingerprint } from "./files.mjs";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const unavailable = "blog_image_unavailable";
+const modelErrors = new Set([
+  "module_model_output_truncated",
+  "module_model_request_timeout",
+  "module_model_access_denied",
+  "module_model_provider_rejected",
+  "module_model_proxy_unreachable",
+  "module_model_request_failed",
+  "studio_models_vault_unavailable",
+]);
 
 function discover(root, scene) {
   if (process.platform !== "win32") return;
@@ -56,7 +65,8 @@ function exchange(peer, payload, signal) {
       }
       try {
         const result = JSON.parse(buffer);
-        if (["blog_image_denied", "blog_image_changed"].includes(result.error)) return finish(result.error);
+        if (["blog_image_denied", "blog_image_changed", "blog_image_invalid_drawing"].includes(result.error)) return finish(result.error);
+        if (modelErrors.has(result.error)) return finish("blog_" + result.error);
         if (typeof result.text === "string" && result.text.length <= 64000) return finish(null, result.text);
       } catch { /* Do not return provider or transport errors. */ }
       abort();

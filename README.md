@@ -174,4 +174,4 @@ bun run test:engines
 
 ## Studio 共享设置
 
-独立调试与本地运行默认使用本机 Studio 的 programming 场景，可用 ZICODE_STUDIO_SCENE 指定场景，ZICODE_STUDIO_SETTINGS_ROOT 指向隔离配置的 system 目录。刷新页面读取主题和语言，显式语言参数优先。“Studio 设置”按需读取可用模型、默认模型和本应用选择。只读，不传递密钥，不改变离线样例或真实发送权限。旧版只能显示已保存的模型引用。独立工作台入口在“设置 → Studio 共享设置”，本地指定过的语言和明暗偏好优先。
+独立调试与本地运行默认使用本机 Studio 的 programming 场景，可用 ZICODE_STUDIO_SCENE 指定场景，ZICODE_STUDIO_SETTINGS_ROOT 指向隔离配置的 system 目录。Windows 启动器优先采用该变量，未指定时跟随 Studio 保存的本机资料目录。切换资料后请重启独立版。若已保存的目录失效，共享设置会停用，以免误用另一套模型。刷新页面读取主题和语言，显式语言参数优先。“Studio 设置”按需读取可用模型、默认模型和本应用选择。只读，不传递密钥，不改变离线样例或真实发送权限。旧版只能显示已保存的模型引用。独立工作台入口在“设置 → Studio 共享设置”，本地指定过的语言和明暗偏好优先。

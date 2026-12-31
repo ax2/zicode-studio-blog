@@ -8,6 +8,26 @@ import { localImagePath } from "./BlogImages";
 import { Icon } from "./BlogIcon";
 import type { BlogWorkspace } from "./index";
 
+function generationError(code: string) {
+  // The loopback host only transports blog-prefixed errors.
+  switch (code.replace(/^blog_(?=module_model_|studio_models_)/, "")) {
+    case "module_model_output_truncated": return t("The drawing was cut off. Try a simpler composition.");
+    case "module_model_request_timeout": return t("The model timed out. Check the connection before retrying.");
+    case "module_model_access_denied": return t("The API key cannot access this model. Check the model ID and key permissions in Tencent Cloud (403002).");
+    case "module_model_provider_rejected": return t("The provider rejected the request. Check model access and quota in Studio.");
+    case "module_model_proxy_unreachable": return t("The Studio model proxy is unreachable.");
+    case "module_model_request_failed": return t("The model request failed. Check the channel in Studio.");
+    case "studio_models_vault_unavailable": return t("Studio could not access the credential store.");
+    case "module_model_response_invalid":
+    case "blog_image_invalid_drawing": return t("The model returned invalid drawing data. Try a simpler prompt.");
+    case "blog_image_denied": return t("Desktop approval declined. Queue stopped.");
+    case "module_model_config_changed":
+    case "module_model_selection_unavailable":
+    case "blog_image_changed":
+    case "blog_image_unavailable": return t("Model unavailable or changed. Refresh before retrying.");
+  }
+}
+
 type Job = {
   edit: BlogEdit; target: Target; prompt: string; alt: string; position: number;
   data?: string; error?: string; applied?: boolean; selected: boolean;
@@ -86,12 +106,9 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
         } catch (reason) {
           if (signal.aborted) return;
           const code = reason instanceof Error ? reason.message : String(reason);
-          if (code === "blog_image_denied") {
-            update(index, { error: t("Desktop approval declined. Queue stopped.") });
-            return;
-          }
-          if (["blog_image_changed", "blog_image_unavailable", "module_model_config_changed"].includes(code)) {
-            update(index, { error: t("Model unavailable or changed. Refresh before retrying.") });
+          const message = generationError(code);
+          if (message) {
+            update(index, { error: message });
             return;
           }
           update(index, { error: t("Generation failed. Check the model and retry.") });

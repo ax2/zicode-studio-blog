@@ -43,11 +43,16 @@ export function illustrate(body: string, src: string, alt: string, index: number
 
 const vectorSpec = "Return only JSON for an original 1600x900 editorial vector illustration. " +
   'Schema {"background":"#rrggbb","layers":[["#rrggbb","M ... Z"]]}. ' +
-  "Use 10-60 layered solid SVG paths with absolute coordinates, rich intentional shapes and contrast. " +
+  "Use 10-24 compact solid SVG paths. Start each with M. Use absolute integer coordinates and six-digit hex colors. " +
   "No text, URLs, markup or commands outside path data. Subject follows:\n";
 
 // Draw a restricted data format. Never feed model markup to the DOM.
 export function rasterize(text: string) {
+  try { return draw(text); }
+  catch { throw Error("blog_image_invalid_drawing"); }
+}
+
+function draw(text: string) {
   if (text.length > 64000) throw Error("invalid");
   const plan = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
   const color = (value: unknown) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);

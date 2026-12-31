@@ -1,3 +1,4 @@
+import { useDesktopProfile } from "../desktop-profile.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as pipeServer } from "node:net";
@@ -68,7 +69,12 @@ test("Windows Studio discovery, consent, disconnect and changed model", { skip: 
   const root = mkdtempSync(join(tmpdir(), "blog-pipe-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const scene = "lab";
-  const dir = join(root, "scenes", createHash("sha256").update(scene).digest("hex").slice(0, 32));
+  const profile = join(root, "Studio");
+  mkdirSync(join(root, "zicode"));
+  mkdirSync(profile);
+  writeFileSync(join(profile, "profile.json"), "{}");
+  writeFileSync(join(root, "zicode", "desktop-profile.json"), JSON.stringify({ schemaVersion: 1, profileRoot: profile }));
+  const dir = join(profile, "system", "scenes", createHash("sha256").update(scene).digest("hex").slice(0, 32));
   mkdirSync(dir, { recursive: true });
   const selected = { provider: "local", modelId: "ink" };
   const publish = mark => writeFileSync(join(dir, "standalone-settings.json"), JSON.stringify({
@@ -91,12 +97,15 @@ test("Windows Studio discovery, consent, disconnect and changed model", { skip: 
       requests.push(request);
       if (request.prompt === "cancel") return controller.abort();
       if (request.prompt === "drop") return socket.destroy();
+      if (request.prompt === "length") return socket.end(JSON.stringify({ error: "module_model_output_truncated" }) + "\n");
+      if (request.prompt === "unsafe") return socket.end(JSON.stringify({ error: "private provider details" }) + "\n");
       socket.end(JSON.stringify(request.prompt === "deny" ? { error: "blog_image_denied" } : { text: "plan" }) + "\n");
     });
   });
   await new Promise(resolve => server.listen("\\\\.\\pipe\\zicode-blog-art-" + peer.id, resolve));
   t.after(() => server.close());
-  const env = { ZICODE_STUDIO_SETTINGS_ROOT: root, ZICODE_STUDIO_SCENE: scene };
+  const env = { LOCALAPPDATA: root, ZICODE_STUDIO_SCENE: scene };
+  useDesktopProfile(env);
   const info = await imageModel({ action: "imageModel" }, env);
   assert.equal(info.desktop, true);
   assert.equal(info.vector, true);
@@ -118,4 +127,7 @@ test("Windows Studio discovery, consent, disconnect and changed model", { skip: 
   publish("b");
   await assert.rejects(generate("stale"), /blog_image_changed/);
   assert.equal(requests.length, 4);
+  publish("a");
+  await assert.rejects(generate("length"), /blog_module_model_output_truncated/);
+  await assert.rejects(generate("unsafe"), /blog_image_unavailable/);
 });

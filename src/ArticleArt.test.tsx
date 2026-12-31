@@ -110,15 +110,21 @@ it("uses the pinned Studio model for manual art without sending article text", a
   await waitFor(() => expect(view.container.querySelector('img[src="data:image/png;base64,YQ=="]')).toBeTruthy());
 });
 
-it("stops the batch when desktop permission is declined", async () => {
+it.each([
+  ["blog_module_model_access_denied", "The API key cannot access this model. Check the model ID and key permissions in Tencent Cloud (403002)."],
+  ["blog_image_denied", "Desktop approval declined. Queue stopped."],
+  ["blog_module_model_output_truncated", "The drawing was cut off. Try a simpler composition."],
+  ["module_model_request_timeout", "The model timed out. Check the connection before retrying."],
+  ["blog_image_invalid_drawing", "The model returned invalid drawing data. Try a simpler prompt."],
+])("stops the batch with a specific message for %s", async (code, message) => {
   const effective = { modelId: "ink", provider: "lab", fingerprint: "f", name: "Ink", supportsImages: false };
-  const request = vi.fn().mockRejectedValue(Error("blog_image_denied"));
+  const request = vi.fn().mockRejectedValue(Error(code));
   const { click, panel } = await setup({ load: async () => ({ revision: "one", effective,
     models: [effective], selection: null }), request, select: vi.fn(), openSettings: vi.fn() });
   await click("Cover and illustration");
   await click("Review prompts");
   await click("Generate remaining · 2");
-  await panel.findByText("Desktop approval declined. Queue stopped.");
+  await panel.findByText(message);
   expect(request).toHaveBeenCalledTimes(1);
 });
 
