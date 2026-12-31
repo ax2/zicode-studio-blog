@@ -177,7 +177,10 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
     <div className="art-model">
       <span>{service?.label || t("Studio model")} {service?.vector && " · " + t("Vector illustration")}</span>
       {models && <button className="text-btn" disabled={working} onClick={() => models.openSettings()}>{t("Model settings")}</button>}
-      <button className="text-btn" disabled={working} onClick={() => setRefresh(v => v + 1)}>{t("Refresh")}</button>
+      <button className="text-btn" disabled={working} onClick={() => {
+        setJobs(list => list.map(job => job.data ? job : { ...job, error: undefined }));
+        setRefresh(v => v + 1);
+      }}>{t("Refresh")}</button>
     </div>
     {service && !service.generate && <p className="notice">{site?.standalone ?
       t("Open Studio on Windows, select a blog model and refresh, or configure a standalone image service.") :

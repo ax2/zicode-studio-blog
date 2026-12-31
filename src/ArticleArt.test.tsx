@@ -97,6 +97,10 @@ it("uses the pinned Studio model for manual art without sending article text", a
   fireEvent.change(prompt, { target: { value: "Moonrise" } });
   await click("Generate this image");
   await panel.findByRole("alert");
+  fireEvent.click(panel.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+  expect((panel.getByLabelText("Prompt 1") as HTMLTextAreaElement).value).toBe("Moonrise");
+  expect(request).toHaveBeenCalledTimes(1);
   await click("Generate this image");
   await panel.findByText("Regenerate");
   expect(request.mock.calls[0][0]).toMatchObject({ confirmed: true, fingerprint: "f", revision: "one" });
