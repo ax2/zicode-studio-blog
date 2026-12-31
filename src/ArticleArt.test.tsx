@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale, type StudioModels } from "@zicode/studio-sdk";
 import { Blog, type Invoke, type Request, type Site } from "./index";
-import { illustrate, rasterize } from "./article-art";
+import { parseDraft } from "./WriteDraft";
+import { rulesFor } from "./AuthoringSettings";
+import { coverFrame, paintTitle, illustrate, rasterize } from "./article-art";
 
 beforeEach(() => {
   setLocale("en");
@@ -19,7 +21,7 @@ afterEach(() => {
 });
 
 const asset = "/uploads/" + "a".repeat(64) + ".png";
-async function setup(models?: StudioModels) {
+async function setup(models?: StudioModels, batch = false) {
   const site: Site = {
     homepagePicks: false, changedPaths: [], pendingPush: false, root: "lab", framework: "astro", collection: "src/content/blog", collectionGuard: true,
     imageImport: true, generatedImages: !!models, standalone: !models, paths: ["a.md", "b.md"],
@@ -35,6 +37,8 @@ async function setup(models?: StudioModels) {
     switch (request.action) {
       case "list": return site;
       case "read": return files[request.path!];
+      case "articleModel": return { label: "Test writer", revision: "writer", ready: true };
+      case "generateArticle": return "# A short walk\n\nA useful introduction.\n\n## Getting started\n\nSteps.";
       case "imageModel": return { label: "Test model", revision: "rev", ready: true };
       case "generateImage": return "data:image/png;base64,YQ==";
       case "importImage": return asset;
@@ -51,14 +55,14 @@ async function setup(models?: StudioModels) {
     await waitFor(() => expect(el.hasAttribute("disabled")).toBe(false));
     fireEvent.click(el);
   };
-  await click("AI images");
-  expect(view.container.querySelector(".studio")?.getAttribute("data-surface")).toBe("editor");
+  await click(batch ? "Batch images" : "AI images");
+  if (!batch) expect(view.container.querySelector(".studio")?.getAttribute("data-surface")).toBe("editor");
   const panel = within(view.getByRole("dialog"));
   return { view, click, panel, files, requests };
 }
 
 it("reviews four prompts, preserves the current draft and saves only the other selected article", async () => {
-  const { view, panel, click, files, requests } = await setup();
+  const { view, panel, click, files, requests } = await setup(undefined, true);
   await click("Cover and illustration");
   fireEvent.click(panel.getByRole("checkbox", { name: /River/ }));
   await click("Review prompts");
@@ -76,7 +80,7 @@ it("reviews four prompts, preserves the current draft and saves only the other s
   expect(files["a.md"]).not.toContain(asset);
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("![Lake](" + asset + ")");
-  const opener = view.getByRole("button", { name: "AI images" });
+  const opener = view.getByRole("button", { name: "Batch images" });
   expect(document.activeElement).toBe(opener);
   fireEvent.keyDown(opener, { key: "s", ctrlKey: true });
   await waitFor(() => expect(files["a.md"]).toContain("heroImage: " + asset));
@@ -96,7 +100,7 @@ it("requests PNG output from the dedicated image route and never retries on the 
   await click("Generate this image");
   await panel.findByText("Regenerate");
   expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    prompt: "Lake at dawn", confirmed: true, fingerprint: "img", revision: "art",
+    prompt: expect.stringMatching(/21:9[\s\S]+Lake at dawn$/), confirmed: true, fingerprint: "img", revision: "art",
   }));
   request.mockRejectedValueOnce(Error("module_model_provider_rejected"));
   await click("Regenerate");
@@ -158,7 +162,7 @@ it.each([
 });
 
 it("rejects stale batch articles before importing or saving their images", async () => {
-  const { panel, click, files, requests } = await setup();
+  const { panel, click, files, requests } = await setup(undefined, true);
   fireEvent.click(panel.getByRole("checkbox", { name: /Lake/ }));
   fireEvent.click(panel.getByRole("checkbox", { name: /River/ }));
   await click("Review prompts");
@@ -183,7 +187,7 @@ it("stops the rest of a batch when the desktop view is destroyed", async () => {
     signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
   }));
   const { view, panel, click, requests } = await setup({ load: async () => ({ revision: "one", effective,
-    models: [effective], selection: null }), request, select: vi.fn(), openSettings: vi.fn() });
+    models: [effective], selection: null }), request, select: vi.fn(), openSettings: vi.fn() }, true);
   fireEvent.click(panel.getByRole("checkbox", { name: /River/ }));
   await click("Review prompts");
   await click("Generate remaining · 2");
@@ -191,4 +195,138 @@ it("stops the rest of a batch when the desktop view is destroyed", async () => {
   view.unmount();
   expect(request.mock.calls[0][0].signal?.aborted).toBe(true);
   expect(requests.some(r => r.action === "importImage" || r.action === "save")).toBe(false);
+});
+
+it("keeps rules site-local, excludes other posts and sends only the selected image instructions", async () => {
+  const { view, panel, click, requests } = await setup();
+  expect(panel.queryByRole("searchbox")).toBeNull();
+  expect(panel.queryByText(/River/)).toBeNull();
+  await click("Close");
+  await click("Settings");
+  const rules = within(view.getByRole("region", { name: "Writing and image rules" }));
+  fireEvent.click(rules.getByRole("button", { name: "Cover" }));
+  fireEvent.change(rules.getByRole("textbox"), { target: { value: "Indigo only" } });
+  fireEvent.click(rules.getByRole("button", { name: "Body illustration" }));
+  fireEvent.change(rules.getByRole("textbox"), { target: { value: "Orange only" } });
+  expect(rulesFor("different").cover).not.toContain("Indigo");
+  await click("Back to editor");
+  await click("AI images");
+  await click("Cover and illustration");
+  await click("Review prompts");
+  await click("Generate remaining · 2");
+  await view.findByText("Apply selected · 2");
+  const prompts = requests.filter(r => r.action === "generateImage").map(r => r.text);
+  expect(prompts[0]).toMatch(/^Indigo only/);
+  expect(prompts[1]).toMatch(/^Orange only/);
+  expect(prompts.join("")).not.toMatch(/Boats/);
+});
+
+it("uses reviewed goal, ideas and local writing rules without reading other posts or saving", async () => {
+  const { view, click, requests } = await setup();
+  await click("Close");
+  await click("Settings");
+  const rules = within(view.getByRole("region", { name: "Writing and image rules" }));
+  fireEvent.change(rules.getByRole("textbox"), { target: { value: "Keep it short" } });
+  await click("Back to editor");
+  await click("New article");
+  await click("AI writing");
+  const modal = within(view.getByRole("dialog"));
+  fireEvent.change(modal.getByLabelText("Writing goal"), { target: { value: "Learn to walk" } });
+  fireEvent.change(modal.getByLabelText("Ideas and material"), { target: { value: "Bring boots" } });
+  expect(requests.some(r => r.action === "generateArticle")).toBe(false);
+  await click("Generate draft");
+  await modal.findByText("Getting started");
+  const request = requests.find(r => r.action === "generateArticle");
+  expect(request).toMatchObject({ approved: true, confirmationId: "writer", site: "lab" });
+  expect(request?.text).toMatch(/Keep it short[\s\S]+Learn to walk[\s\S]+Bring boots/);
+  expect(request?.text).not.toMatch(/Blue water|Boats/);
+  expect((view.getByLabelText("Title") as HTMLInputElement).value).toBe("");
+  await click("Use draft");
+  expect((view.getByLabelText("Title") as HTMLInputElement).value).toBe("A short walk");
+  expect((view.getByLabelText("Article slug") as HTMLInputElement).value).toBe("a-short-walk");
+  expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("## Getting started");
+  expect(requests.some(r => r.action === "save")).toBe(false);
+});
+
+it("pins the embedded text model and keeps the notes after a mismatched response", async () => {
+  const effective = { modelId: "ink", provider: "lab", fingerprint: "f", name: "Ink", supportsImages: false };
+  const request = vi.fn().mockResolvedValueOnce({ model: { fingerprint: "changed" }, text: "# Stop\n\nWrong" })
+    .mockResolvedValueOnce({ model: effective, text: "# Go\n\nGood" });
+  const { view, click } = await setup({ load: async () => ({ revision: "one", effective,
+    models: [effective], selection: null }), request, select: vi.fn(), openSettings: vi.fn() });
+  await click("Close");
+  await click("New article");
+  await click("AI writing");
+  fireEvent.change(view.getByLabelText("Writing goal"), { target: { value: "Safe hiking" } });
+  await click("Generate draft");
+  await view.findByRole("alert");
+  expect((view.getByLabelText("Writing goal") as HTMLInputElement).value).toBe("Safe hiking");
+  expect(request.mock.calls[0][0]).toMatchObject({ confirmed: true, fingerprint: "f", revision: "one" });
+  await click("Generate draft");
+  await click("Use draft");
+  expect((view.getByLabelText("Title") as HTMLInputElement).value).toBe("Go");
+});
+
+it("selects only the second repeated image in Milkdown and keeps the original draft intact until apply", async () => {
+  const { view, click, requests } = await setup();
+  await click("Close");
+  const body = "![same](/images/a.png)\n\nBetween\n\n![same](/images/a.png)";
+  fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: body } });
+  await click("Visual editor");
+  await waitFor(() => expect(view.container.querySelectorAll(".inline-photo")).toHaveLength(2));
+  fireEvent.click(view.container.querySelectorAll(".inline-photo")[1]);
+  const dialog = within(await view.findByRole("dialog"));
+  expect(dialog.queryByRole("searchbox")).toBeNull();
+  expect(dialog.getByText("Replace Markdown image at line 5")).toBeTruthy();
+  await click("Generate this image");
+  await dialog.findByText("Regenerate");
+  expect(requests.some(r => r.action === "importImage")).toBe(false);
+  await click("Apply selected · 1");
+  await dialog.findByText("Applied");
+  await click("Close");
+  await click("Markdown source");
+  expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value)
+    .toBe("![same](/images/a.png)\n\nBetween\n\n![same](" + asset + ")");
+  expect(requests.some(r => r.action === "save")).toBe(false);
+});
+
+it("crops a landscape cover locally, previews the chosen version and never charges for toggling", async () => {
+  expect(coverFrame(1680, 720)).toEqual({ x: 0, y: 0, w: 1680, h: 720, width: 1680, height: 720 });
+  expect(coverFrame(3360, 2160)).toEqual({ x: 0, y: 360, w: 3360, h: 1440, width: 1680, height: 720 });
+  expect(coverFrame(1536, 1024)).toMatchObject({ width: 1533, height: 657 });
+  const drawImage = vi.fn(), fillText = vi.fn();
+  vi.stubGlobal("Image", class { naturalWidth = 1680; naturalHeight = 900; decode() { return Promise.resolve(); } });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage, fillText, strokeText: vi.fn(), measureText: () => ({ width: 100 }) } as unknown as CanvasRenderingContext2D);
+  const cropped = "data:image/png;base64,Yg==";
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(cropped);
+  const { click, panel, requests } = await setup();
+  await click("Review prompts");
+  await click("Generate this image");
+  const toggle = await panel.findByLabelText(/Crop cover to 21:9/);
+  expect(fillText).toHaveBeenCalledWith("Lake", expect.any(Number), expect.any(Number));
+  expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 90, 1680, 720, 0, 0, 1680, 720);
+  expect(panel.getByRole("img").getAttribute("src")).toBe(cropped);
+  fireEvent.click(toggle);
+  expect(panel.getByRole("img").getAttribute("src")).toBe("data:image/png;base64,YQ==");
+  fireEvent.click(toggle);
+  await click("Apply selected · 1");
+  await panel.findByText("Applied");
+  expect(requests.filter(r => r.action === "generateImage")).toHaveLength(1);
+  expect(requests.find(r => r.action === "importImage")?.text).toBe(cropped);
+});
+
+it("rejects hidden markup and model-supplied images but preserves literal code", () => {
+  for (const invalid of ["no title", "# Title\n\n---\nslug: bad", "# Title\n\n<script>bad()</script>", "# Title\n\n![x](https://example.invalid/a.png)"])
+    expect(() => parseDraft(invalid)).toThrow();
+  expect(parseDraft("# Title\n\nFirst paragraph.\n\n~~~html\n<div>\n~~~").description).toBe("First paragraph.");
+});
+
+it("keeps a Chinese word and its closing punctuation together in the local title", () => {
+  const lines: string[] = [];
+  paintTitle({
+    measureText: (s: string) => ({ width: Array.from(s).length * 100 }),
+    strokeText: vi.fn(), fillText: (s: string) => lines.push(s),
+  } as unknown as CanvasRenderingContext2D, "本机程序如何运行程序？", 1680, 720);
+  expect(lines.join("")).toBe("本机程序如何运行程序？");
+  expect(lines.at(-1)).toContain("程序？");
 });

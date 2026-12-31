@@ -425,6 +425,19 @@
   iframe { width: 100%; background: white; border: 0; flex: 1; min-height: 0; }
   dialog { width: min(92cqw, 465px); max-height: 88cqh; background: var(--canvas); color: var(--text); border-radius: 15px; border: 1px solid var(--rule); padding: 23px; box-shadow: var(--shadow); }
   .art-open { flex: none; }
+  .author-rules { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .author-rules :is(footer, .art-choices) { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .author-rules small, .author-rules p { color: var(--sub); font-size: 13px; }
+  .author-rules footer small:last-child { margin-left: auto; }
+  .author-rules textarea, .write-draft :is(input, textarea) { width: 100%; resize: vertical; line-height: 1.7; }
+  .write-draft pre, .rule-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; font-size: 13px; }
+  .write-draft pre { padding: 12px; background: var(--surface); border-radius: 9px; }
+  .write-draft .blog-draft-preview { max-height: 50cqh; overflow: auto; }
+  .cover [role=button], .visual-body .inline-photo { cursor: pointer; }
+  .cover [role=button]:hover, .visual-body .inline-photo:hover { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+  .library > header > .text-btn { margin-left: auto; font-size: 12px; padding-inline: 3px; }
+  .library > header > .text-btn + .sort { margin-left: 0; }
+  .library dialog header { padding: 0; height: auto; }
   dialog.art-sheet { margin: auto; inset: 0; width: min(94cqw, 670px); overflow: auto; overscroll-behavior: contain; }
   .art-sheet[open], .art-job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .art-sheet :is(.art-choices, footer, .art-model, label) { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }

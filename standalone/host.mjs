@@ -100,7 +100,7 @@ export async function host(options, clientDir = client) {
       if (!validSize(request, size)) return res.writeHead(413).end();
       if (config) return send(res, JSON.stringify(profile(options.home, app.ids(), request.siteRoot, request)));
       if (typeof request?.action !== "string") return res.writeHead(400).end();
-      if (request.action === "generateImage") {
+      if (request.action === "generateImage" || request.action === "generateArticle") {
         const control = new AbortController();
         res.once("close", () => control.abort());
         request.signal = control.signal;

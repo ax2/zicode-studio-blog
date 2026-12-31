@@ -102,17 +102,18 @@ function exchange(peer, payload, signal) {
 export async function studioArt(message, snapshot, root, raster = false) {
   const { modelId, provider, fingerprint: mark } = snapshot.effective;
   const peer = discover(root, snapshot.scene);
-  const probe = message.action === "imageModel";
+  const writing = message.action === "articleModel" || message.action === "generateArticle";
+  const probe = message.action === (writing ? "articleModel" : "imageModel");
   const label = provider + " / " + modelId;
-  if (peer && /^[a-f0-9]{64}$/.test(mark)) {
-    const revision = fingerprint([snapshot.scene, peer.id, mark]);
-    if (!probe && (message.action !== "generateImage" || message.approved !== true ||
+  if (peer && (!writing || (peer.writing === true && !raster)) && /^[a-f0-9]{64}$/.test(mark)) {
+    const revision = fingerprint([snapshot.scene, peer.id, mark, writing ? "article" : raster ? "image" : "vector"]);
+    if (!probe && (message.action !== (writing ? "generateArticle" : "generateImage") || message.approved !== true ||
         message.confirmationId !== revision || typeof message.text !== "string" ||
         !message.text.trim() || message.text.length > 4000)) fail("blog_image_changed");
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const value = await exchange(peer, probe ? null : { fingerprint: mark, prompt: message.text, ...(raster && { raster }) }, message.signal);
-        return probe ? { label, ready: true, vector: !raster, desktop: true, revision } : value;
+        const value = await exchange(peer, probe ? null : { fingerprint: mark, prompt: message.text, ...(raster && { raster }), ...(writing && { writing }) }, message.signal);
+        return probe ? { label, ready: true, vector: !raster && !writing, desktop: true, revision } : value;
       } catch (error) {
         if (error.message !== "busy") {
           if (!probe) throw error;

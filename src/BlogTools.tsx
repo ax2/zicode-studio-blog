@@ -3,6 +3,7 @@ import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace } from "./index";
 import type { View } from "./BlogLibrary";
 import type { MediaTools } from "./BlogWriting";
+import { AuthoringSettings } from "./AuthoringSettings";
 import { LocalImage } from "./BlogImages";
 import { useTerms } from "./BlogTerms";
 import { Icon } from "./BlogIcon";
@@ -105,6 +106,7 @@ export function ToolPage({ model, view, asset, folder, indicator, children, isol
       {(tags || visitedTags) && <div hidden={!tags}><Tags model={model} view={view} /></div>}
       {view.panel === "images" && folder}
       {view.panel === "images" && <Images model={model} view={view} asset={asset} />}
+      {view.panel === "settings" && model.root && <AuthoringSettings key={model.siteKey} site={model.siteKey} />}
       {children}
     </div></div>
   </section>;

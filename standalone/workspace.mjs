@@ -103,6 +103,7 @@ async function openSite(home, info, sitePort, engines, deploy) {
       case "read": case "save": case "imageUsage":
         if (message.path === "@homepagePicks" && manager.summary().siteSettings) fail("blog_settings_managed");
         return worker.call({ ...message, collection });
+      case "articleModel": case "generateArticle":
       case "imageModel": case "generateImage": return imageModel(message);
       case "importImage": {
         const current = await worker.call({ action: "list", collection });
@@ -318,7 +319,7 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
     }
     if (!request.site && request.action !== "list") fail("blog_site_changed");
     const id = request.site ?? selected;
-    if (id !== selected && ["generateImage", "imageModel", "prepareDeployment", "confirmDeployment", "siteStatistics", "siteWeekly", "siteLiveChecks", "reviewSiteSettings", "saveSiteSettings",
+    if (id !== selected && ["generateImage", "imageModel", "generateArticle", "articleModel", "prepareDeployment", "confirmDeployment", "siteStatistics", "siteWeekly", "siteLiveChecks", "reviewSiteSettings", "saveSiteSettings",
       "siteRevision", "reviewSettingsSync", "confirmSettingsSync"].includes(request.action))
       fail("blog_site_changed");
     const site = await open(id);
@@ -346,7 +347,7 @@ export async function workspace({ home, sites = [], githubSites = [], sitePort =
       if (request.action === "deploymentStatus" && opened.has(request.site))
         return opened.get(request.site).command(request);
       // Model confirmation and generation must not block other tabs' saves.
-      if (["siteStatistics", "siteWeekly", "siteLiveChecks", "generateImage", "imageModel"].includes(request.action) && request.site === selected && opened.has(selected))
+      if (["siteStatistics", "siteWeekly", "siteLiveChecks", "generateImage", "imageModel", "generateArticle", "articleModel"].includes(request.action) && request.site === selected && opened.has(selected))
         return opened.get(selected).command(request);
       // Do not block saves from another tab while the native picker is open.
       if (request.action !== "pickFolder") return enqueue(() => dispatch(request));
