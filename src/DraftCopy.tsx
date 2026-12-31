@@ -3,10 +3,12 @@ import { t } from "@zicode/studio-sdk";
 import type { Framework } from "./article";
 import { articleSnapshot, draftCopyPath, type BlogEdit } from "./articleEdit";
 
-export function DraftCopy({ edit, framework, onSave }: {
+export function DraftCopy({ edit, framework, onSave, missing = false, disabled = false }: {
   edit: BlogEdit;
   framework: Framework;
   onSave: (slug: string) => void;
+  missing?: boolean;
+  disabled?: boolean;
 }) {
   const [slug, setSlug] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -17,13 +19,14 @@ export function DraftCopy({ edit, framework, onSave }: {
   }
   const path = draftCopyPath(edit, framework, slug);
   return (
-    <fieldset className="blog-draft-copy" aria-label={t("Save a draft copy")}>
+    <fieldset className="blog-draft-copy" aria-label={t("Save a draft copy")} disabled={disabled}>
       <button type="button" className="text-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {t("Show Markdown for manual backup")}
+        {expanded ? t("Hide Markdown backup") : t("Show Markdown for manual backup")}
       </button>
-      {expanded && <textarea readOnly rows={5} aria-label={t(backup ? "Markdown with article properties" : "Markdown body only")}
+      {(expanded || missing) && <textarea readOnly rows={5} aria-label={t(backup ? "Markdown with article properties" : "Markdown body only")}
         value={backup ?? edit.article.body} onFocus={event => event.target.select()} />}
-      <p>{t("The original keeps its URLs and aliases. The copy uses a new slug and is marked as a draft.")}</p>
+      <p>{missing ? t("Save as a new local draft without the original URLs or aliases.") :
+        t("The original keeps its URLs and aliases. The copy uses a new slug and is marked as a draft.")}</p>
       <div>
         <label>
           {t("New draft slug")}
@@ -37,7 +40,7 @@ export function DraftCopy({ edit, framework, onSave }: {
             }}
           />
         </label>
-        <button className="ui-button" type="button" disabled={!path} onClick={() => onSave(slug)}>
+        <button className={missing ? "ui-button ui-button--primary" : "ui-button"} type="button" disabled={!path} onClick={() => onSave(slug)}>
           {t("Save a draft copy")}
         </button>
       </div>

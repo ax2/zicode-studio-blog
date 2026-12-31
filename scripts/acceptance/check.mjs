@@ -56,6 +56,45 @@ async function checkConflict(app, site) {
   site.verify();
 }
 
+async function checkMissingArticle(app, site) {
+  fireEvent.change(screen.getByLabelText(t("Markdown text")), { target: { value: "Unfinished edit\n" } });
+  app.destroy();
+  site.renameArticleExternally();
+  app.renderContent(document.body);
+  const recover = await screen.findByText(t("Recover local drafts"), { exact: false, selector: "button" });
+  await waitFor(() => expect(recover.disabled).toBe(false));
+  // jsdom has no native modal implementation.
+  const prototype = HTMLDialogElement.prototype;
+  try {
+    prototype.showModal = function () { this.open = true; };
+    prototype.close = function () { this.open = false; };
+    fireEvent.click(recover);
+    await screen.findByText("guide/post.md", { selector: "dialog code" });
+    const input = screen.getByLabelText(t("New draft slug"));
+    const save = screen.getByText(t("Save a draft copy"));
+    fireEvent.change(input, { target: { value: "moved" } });
+    await screen.findByText("guide/moved.md", { selector: ".blog-draft-copy code" });
+    await waitFor(() => expect(save.matches(":disabled")).toBe(false));
+    fireEvent.click(save);
+    expect((await screen.findByRole("alert")).textContent).toBe(t("A file with this name already exists. Choose another draft slug."));
+    site.verify();
+    fireEvent.change(input, { target: { value: "recovered" } });
+    await screen.findByText("guide/recovered.md", { selector: ".blog-draft-copy code" });
+    fireEvent.click(save);
+    await screen.findByText(t("Draft copy saved locally"));
+    site.expectRecoveredCopy();
+    site.verify();
+    app.destroy();
+    app.renderContent(document.body);
+    await screen.findByTitle("guide/recovered.md");
+    expect(screen.queryByText(t("Recover local drafts"), { exact: false })).toBeNull();
+  } finally {
+    app.destroy();
+    delete prototype.showModal;
+    delete prototype.close;
+  }
+}
+
 it.each([
   "astro",
   "hugo",
@@ -105,6 +144,8 @@ it.each([
     }
     await checkConflict(app, site);
     expect(saves.slice(3)).toEqual(["guide/post.md", "guide/ref.md", "guide/副本.md"]);
+    await checkMissingArticle(app, site);
+    expect(saves.slice(6)).toEqual(["guide/moved.md", "guide/recovered.md"]);
     expect(unexpected).toEqual([]);
   } finally {
     app.destroy();

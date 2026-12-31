@@ -2,6 +2,7 @@ import { useRef, useState, type ComponentType } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "./index";
 import { ArticleArt } from "./ArticleArt";
+import { MissingDrafts } from "./MissingDrafts";
 import { useTerms } from "./BlogTerms";
 import { Icon, type SymbolName } from "./BlogIcon";
 
@@ -166,6 +167,8 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
       {filtering && <button className="icon-btn" aria-label={t("Clear filters")} onClick={reset}><Icon name="close" size={15} /></button>}
     </div>}
     <div className="entries blog-files" ref={model.articleList}>
+      {site?.root && (view.filter === "articles" || view.filter === "draft") &&
+        <MissingDrafts model={model} site={site} showList={view.backToList} />}
       {paths.slice(0, limit).map(path => {
         const item = site?.catalog?.[path];
         const selected = edit?.path === path;

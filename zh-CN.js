@@ -430,6 +430,16 @@ export default {
   "Unsupported recommendation slug": "推荐文章的网址标识包含不支持的字符",
   "A local recovery copy is available.": "有一份本地恢复副本。",
   "Restore local copy": "恢复本地副本",
+  "Recover local drafts": "找回本机草稿",
+  "Local copies": "本机副本",
+  "Original file": "原文件",
+  "Hide Markdown backup": "收起 Markdown 备份",
+  "The original file is missing. Check the local copy before saving.":
+    "原文件可能已移动或删除。请先核对本机副本。",
+  "Save as a new local draft without the original URLs or aliases.":
+    "另存为本机草稿，使用新的网址标识，移除原网址和别名。",
+  "The article or recovery copy changed. Refresh the article list and review it again.":
+    "文章或本机副本已变化，请刷新文章列表后重新核对。",
   "Local recovery storage is unavailable.": "本地恢复存储不可用。",
   "The file changed since this copy. Save a draft copy to keep both versions.":
     "这份副本保存后，原文件已经变化。另存为草稿副本可保留两个版本。",
