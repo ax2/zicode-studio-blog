@@ -1,3 +1,4 @@
+import { marked } from "marked";
 import { t, type StudioModels } from "@zicode/studio-sdk";
 import type { Article } from "./article";
 import type { BlogWorkspace } from "./index";
@@ -28,10 +29,63 @@ export function placements(body: string) {
   });
 }
 
-export function illustrate(body: string, src: string, alt: string, index: number) {
+// Offsets refer to the original source. Only whole, top-level paragraphs
+// qualify, never lines inside fences, lists, tables or the site's intro note.
+export function illustrationAnchor(body: string, subject: string) {
+  const text = body.replace(/\r\n?/g, "\n");
+  const keywords = new Set(subject.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []);
+  for (const match of subject.matchAll(/(?=(\p{Script=Han}{2}))/gu)) keywords.add(match[1]);
+  let offset = 0, depth = 0, section = false;
+  let best: { end: number; score: number; excerpt: string } | undefined;
+  try {
+    for (const block of marked.lexer(text)) {
+      if (!text.startsWith(block.raw, offset)) break;
+      offset += block.raw.length;
+      if (block.type === "html") {
+        for (const tag of block.raw.matchAll(/<(\/?)(?:div|aside|details|section|figure|table|blockquote|article|script|pre|style)\b[^>]*>/gi))
+          depth = Math.max(0, depth + (tag[1] ? -1 : 1));
+        continue;
+      }
+      if (depth) continue;
+      if (block.type === "heading") section = true;
+      if (block.type !== "paragraph" || /!\[|<\/?[a-z]|^\s*(?:---|\+\+\+|:::)/i.test(block.raw)) continue;
+      const paragraph = block.text.trim().replace(/\s+/g, " ");
+      if (!paragraph) continue;
+      const end = offset - (block.raw.length - block.raw.replace(/\n+$/, "").length);
+      if (/^\s*(?:!\[|<img\b|<figure\b)/i.test(text.slice(end))) continue;
+      const lower = paragraph.toLowerCase();
+      let score = (section ? 3 : 0) + (paragraph.length >= 32 ? 2 : 0);
+      for (const term of keywords) if (lower.includes(term)) score++;
+      if (!best || score > best.score) best = { end, score, excerpt: paragraph.slice(0, 32) };
+      if (!keywords.size && score === 5) break;
+    }
+  } catch { return; }
+  if (!best) return;
+  const line = text.slice(0, best.end).split("\n").length;
+  return { line, excerpt: best.excerpt, end: sourceOffset(body, best.end) };
+}
+
+function sourceOffset(body: string, offset: number) {
+  if (body.includes("\r\n")) {
+    for (let i = 0; i < offset; i++) if (body[i] === "\r" && body[i + 1] === "\n") offset++;
+  }
+  return offset;
+}
+
+export const automatic = -2;
+
+export function illustrate(body: string, src: string, alt: string, index: number, subject = alt) {
   const caption = alt.replace(/[\\[\]{}<>\r\n]/g, " ").trim();
   const image = "![" + caption + "](" + src + ")";
   const newline = body.includes("\r\n") ? "\r\n" : "\n";
+  if (index === automatic) {
+    const anchor = illustrationAnchor(body, subject);
+    if (anchor && body.slice(anchor.end).trim()) {
+      const after = body.slice(anchor.end);
+      return body.slice(0, anchor.end) + newline + newline + image +
+        (after.startsWith(newline + newline) ? "" : newline) + after;
+    }
+  }
   if (index < 0) {
     const gap = !body || body.endsWith(newline + newline) ? "" : body.endsWith(newline) ? newline : newline + newline;
     return body + gap + image + newline;
@@ -39,10 +93,7 @@ export function illustrate(body: string, src: string, alt: string, index: number
   const range = placements(body)[index];
   if (!range) throw Error("blog_file_changed");
   // Review offsets use normalized line endings. Preserve the rest of the source.
-  let start = range.start;
-  if (body.includes("\r\n")) {
-    for (let i = 0; i < start; i++) if (body[i] === "\r" && body[i + 1] === "\n") start++;
-  }
+  const start = sourceOffset(body, range.start);
   return body.slice(0, start) + image + body.slice(start + range.end - range.start);
 }
 
@@ -155,46 +206,74 @@ export async function prepareCover(data: string, crop: boolean, title: string) {
   return result;
 }
 
-// Measure locally rendered glyphs. Keep the article title out of the image model's
-// lettering, and reserve the upper-right corner for the site's column badge.
+// Prefer two phrases over a large title with a short orphan line. Measure
+// whole runs so mixed Chinese/Latin text uses the installed font's kerning.
 export function paintTitle(ctx: CanvasRenderingContext2D, title: string, width: number, height: number) {
-  const limit = width * 0.57;
   const tokens = typeof Intl.Segmenter === "function"
     ? Array.from(new Intl.Segmenter("zh", { granularity: "word" }).segment(title), item => item.segment)
     : title.match(/[a-z0-9]+|./giu) ?? [];
   const words: string[] = [];
   for (const token of tokens) {
-    if (words.length && /^[\s，。、：；！？）》”’!?.,:;]+$/.test(token)) words[words.length - 1] += token;
+    if (words.length && (/^[\s，。、：；！？）》”’!?.,:;]+$/.test(token) || /[（《“‘(]$/.test(words.at(-1)!)))
+      words[words.length - 1] += token;
     else words.push(token);
   }
-  const lines: string[] = [];
-  let size = Math.round(Math.min(width / 14, height / 5));
-  for (; size >= Math.max(10, width / 60); size--) {
-    ctx.font = '900 ' + size + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
-    lines.length = 0;
-    let line = "";
-    for (const token of words) {
-      if (line && ctx.measureText(line + token).width > limit) {
-        lines.push(line);
-        line = "";
+  const limit = width * 0.46;
+  const max = Math.min(width / 16, height / 5);
+  const min = Math.max(10, Math.floor(width / 65));
+  const measure = (s: string) => ctx.measureText(s).width;
+  let lines: string[] = [], size = 0;
+  // Try one or two lines first, allowing a modest reduction before using three.
+  for (const count of [1, 2, 3]) {
+    for (let px = Math.floor(max); px >= (count < 3 ? Math.max(min, max * 0.72) : min); px--) {
+      ctx.font = '700 ' + px + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+      if (measure(title) > limit * count + px) continue;
+      const candidate: string[] = [];
+      let start = 0;
+      for (let n = count; n > 1; n--) {
+        const ideal = measure(words.slice(start).join("")) / n;
+        let split = start, cost = Infinity;
+        for (let i = start + 1; i <= words.length - n + 1; i++) {
+          const line = words.slice(start, i).join("");
+          const length = measure(line);
+          if (length > limit) break;
+          const remaining = measure(words.slice(i).join(""));
+          if (remaining > limit * (n - 1)) continue;
+          const value = Math.abs(length - ideal) - (/[，、：；。！？,;:!?]\s*$/.test(line) ? px : 0);
+          if (value < cost) { cost = value; split = i; }
+        }
+        if (split === start) break;
+        candidate.push(words.slice(start, split).join(""));
+        start = split;
       }
-      line += token;
+      const tail = words.slice(start).join("");
+      if (tail && candidate.length === count - 1 && measure(tail) <= limit) {
+        lines = [...candidate, tail];
+        size = px;
+        break;
+      }
     }
-    if (line) lines.push(line);
-    if (lines.length <= 3 && lines.every(s => ctx.measureText(s).width <= limit)) break;
+    if (size) break;
   }
-  if (lines.length === 0 || size < Math.max(10, width / 60)) throw Error("title_too_long");
+  if (!size) throw Error("title_too_long");
+
+  // A light illustration needs dark ink, not a thick dark border around white text.
+  const x = width * 0.055;
+  const sample = ctx.getImageData?.(x, height * 0.22, limit, height * 0.56).data;
+  let light = 0, total = 0;
+  if (sample) for (let i = 0; i < sample.length; i += 64) {
+    if (sample[i + 3] < 128 || sample[i] * 0.21 + sample[i + 1] * 0.72 + sample[i + 2] * 0.07 > 145) light++;
+    total++;
+  }
+  const darkInk = light >= total / 2;
   ctx.lineJoin = "round";
   ctx.textBaseline = "middle";
-  ctx.lineWidth = size * 0.082;
-  ctx.strokeStyle = "#0b1934";
-  ctx.fillStyle = "#fffaf1";
-  ctx.shadowColor = "rgba(0,0,0,0.32)";
-  ctx.shadowOffsetY = size * 0.05;
-  ctx.shadowBlur = size * 0.09;
+  ctx.lineWidth = size * 0.035;
+  ctx.strokeStyle = darkInk ? "rgba(255,255,255,0.62)" : "rgba(10,24,48,0.65)";
+  ctx.fillStyle = darkInk ? "#142d52" : "#fffaf1";
   lines.forEach((line, i) => {
-    const y = height / 2 + (i - (lines.length - 1) / 2) * size * 1.24;
-    ctx.strokeText(line, width * 0.055, y);
-    ctx.fillText(line, width * 0.055, y);
+    const y = height / 2 + (i - (lines.length - 1) / 2) * size * 1.32;
+    ctx.strokeText(line, x, y);
+    ctx.fillText(line, x, y);
   });
 }

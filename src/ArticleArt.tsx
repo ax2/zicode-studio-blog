@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { articleSnapshot, editor, type BlogEdit } from "./articleEdit";
-import { artModel, prepareCover, illustrate, outgoing, placements, suggest, type ArtModel, type Target } from "./article-art";
+import { automatic, illustrationAnchor, artModel, prepareCover, illustrate, outgoing, placements, suggest, type ArtModel, type Target } from "./article-art";
 import { readBlogDraft } from "./blogDraftRecovery";
 import { currentSite } from "./siteIdentity";
 import { localImagePath } from "./BlogImages";
@@ -48,12 +48,24 @@ export function ArticleArt({ model, close, selection, batch = false }: {
   const [kind, setKind] = useState<Target | "both">("cover");
   const [manual, setManual] = useState(false);
   const [rules] = useState(() => rulesFor(model.siteKey));
-  function jobFor(source: BlogEdit, target: Target, position = -1): Job {
+  function jobFor(source: BlogEdit, target: Target, position = automatic): Job {
     const image = position < 0 ? undefined : placements(source.article.body)[position];
     const alt = image?.alt || source.article.title;
     const subject = image ? [alt, ...source.article.body.split(/\r?\n/).slice(Math.max(0, image.line - 4), image.line + 2)].join("\n") : source.article.body;
     return { edit: source, target, selected: true, position, alt,
       prompt: manual ? "" : suggest({ ...source.article, body: subject }, target) };
+  }
+  function subjectFor(job: Job) {
+    // Generated prompts repeat the introduction. Match the author's own
+    // description or prompt instead of treating that excerpt as a preference.
+    const { article } = job.edit;
+    if (job.alt.trim() && job.alt !== article.title) return job.alt;
+    return job.prompt && job.prompt !== suggest(article, "body") ? job.prompt : "";
+  }
+  function autoLabel(job: Job) {
+    const anchor = illustrationAnchor(job.edit.article.body, subjectFor(job));
+    return anchor ? t("Auto · after line {line}").replace("{line}", String(anchor.line)) + " · " + anchor.excerpt
+      : t("Auto · append to article");
   }
   const [jobs, setJobs] = useState<Job[]>(() => selection?.target ? [jobFor(edit!, selection.target, selection.position)] : []);
   const [progress, setProgress] = useState("");
@@ -159,7 +171,7 @@ export function ArticleArt({ model, close, selection, batch = false }: {
             const name = await invoke<string>({ action: "importImage", site: root, collection: site!.collection, text: job.data });
             if (!localImagePath(name) || !/^\/uploads\/[a-f0-9]{64}\.(?:png|jpg|webp)$/.test(name)) throw Error("blog_image_invalid");
             if (job.target === "cover") article.heroImage = name;
-            else article.body = illustrate(article.body, name, job.alt, job.position);
+            else article.body = illustrate(article.body, name, job.alt, job.position, subjectFor(job));
           }
           signal.throwIfAborted();
           const next = { ...source, article };
@@ -241,6 +253,7 @@ export function ArticleArt({ model, close, selection, batch = false }: {
           {selection?.position !== undefined ? <span>{t("Replace Markdown image at line")} {placements(job.edit.article.body)[job.position]?.line}</span> :
           <select aria-label={t("Illustration position")} value={job.position} disabled={working || job.applied}
             onChange={e => update(i, { position: Number(e.target.value) })}>
+            <option value={automatic}>{job.applied ? t("Auto") : autoLabel(job)}</option>
             <option value={-1}>{t("Append to article")}</option>
             {placements(job.edit.article.body).map((item, n) =>
               <option key={item.start} value={n}>{t("Replace Markdown image at line")} {item.line}</option>)}
