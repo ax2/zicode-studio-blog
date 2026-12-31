@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "./index";
-import { articleSnapshot } from "./articleEdit";
+import { articleSnapshot, draftNameConflict, type DraftTarget } from "./articleEdit";
 import { draftScope, missingBlogDrafts, retireBlogDraft, type Backup } from "./blogDraftRecovery";
 import { Icon } from "./BlogIcon";
 import { DraftCopy } from "./DraftCopy";
@@ -64,11 +64,11 @@ function Review({ model, site, copies, close }: Props & { copies: Backup[]; clos
     close(saved);
   }
 
-  function save(slug: string) {
+  function save(target: DraftTarget) {
     void model.run(async () => {
       setError("");
       try {
-        const snapshot = articleSnapshot(copy.edit, framework, { copySlug: slug });
+        const snapshot = articleSnapshot(copy.edit, framework, target);
         const current = await currentSite(site, invoke);
         if (current.paths.includes(copy.edit.path) || localStorage.getItem(copy.key) !== copy.raw) {
           setError(t("The article or recovery copy changed. Refresh the article list and review it again."));
@@ -78,8 +78,7 @@ function Review({ model, site, copies, close }: Props & { copies: Backup[]; clos
         await invoke({ action: "save", site: root, ...snapshot });
       } catch (reason) {
         const code = reason instanceof Error ? reason.message : String(reason);
-        setError(t(code === "blog_file_changed" ?
-          "A file with this name already exists. Choose another draft slug." : messageForError(reason)));
+        setError(t(code === "blog_file_changed" ? draftNameConflict : messageForError(reason)));
         return;
       }
       let message = t("Draft copy saved locally");

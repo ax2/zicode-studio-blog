@@ -133,5 +133,16 @@ export function sampleSite(root, framework) {
     expectRecoveredCopy() {
       add("guide/recovered.md", "StudioFixtureTarget", ["slug: recovered", "draft: true"], "Unfinished edit");
     },
+    moveGuideExternally() {
+      renameSync(join(root, posts, "guide"), join(root, posts, "archive-guide"));
+      const prefix = `${posts}/guide/`;
+      for (const name of Object.keys(files).filter(name => name.startsWith(prefix))) {
+        files[`${posts}/archive-guide/${name.slice(prefix.length)}`] = files[name];
+        delete files[name];
+      }
+    },
+    expectTopLevelCopy() {
+      add("rescued.md", "StudioFixtureTarget", ["slug: rescued", "draft: true"], "Still editing");
+    },
   };
 }

@@ -53,6 +53,72 @@ function fixture(framework: Framework, path: string) {
 }
 
 it.each([
+  ["embedded", "astro", "walk/notes.mdx", "rescue.mdx", "blog_invalid_path"],
+  ["standalone", "hugo", "walk/notes.zh-cn.md", "rescue.zh-cn.md", "blog_read_failed"],
+] as const)("keeps a live %s edit when the original disappears during preview", async (mode, framework, path, copy, error) => {
+  const { files, host, requests, backup, collection, site } = fixture(framework, path);
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    try { return Response.json({ data: await host.invoke(JSON.parse(String(init.body))) }); }
+    catch (reason) { return Response.json({ error: (reason as Error).message }); }
+  });
+  const view = render(mode === "standalone" ? <Studio /> : <Blog invoke={host.invoke as Invoke} />);
+  fireEvent.click(await view.findByTitle(path));
+  const text = "Still writing ![map](./map.png)";
+  fireEvent.change(await view.findByLabelText("Markdown text"), { target: { value: text } });
+  fireEvent.click(view.getByRole("button", { name: "Markdown preview" }));
+  files.delete(path);
+  host.beforeSave = () => { throw Error(error); };
+  fireEvent.click(view.getByText("Save article"));
+  await view.findByText(/Cannot read the original file/);
+  expect(view.getByRole("button", { name: "Markdown preview" }).getAttribute("aria-pressed")).toBe("false");
+  expect(backup()?.edit.article.body).toBe(text);
+  const slug = view.getByLabelText("New draft slug");
+  const top = view.getByRole("checkbox", { name: "Save in the top-level article folder" });
+  const save = view.getByRole("button", { name: "Save a draft copy" }) as HTMLButtonElement;
+  fireEvent.change(slug, { target: { value: "rescue" } });
+  expect(view.getByText("walk/" + copy)).toBeTruthy();
+  fireEvent.click(top);
+  expect(view.getByText(copy)).toBeTruthy();
+  expect(view.getByText(/Check relative links and images/)).toBeTruthy();
+  fireEvent.click(top);
+  expect(view.queryByText(/Check relative links and images/)).toBeNull();
+  expect(view.getByText("walk/" + copy)).toBeTruthy();
+  fireEvent.click(top);
+  for (const name of ["../other", "dir/file", "CON", "notes"]) {
+    fireEvent.change(slug, { target: { value: name } });
+    expect(save.disabled).toBe(true);
+  }
+  fireEvent.change(slug, { target: { value: "rescue" } });
+  host.beforeSave = () => {};
+  site.collection = "other";
+  fireEvent.click(save);
+  await view.findByText(/Restore the original article folder/);
+  expect(requests.filter(r => r.action === "save")).toHaveLength(1);
+  expect(backup()?.edit.article.body).toBe(text);
+  site.collection = collection;
+  files.set(copy, "Existing draft");
+  fireEvent.click(save);
+  await view.findByText(/Choose another draft slug/);
+  expect(files.get(copy)).toBe("Existing draft");
+  fireEvent.click(top);
+  expect(view.queryByText(/Choose another draft slug/)).toBeNull();
+  expect(view.getByText("walk/" + copy)).toBeTruthy();
+  fireEvent.click(top);
+  files.delete(copy);
+  fireEvent.click(save);
+  await view.findByText("Draft copy saved locally");
+  expect(files.size).toBe(1);
+  expect(files.get(copy)).toContain(text);
+  expect(articleMetadata(files.get(copy)!)).toMatchObject({ draft: true, custom: "keep", slug: "rescue" });
+  expect(backup()).toBeNull();
+  expect(requests.filter(r => !["list", "read"].includes(r.action))).toEqual([
+    expect.objectContaining({ action: "save", site: root, collection, path, expected: original }),
+    expect.objectContaining({ action: "save", site: root, collection, path: copy, expected: null }),
+    expect.objectContaining({ action: "save", site: root, collection, path: copy, expected: null }),
+  ]);
+});
+
+it.each([
   ["embedded", "astro", "notes.mdx", "recovered.mdx"],
   ["standalone", "hugo", "travel/notes.zh-cn.md", "travel/recovered.zh-cn.md"],
 ] as const)("recovers a missing article in the %s workspace without touching the current editor", async (mode, framework, path, copy) => {
@@ -77,6 +143,12 @@ it.each([
   const dialog = within(view.getByRole("dialog"));
   expect(dialog.getByText(path)).toBeTruthy();
   expect(dialog.getByDisplayValue("Unsaved text")).toBeTruthy();
+  const folder = dialog.queryByLabelText("Save in the top-level article folder");
+  if (mode === "standalone") {
+    fireEvent.change(dialog.getByLabelText("New draft slug"), { target: { value: "other" } });
+    fireEvent.click(folder!);
+    expect(dialog.getByText("other.zh-cn.md")).toBeTruthy();
+  } else expect(folder).toBeNull();
   fireEvent.click(dialog.getByText("Show Markdown for manual backup"));
   expect((dialog.getByRole("textbox", { name: "Markdown with article properties" }) as HTMLTextAreaElement).value).toContain("Unsaved text");
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
@@ -103,6 +175,25 @@ it.each([
     expect(view.getByDisplayValue("Editing the new file")).toBeTruthy();
     expect(readBlogDraft(root, framework, "renamed.md", localStorage, collection)).toBeTruthy();
   }
+});
+
+it("recovers a copy at the top level after the original subfolder disappears", async () => {
+  const path = "old/sub/notes.mdx";
+  const { files, host, requests, backup, collection } = fixture("astro", path);
+  files.clear();
+  writeBlogDraft(root, "astro", editor(path, original, "astro"), "window", localStorage, collection);
+  const view = render(<Blog invoke={host.invoke as Invoke} />);
+  fireEvent.click(await view.findByText(/Recover local drafts/));
+  fireEvent.change(view.getByLabelText("New draft slug"), { target: { value: "rescue" } });
+  fireEvent.click(view.getByLabelText("Save in the top-level article folder"));
+  expect(view.getByText("rescue.mdx")).toBeTruthy();
+  fireEvent.click(view.getByText("Save a draft copy"));
+  await view.findByText("Draft copy saved locally");
+  expect(requests.filter(r => r.action === "save")).toEqual([
+    expect.objectContaining({ site: root, collection, path: "rescue.mdx", expected: null }),
+  ]);
+  expect(files.get("rescue.mdx")).toContain("First body");
+  expect(backup()).toBeNull();
 });
 
 function missing() {

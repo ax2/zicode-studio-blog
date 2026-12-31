@@ -1,25 +1,28 @@
 import { useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { Framework } from "./article";
-import { articleSnapshot, draftCopyPath, type BlogEdit } from "./articleEdit";
+import { articleSnapshot, draftCopyPath, type BlogEdit, type DraftTarget } from "./articleEdit";
 
-export function DraftCopy({ edit, framework, onSave, missing = false, disabled = false }: {
+export function DraftCopy({ edit, framework, onSave, onTargetChange, missing = false, disabled = false }: {
   edit: BlogEdit;
   framework: Framework;
-  onSave: (slug: string) => void;
+  onSave: (target: DraftTarget) => void;
+  onTargetChange?: () => void;
   missing?: boolean;
   disabled?: boolean;
 }) {
   const [slug, setSlug] = useState("");
+  const [topLevel, setTopLevel] = useState(false);
   const [expanded, setExpanded] = useState(false);
   let backup: string | undefined;
   if (expanded) {
     try { backup = articleSnapshot(edit, framework, "save").text; }
     catch { /* Keep the body accessible even while metadata is incomplete. */ }
   }
-  const path = draftCopyPath(edit, framework, slug);
+  const target = { copySlug: slug, topLevel };
+  const path = draftCopyPath(edit, framework, target);
   return (
-    <fieldset className="blog-draft-copy" aria-label={t("Save a draft copy")} disabled={disabled}>
+    <fieldset className="blog-draft-copy" aria-label={t("Save a draft copy")} disabled={disabled} onChange={onTargetChange}>
       <button type="button" className="text-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? t("Hide Markdown backup") : t("Show Markdown for manual backup")}
       </button>
@@ -27,6 +30,11 @@ export function DraftCopy({ edit, framework, onSave, missing = false, disabled =
         value={backup ?? edit.article.body} onFocus={event => event.target.select()} />}
       <p>{missing ? t("Save as a new local draft without the original URLs or aliases.") :
         t("The original keeps its URLs and aliases. The copy uses a new slug and is marked as a draft.")}</p>
+      {edit.path.includes("/") && <label>
+        <input type="checkbox" checked={topLevel} onChange={event => setTopLevel(event.target.checked)} />
+        {t("Save in the top-level article folder")}
+      </label>}
+      {topLevel && <p role="status">{t("Check relative links and images after saving in a different folder.")}</p>}
       <div>
         <label>
           {t("New draft slug")}
@@ -40,7 +48,7 @@ export function DraftCopy({ edit, framework, onSave, missing = false, disabled =
             }}
           />
         </label>
-        <button className={missing ? "ui-button ui-button--primary" : "ui-button"} type="button" disabled={!path} onClick={() => onSave(slug)}>
+        <button className={missing ? "ui-button ui-button--primary" : "ui-button"} type="button" disabled={!path} onClick={() => onSave(target)}>
           {t("Save a draft copy")}
         </button>
       </div>

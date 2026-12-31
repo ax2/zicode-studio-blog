@@ -451,6 +451,11 @@ export default {
   "The original keeps its URLs and aliases. The copy uses a new slug and is marked as a draft.":
     "原文保留原网址和别名。副本使用新的网址标识，并标记为草稿。",
   "New draft slug": "草稿副本的网址标识",
+  "Cannot read the original file. Your edits are still here. Save a draft copy to keep them.":
+    "无法读取原文件。当前修改仍在编辑器中，可另存为草稿副本。",
+  "Save in the top-level article folder": "保存到文章根目录",
+  "Check relative links and images after saving in a different folder.":
+    "保存位置已改变，请在另存后检查相对链接和图片。",
   "Save a draft copy": "另存为草稿副本",
   "Choose a different filename-safe draft slug.": "请使用不同于原文且可用作文件名的网址标识。",
   "A file with this name already exists. Choose another draft slug.": "同名文件已存在，请更换草稿副本的网址标识。",
