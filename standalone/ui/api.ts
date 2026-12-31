@@ -12,7 +12,7 @@ export type FolderReview = {
   confirmationId: string; folder: string; name: string;
   framework?: "astro" | "hugo"; collection?: string; count?: number;
 };
-export type Action = Request & { name?: string; framework?: string; starter?: boolean; rollbackId?: string; external?: boolean };
+export type Action = Request & { name?: string; framework?: string; starter?: boolean; rollbackId?: string; unpublish?: string; external?: boolean };
 export const l = (zh: string, en: string) => document.documentElement.lang === "zh-CN" ? zh : en;
 export function asset(site: string, name?: string) {
   const path = localImagePath(name);

@@ -44,14 +44,14 @@ export function draftCopyPath(edit: BlogEdit, framework: Framework, slug: string
   return path;
 }
 
-export function articleSnapshot(edit: BlogEdit, framework: Framework, target: "save" | "preview" | "publish" | { copySlug: string }) {
+export function articleSnapshot(edit: BlogEdit, framework: Framework, target: "save" | "preview" | "publish" | "unpublish" | { copySlug: string }) {
   const copy = typeof target === "object";
   const article = {
     ...edit.article,
     category: parseTerms(edit.categories, edit.article.category),
     tags: parseTerms(edit.tags, edit.article.tags),
     slug: copy ? target.copySlug : edit.article.slug,
-    draft: copy || (target === "save" && edit.article.draft),
+    draft: copy || target === "unpublish" || (target === "save" && edit.article.draft),
   };
   if (copy) {
     const path = draftCopyPath(edit, framework, article.slug);

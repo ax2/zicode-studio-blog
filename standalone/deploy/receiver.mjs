@@ -10,7 +10,7 @@ import { isDigest, scanOutput, validateManifest } from "./manifest.mjs";
 import { command, envelope, maxMessage, parallel, readManifest, verifiedReceipt } from "./protocol.mjs";
 import { writeOnce } from "./storage.mjs";
 import { checklist, probe } from "./probe.mjs";
-import { removedArticles } from "./articles.mjs";
+import { removedArticles, singleArticleRemoval } from "./articles.mjs";
 
 function serving(root, id, manifest) {
   return { id, directory: join(root, id), files: new Map(manifest.files.map(file => [file.path, file])) };
@@ -151,9 +151,14 @@ async function patchStandby(config, live, dir, manifest, next, signal) {
 async function stage(config, job, live, dir, signal, ready) {
   const { root } = config;
   const manifest = await readManifest(config, job.version, signal);
-  if (live && job.operation === "publish" &&
-      removedArticles(live.files.keys(), manifest.files, config.protectArticles).length)
+  if (job.unpublish !== undefined) {
+    if (!live || job.operation !== "publish" || !config.protectArticles ||
+        !singleArticleRemoval(removedArticles(live.files.keys(), manifest.files, config.protectArticles), job.unpublish))
+      fail("blog_deploy_articles");
+  } else if (live && job.operation === "publish" &&
+      removedArticles(live.files.keys(), manifest.files, config.protectArticles).length) {
     fail("blog_deploy_articles");
+  }
   const next = serving(root, job.version, manifest);
   if (existsSync(next.directory)) {
     await verifyTree(next.directory, manifest, signal);

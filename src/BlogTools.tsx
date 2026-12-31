@@ -70,7 +70,7 @@ function ArticlePublishing({ model, view, isolated }: Props & { isolated?: boole
       {!review && <strong>{model.article.title || t("New draft")}</strong>}
       {model.framework === "astro" && model.site?.github && !isolated &&
         <p className="hint">{t("With incremental builds enabled, body-only edits can reuse unchanged pages. Other changes may require a full build.")}</p>}
-      {review && <PublishArticle key={JSON.stringify([model.revision, model.dirty])} model={model}
+      {review && <PublishArticle key={JSON.stringify([model.siteKey, model.edit?.path])} model={model}
         view={view} isolated={isolated} close={() => setReview(false)} />}
     </>}
   </section>;

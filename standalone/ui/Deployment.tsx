@@ -16,7 +16,7 @@ type Review = {
   skipped?: { protected: number; hidden: number; unsupported: number };
   flagged?: string[];
   articles?: ArticleAudit; sourceCheck?: SourceCheck; blocked?: boolean; coverageBlocked?: boolean;
-  protectedPages?: string[];
+  protectedPages?: string[]; candidate?: string; unpublish?: string;
   files: { path: string; change: "added" | "changed" | "same"; bytes: number; sha256: string }[];
   removed: string[];
 };
@@ -66,8 +66,8 @@ function FileList({ files, removed }: { files?: Review["files"]; removed?: strin
   </>;
 }
 
-function ReviewSheet({ channel, review, disabled, dismiss, submit, edit }: {
-  channel: Channel; review: Review; disabled: boolean; dismiss(): void; submit(): void; edit?: (path: string) => void;
+function ReviewSheet({ channel, review, disabled, dismiss, submit, edit, withdraw }: {
+  channel: Channel; review: Review; disabled: boolean; dismiss(): void; submit(): void; withdraw(path: string): void; edit?: (path: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [approved, approve] = useState(false);
@@ -100,7 +100,15 @@ function ReviewSheet({ channel, review, disabled, dismiss, submit, edit }: {
     {!!review.protectedPages?.length && <div role="alert">
       {l("已阻止移除受保护的页面", "Protected page removal blocked")} · {review.protectedPages.length}
       <FileList removed={review.protectedPages} />
+      {review.candidate && !review.coverageBlocked && !review.flagged?.length && !review.sourceCheck?.blocked &&
+        <button type="button" className="btn" disabled={disabled} onClick={() => withdraw(review.candidate!)}>
+          {l("单独核对下线本篇", "Review unpublishing this article")}
+        </button>}
     </div>}
+    {review.unpublish && <p className="notice" role="alert">
+      {l("仅下线此草稿对应的公开页面，保留其他文章。请核对下方的图片和索引变更。", "Remove only this draft’s public page. Check image and index changes below.")}
+      <br /><code>{review.unpublish}</code>
+    </p>}
     <dl>
       <dt>{l("交付目标", "Destination")}</dt><dd>{channel.online ? channel.host + " / " + channel.channel : l("仅在本机预检", "Local check only")}</dd>
       <dt>{l("来源", "Source")}</dt><dd>{rollback ? l("上一份已核验版本", "Previous verified release") :
@@ -129,7 +137,7 @@ function ReviewSheet({ channel, review, disabled, dismiss, submit, edit }: {
         {l("我已核对目标和变更，允许服务器拉取并切换站点", "I approve this change and the server switch")}</label>)}
     <div className="actions end"><button className="btn" onClick={dismiss}>{canSend ? l("取消", "Cancel") : l("完成", "Done")}</button>
       {canSend && <button className="btn primary" disabled={!approved || disabled || expired} onClick={submit}>
-        {rollback ? l("提交回退指令", "Request rollback") : l("确认交付", "Submit release")}</button>}
+        {review.unpublish ? l("确认下线本篇", "Confirm unpublishing") : rollback ? l("提交回退指令", "Request rollback") : l("确认交付", "Submit release")}</button>}
     </div>
   </dialog>;
 }
@@ -252,6 +260,8 @@ export function Deployment({ site, channel, blocked, buildId, output, openArticl
       edit={openArticle && (async path => {
         if (await request("cancelDeployment")) openArticle(path);
       })}
+      withdraw={unpublish => void request("prepareDeployment",
+        review.source === "external" ? { external: true, unpublish } : { buildId, unpublish })}
       dismiss={() => void request("cancelDeployment")} submit={() => void request("confirmDeployment",
         { confirmationId: review.confirmationId, approved: true })} />}
   </section>;

@@ -174,7 +174,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
       setArt(null);
       artButton.current?.focus({ preventScroll: true });
     }} />}
-    {publish && <PublishArticle key={JSON.stringify([siteKey, path, model.revision, dirty])}
+    {publish && <PublishArticle key={JSON.stringify([model.siteKey, model.edit?.path])}
       model={model} view={view} isolated={isolated} close={() => setPublish(false)} />}
     <form className="paper" id={formId} ref={model.editorView}
       onInvalid={() => { setCompact(false); setProperties(true); }}

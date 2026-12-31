@@ -344,9 +344,9 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
       setDirty(true);
     }
   }
-  async function save(copySlug?: string, publish = false) {
+  async function save(copySlug?: string, intent: "save" | "publish" | "unpublish" = "save") {
     if (!edit || !site?.root) return;
-    const snapshot = articleSnapshot(edit, framework, copySlug !== undefined ? { copySlug } : publish ? "publish" : "save");
+    const snapshot = articleSnapshot(edit, framework, copySlug !== undefined ? { copySlug } : intent);
     const next = editor(snapshot.path, snapshot.text, framework);
     try {
       if (site.collection && !guardedCollection) await currentSite(site, invoke);

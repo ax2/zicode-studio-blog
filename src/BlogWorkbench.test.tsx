@@ -403,3 +403,37 @@ it("waits for a generated file before offering folder access, and restores it on
   fireEvent.click(view.getByRole("button", { name: "Atlas" }));
   await waitFor(() => expect(view.queryByText("Select public for image previews")).toBeNull());
 });
+
+it("unpublishes only the selected article, preserves the body and checks again before pushing", async () => {
+  const { invoke, requests, disk, plan } = articleHost();
+  plan.paths = ["b.md"];
+  const other = disk["a.md"];
+  const view = render(<Blog invoke={invoke} />);
+  fireEvent.change(await view.findByLabelText("Markdown text"), { target: { value: "Keep these edits" } });
+  fireEvent.click(view.getByText("Publish article"));
+  fireEvent.click(view.getByText("Unpublish article"));
+  expect(requests.some(r => r.action === "save")).toBe(false);
+  fireEvent.click(view.getByText("Save as draft and review"));
+  const confirm = await view.findByText("Confirm draft push to GitHub");
+  expect(disk["b.md"]).toContain("draft: true");
+  expect(disk["b.md"]).toContain("Keep these edits");
+  expect(disk["a.md"]).toBe(other);
+  expect(requests.some(r => r.action === "push")).toBe(false);
+  fireEvent.click(confirm);
+  await view.findByText("Draft pushed. Rebuild and approve this removal before checking the live page.");
+  expect(requests.filter(r => r.action === "push")).toMatchObject([
+    { owners: ["b.md"], paths: ["b.md"], deletions: [], confirmationId: "only-b" },
+  ]);
+});
+
+it("never bundles a changed image into an unpublish request", async () => {
+  const { invoke, requests } = articleHost();
+  const view = render(<Blog invoke={invoke} />);
+  await view.findByLabelText("Markdown text");
+  fireEvent.click(view.getByText("Publish article"));
+  fireEvent.click(view.getByText("Unpublish article"));
+  fireEvent.click(view.getByText("Save as draft and review"));
+  await view.findByText(/Unpublishing requires an article-only change/);
+  expect(view.queryByText("Confirm draft push to GitHub")).toBeNull();
+  expect(requests.some(r => r.action === "push")).toBe(false);
+});

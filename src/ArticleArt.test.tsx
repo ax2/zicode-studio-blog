@@ -281,6 +281,7 @@ it("selects only the second repeated image in Milkdown and keeps the original dr
   const body = "![same](/images/a.png)\n\nBetween\n\n![same](/images/a.png)";
   fireEvent.change(view.getByLabelText("Markdown text"), { target: { value: body } });
   await click("Visual editor");
+  await view.findByRole("textbox", { name: "Visual editor" }, { timeout: 4500 });
   await waitFor(() => expect(view.container.querySelectorAll(".inline-photo")).toHaveLength(2));
   fireEvent.click(view.container.querySelectorAll(".inline-photo")[1]);
   const dialog = within(await view.findByRole("dialog"));

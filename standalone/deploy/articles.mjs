@@ -114,6 +114,21 @@ export function pageProtection(value) {
   } catch { fail("blog_deploy_config"); }
 }
 
+// Only a single ordinary article route can be retired. Never grant an
+// exception for indexes, taxonomies, pagination, custom pages or a subtree.
+export function singleArticleRemoval(removed, target) {
+  if (removed.length !== 1 || removed[0] !== target || typeof target !== "string") return false;
+  const match = /^(?:en\/)?(?:blog|posts?)\/([\p{L}\p{N}][\p{L}\p{N}._-]*?)(?:\/index\.html|\.html)$/u.exec(target);
+  return !!match && !/^(?:index|category|tag|page|column|handbook|paths)$/i.test(match[1]);
+}
+
+export function draftRemoval(list, removed) {
+  if (!singleArticleRemoval(removed, removed[0])) return;
+  const owners = list.paths.filter(path => routes(list, path, list.catalog[path]).includes(removed[0]));
+  const item = owners.length === 1 && list.catalog[owners[0]];
+  if (item?.draft === true && !item.customUrl) return removed[0];
+}
+
 export function removedArticles(earlier, next, protection) {
   const sections = pageProtection(protection);
   if (!sections.length) return [];

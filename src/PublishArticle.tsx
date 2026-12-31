@@ -10,7 +10,7 @@ import type { BlogWorkspace, Site } from "./index";
 type Props = { model: BlogWorkspace; view: View; isolated?: boolean; close(): void };
 type Plan = Review & { repository?: string; branch?: string };
 
-function blocker({ site, article, edit, syncNeedsRefresh, recovery, dirty, framework, conflict }: BlogWorkspace, isolated?: boolean) {
+function blocker({ site, article, edit, busy: modelBusy, syncNeedsRefresh, recovery, dirty, framework, conflict }: BlogWorkspace, isolated?: boolean) {
   if (!site || !edit || !article) return "";
   if (isolated) return "This isolated sample allows local checks only. External publishing is disabled.";
   if (!site.gitAvailable) return site.standalone
@@ -19,7 +19,7 @@ function blocker({ site, article, edit, syncNeedsRefresh, recovery, dirty, frame
   if (site.github && !site.repository) return "Choose a repository with a GitHub origin.";
   if (site.pendingPush) return "A commit is waiting. Retry it in Version sync before publishing another article.";
   if (site.staged) return "Finish the staged changes in Git first.";
-  if (syncNeedsRefresh) return "Refresh Git status to check the push target before retrying.";
+  if (syncNeedsRefresh) return modelBusy ? "Checking files…" : "Refresh Git status to check the push target before retrying.";
   if (conflict || (recovery && !dirty)) return "Resolve the local draft before publishing.";
   if (site.catalog?.[edit.path]?.offline || Date.parse(article.pubDate) > Date.now())
     return "Check the offline status and publication date before publishing.";
@@ -30,12 +30,21 @@ function blocker({ site, article, edit, syncNeedsRefresh, recovery, dirty, frame
   return "";
 }
 
-export function PublishArticle({ model, view, isolated, close }: Props) {
+export function PublishArticle(props: Props) {
+  const [withdraw, setWithdraw] = useState(false);
+  const { revision, dirty } = props.model;
+  return <ArticleReview key={JSON.stringify([revision, dirty, withdraw])} {...props}
+    withdraw={withdraw} changeMode={setWithdraw} />;
+}
+
+function ArticleReview({ model, view, isolated, close, withdraw, changeMode }: Props & {
+  withdraw: boolean; changeMode(value: boolean): void;
+}) {
   const { article, edit, site, invoke, root, busy, run, dirty, currentBuild } = model;
   const [review, setReview] = useState<Plan>();
   const [error, setError] = useState("");
   const blocked = blocker(model, isolated);
-  const saveFirst = dirty || edit?.original === null || article?.draft;
+  const saveFirst = dirty || edit?.original === null || article?.draft !== withdraw;
   const ready = !blocked && !saveFirst;
   const path = edit?.path;
   const original = edit?.original;
@@ -49,6 +58,8 @@ export function PublishArticle({ model, view, isolated, close }: Props) {
     async function check(articlePath: string) {
       const plan = await invoke<Plan>({ action: "preview", site: root, paths: [articlePath] });
       if (!active) return;
+      if (withdraw && plan.paths.some(key => key !== articlePath))
+        throw Error("Unpublishing requires an article-only change. Review related files in Version sync.");
       if (!plan.reviewId || plan.deletions.length || plan.paths.some(key => key !== articlePath && !key.startsWith("@asset/")))
         throw Error("Review deletions or other files in Version sync.");
       if (await invoke<string>({ action: "read", site: root, path: articlePath }) !== original)
@@ -57,7 +68,7 @@ export function PublishArticle({ model, view, isolated, close }: Props) {
     }
     void check(path).catch(reason => { if (active) setError(messageForError(reason)); });
     return () => { active = false; };
-  }, [invoke, root, ready, path, original]);
+  }, [invoke, root, ready, path, original, withdraw]);
 
   if (!article || !site || !edit) return null;
   const local = site.localReplica;
@@ -73,15 +84,26 @@ export function PublishArticle({ model, view, isolated, close }: Props) {
       throw reason;
     }
     close();
+    if (withdraw) {
+      await model.pushed(next, t(local ? "Draft synced to the local replica. Rebuild and review removal before delivery." :
+        "Draft pushed. Rebuild and approve this removal before checking the live page."));
+      return;
+    }
     await model.pushed(next, t(local ? "Synced to the local replica only." : "Pushed to GitHub. Deployment has not been verified."));
   }
 
-  return <section className="article-publish" aria-label={t("Publish article")}>
+  return <section className="article-publish" aria-label={t(withdraw ? "Unpublish article" : "Publish article")}>
     <div><strong>{article.title || t("New draft")}</strong>
+      {!blocked && original != null && (withdraw || !article.draft || site.changedPaths?.includes(edit.path)) &&
+        <button type="button" className="text-btn" disabled={disabled} onClick={() => changeMode(!withdraw)}>
+          {t(withdraw ? "Back to publishing" : "Unpublish article")}
+        </button>}
       <button className="icon-btn" aria-label={t("Close")} onClick={close}><Icon name="close" /></button>
     </div>
     {blocked ? <p>{t(blocked)}</p> : <>
+      {withdraw && <p>{t("Save this article as a draft. Its source and images stay on disk. Only this file will sync. Review the rebuilt site to remove the public page.")}</p>}
       <p>{t(local ? "Rehearsal only. This updates the local replica." :
+        withdraw ? "The public page stays available until the server accepts the removal." :
         "Only this article and its related files will be pushed. A configured deployment may run automatically.")}</p>
       {ready && (error ? <p role="alert">{t(error)}</p> : !review ? <p role="status">{t("Checking files…")}</p> :
         !review.paths.length ? <p>{t("No changes to push for this article.")}</p> : <>
@@ -92,14 +114,15 @@ export function PublishArticle({ model, view, isolated, close }: Props) {
     </>}
     <div>
       {view.panel !== "publish" && <button className="text-btn" onClick={() => view.show("publish")}>{t("Site publishing")}</button>}
-      {!isolated && site.gitAvailable && (error || blocked) &&
+      {!busy && !isolated && site.gitAvailable && (error || blocked) &&
         <button className="text-btn" onClick={() => view.show("sync")}>{t("Open Version sync")}</button>}
       {!blocked && saveFirst && <button className="btn primary" disabled={disabled}
-        onClick={() => void run(() => model.save(undefined, true))}>
-        {t(article.draft ? "Clear draft, save and review" : "Save and review")}
+        onClick={() => void run(() => model.save(undefined, withdraw ? "unpublish" : "publish"))}>
+        {t(withdraw ? "Save as draft and review" : article.draft ? "Clear draft, save and review" : "Save and review")}
       </button>}
       {ready && !!review?.paths.length && <button className="btn primary" disabled={disabled} onClick={() => void run(confirm)}>
-        {t(local ? "Sync to local replica" : "Confirm push to GitHub")}
+        {t(withdraw ? (local ? "Sync draft to local replica" : "Confirm draft push to GitHub") :
+          local ? "Sync to local replica" : "Confirm push to GitHub")}
       </button>}
     </div>
   </section>;

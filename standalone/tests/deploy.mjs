@@ -1120,3 +1120,54 @@ test("a failed download never retries as a standby cache miss", async t => {
   assert.equal(calls.slice(offset).filter(c => c.method === "GET" && c.key === key).length, 1);
   assert.equal(await (await fetch(next.url)).text(), "home v1");
 });
+
+test("only a signed, explicitly reviewed draft removal is accepted and republishing keeps later edits", async t => {
+  const { site, authors, server, origin, objects, writer: legacy } = await setup(t);
+  server.protectArticles = true;
+  const writer = publisher(site, { ...authors[0], protectArticles: true });
+  const path = "blog/story/index.html";
+  site.paths.push("story.md");
+  site.catalog["story.md"] = { title: "Story", draft: false };
+  writeNew(site.output, path, "story");
+  await submit(writer);
+  assert.equal((await origin.poll()).state, "verified");
+  site.catalog["story.md"].draft = true;
+  writeFileSync(join(site.output, "blog/二/index.html"), "new edition");
+  writer.prepare({ external: true });
+  const blocked = await wait(writer, "review");
+  assert.equal(blocked.candidate, path);
+  assert.equal(blocked.blocked, true);
+  writer.prepare({ external: true, unpublish: "blog/二/index.html" });
+  assert.equal((await wait(writer, "error")).error, "blog_deploy_articles");
+  site.catalog["alias.md"] = { draft: true, urlSlug: "story" };
+  site.paths.push("alias.md");
+  writer.prepare({ external: true, unpublish: path });
+  assert.equal((await wait(writer, "error")).error, "blog_deploy_articles");
+  site.paths.pop();
+  delete site.catalog["alias.md"];
+  const down = await submit(writer, { external: true, unpublish: path });
+  assert.equal(down.unpublish, path);
+  const job = await command(server);
+  assert.equal(job.operation, "publish");
+  assert.equal(job.unpublish, path);
+  assert.equal((await origin.poll()).state, "verified");
+  assert.equal((await fetch(origin.url + "blog/story/")).status, 404);
+  assert.equal(await (await fetch(origin.url + "blog/二/")).text(), "new edition");
+  site.catalog["story.md"].draft = false;
+  await submit(writer);
+  assert.equal((await origin.poll()).state, "verified");
+  assert.equal(await (await fetch(origin.url + "blog/story/")).text(), "story");
+  assert.equal(await (await fetch(origin.url + "blog/二/")).text(), "new edition");
+  site.catalog["story.md"].draft = true;
+  rmSync(join(site.output, "blog/二/index.html"));
+  writer.prepare({ external: true, unpublish: path });
+  assert.equal((await wait(writer, "error")).error, "blog_deploy_articles");
+  // Even a signed command naming the right page must not remove a second one.
+  await submit(legacy);
+  const payload = JSON.parse(JSON.parse(objects.get("channel.json")).payload);
+  objects.set("channel.json", envelope(authors[0].signingKey, "release", server.channel,
+    { ...payload, unpublish: path }));
+  assert.equal((await origin.poll()).error, "blog_deploy_articles");
+  assert.equal(await (await fetch(origin.url + "blog/story/")).text(), "story");
+  assert.equal(await (await fetch(origin.url + "blog/二/")).text(), "new edition");
+});
