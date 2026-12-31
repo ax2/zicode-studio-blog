@@ -243,7 +243,7 @@ export function ArticleArt({ model, close, selection, batch = false }: {
       <p>{t("Only the prompts below go to the model. Review private content and possible charges before sending.")}</p>
       {service?.vector && <details><summary>{t("Shared drawing instructions")}</summary><p>{outgoing(true, "")}</p></details>}
       {!site?.imageImport && <p className="notice">{t("This host cannot import images. Download the results instead.")}</p>}
-      {jobs.map((job, i) => <section className="art-job" key={JSON.stringify([job.edit.path,job.target,job.position])}>
+      {jobs.map((job, i) => <section className="art-job" key={JSON.stringify([job.edit.path,job.target])}>
         <strong>{job.target === "cover" ? t("Cover") : t("Body illustration")} · {title(job.edit.path)}</strong>
         {rules[job.target] && <details><summary>{t("Image instructions sent with the prompt")}</summary><p className="rule-text">{rules[job.target]}</p></details>}
         <textarea aria-label={t("Prompt") + " " + (i + 1)} maxLength={2000} rows={3} value={job.prompt} disabled={working || job.applied}
