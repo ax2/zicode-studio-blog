@@ -3,6 +3,7 @@ import { marked } from "marked";
 import { t } from "@zicode/studio-sdk";
 import { LocalImage, localImagePath } from "./BlogImages";
 import { formatting, omit } from "./previewMarkup";
+import { placements } from "./article-art";
 import { Icon } from "./BlogIcon";
 import type { MediaTools } from "./BlogWriting";
 
@@ -51,7 +52,7 @@ export function BlogDraftPreview({ title, body, site, media, cover }: Images & {
 }
 
 // Defer reparsing while typing. The textarea stays mounted with its native undo and IME state.
-export function BodyImages({ site, media, body }: Images & { body: string }) {
+export function BodyImages({ site, media, body, updateImage }: Images & { body: string; updateImage?(position: number): void }) {
   const [snapshot, setSnapshot] = useState(body);
   const [zoom, setZoom] = useState("");
   const [expanded, setExpanded] = useState(true);
@@ -86,6 +87,9 @@ export function BodyImages({ site, media, body }: Images & { body: string }) {
         onClick={() => setZoom(zoom === path ? "" : path)}>
         <LocalImage source={source} alt={alt} />
       </button>)}</div>}
+    {expanded && current && updateImage && body === snapshot && placements(body).map((item, position) =>
+      item.path === current.path && <button key={item.start} type="button" className="text-btn"
+        onClick={() => updateImage(position)}>{t("Replace Markdown image at line")} {item.line}</button>)}
     {expanded && current && <button type="button" className="zoomed" onClick={() => setZoom("")} aria-label={t("Collapse image")}>
       <LocalImage source={current.source} alt={current.alt} />
     </button>}

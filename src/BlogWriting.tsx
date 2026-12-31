@@ -4,7 +4,8 @@ import type { BlogWorkspace } from "./index";
 import type { VisualEditor } from "./visualTypes";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
 import { TermField } from "./BlogTerms";
-import { ArticleArt } from "./ArticleArt";
+import { WriteDraft } from "./WriteDraft";
+import { ArticleArt, type ArtSelection } from "./ArticleArt";
 import { ImageAltReview } from "./ImageAltReview";
 import { LocalImage } from "./BlogImages";
 import { BodyImages, BlogDraftPreview } from "./BlogDraftPreview";
@@ -89,7 +90,8 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
   useLayoutEffect(() => setPublish(false), [view.panel, model.siteKey]);
   const [properties, setProperties] = useState(false);
   const [compact, setCompact] = useState(false);
-  const [art, setArt] = useState(false);
+  const [art, setArt] = useState<ArtSelection | null>(null);
+  const [writing, setWriting] = useState(false);
   const artButton = useRef<HTMLButtonElement>(null);
   const [header, setHeader] = useState(true);
   const [picker, setPicker] = useState<{ kind: "body" | "cover"; start: number; end: number; visual?: VisualEditor; selected?: string }>();
@@ -111,7 +113,8 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
     if (opened.current?.path) setPublish(false);
     opened.current = { siteKey, path };
     setProperties(original === null);
-    setArt(false);
+    setArt(null);
+    setWriting(false);
     setPicker(undefined);
     setHeader(true);
     setCompact(false);
@@ -126,7 +129,14 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
     </>}
   </div>;
   const coverImage = cover && <figure className="cover">
-    <LocalImage source={cover} alt={t("Article cover")} eager fallback={<small>{t("Image unavailable")} · {coverName}</small>} />
+    <div role={preview ? undefined : "button"} tabIndex={preview ? undefined : 0}
+      aria-label={preview ? undefined : t("Update cover")} title={preview ? undefined : t("Update cover")}
+      onClick={() => { if (!preview && !busy) setArt({ target: "cover" }); }}
+      onKeyDown={event => {
+        if (!preview && !busy && ["Enter", " "].includes(event.key)) { event.preventDefault(); setArt({ target: "cover" }); }
+      }}>
+      <LocalImage source={cover} alt={t("Article cover")} eager fallback={<small>{t("Image unavailable")} · {coverName}</small>} />
+    </div>
     {!preview && <button className="icon-btn" type="button" onClick={() => setHeader(false)}
       aria-label={t("Hide cover")} title={t("Hide cover")}><Icon name="close" size={16} /></button>}
   </figure>;
@@ -158,8 +168,9 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
       </div>
     </header>
 
-    {art && <ArticleArt key={JSON.stringify([siteKey, path])} model={model} close={() => {
-      setArt(false);
+    {writing && <WriteDraft model={model} close={() => setWriting(false)} />}
+    {art && <ArticleArt selection={art} key={JSON.stringify([siteKey, path])} model={model} close={() => {
+      setArt(null);
       artButton.current?.focus({ preventScroll: true });
     }} />}
     {publish && <PublishArticle key={JSON.stringify([siteKey, path, model.revision, dirty])}
@@ -185,10 +196,12 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
               {article.pubDate && <span><Icon name="calendar" size={15} />{article.pubDate.slice(0, 10)}</span>}
               {edit.categories && <span><Icon name="folder" size={15} />{edit.categories}</span>}
               {edit.tags && <span className="tag-text"><Icon name="tag" size={15} />{edit.tags}</span>}
+              {original === null && !article.body && !recovery && <button className="text-btn" type="button"
+                onClick={() => setWriting(true)}><Icon name="draft" size={15} />{t("AI writing")}</button>}
               <button ref={artButton} type="button" className="text-btn art-open" onClick={() => {
                 // Keep the open dialog visible if the host narrows to one pane.
                 if (view.mobile === "list") view.show("editor");
-                setArt(true);
+                setArt({});
               }}>
                 <Icon name="image" size={15} />{t("AI images")}
               </button>
@@ -203,6 +216,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
           <BlogMarkdownEditor textarea={model.markdown}
             visual={{ documentKey: JSON.stringify([siteKey, path]), source: sourceMode, editor: visual, locked: busy || preview,
               image: name => media?.asset(model.root, name),
+              updateImage: position => setArt({ target: "body", position }),
               fallback() {
                 setSourceMode(true);
                 model.setStatus(t("Visual editing unavailable. Switched to Markdown source with your last draft."));
@@ -218,7 +232,8 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
               if (input) setPicker({ kind: "body", start: input.selectionStart, end: input.selectionEnd });
             } : undefined}
             formatIcon={name => <Icon name={name} size={18} />}
-            illustrations={!preview && <BodyImages key={JSON.stringify([siteKey, path])} site={model.root} media={media} body={article.body} />}
+            illustrations={!preview && <BodyImages key={JSON.stringify([siteKey, path])} site={model.root} media={media} body={article.body}
+              updateImage={position => setArt({ target: "body", position })} />}
             extraTools={<><button type="button" aria-expanded={!compact} onClick={() => setCompact(!compact)}
               aria-label={t(compact ? "Show title and properties" : "Hide title and properties")}
               title={t(compact ? "Show title and properties" : "Hide title and properties")}>

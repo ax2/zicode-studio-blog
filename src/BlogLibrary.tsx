@@ -1,6 +1,7 @@
-import { useState, type ComponentType } from "react";
+import { useRef, useState, type ComponentType } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "./index";
+import { ArticleArt } from "./ArticleArt";
 import { useTerms } from "./BlogTerms";
 import { Icon, type SymbolName } from "./BlogIcon";
 
@@ -115,6 +116,8 @@ export function Navigation({ model, view, theme, toggleTheme, SitePicker, isolat
 
 export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
   const { site, edit, dirty, limit, query, setQuery, setLimit } = model;
+  const batchButton = useRef<HTMLButtonElement>(null);
+  const [batch, setBatch] = useState(false);
   const [order, setOrder] = useState("new");
   const { category, tag } = view.terms;
   const categories = useTerms(site, "categories");
@@ -132,6 +135,7 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
   if (order === "name") paths.sort((a, b) => (site?.catalog?.[a]?.title || a).localeCompare(site?.catalog?.[b]?.title || b, document.documentElement.lang));
   return <aside className="library" hidden={!model.showArticleList} id={model.articleListId} aria-label={t("Article list")}>
     <header><h2>{sectionName(view.filter)}</h2><small>{paths.length}</small>
+      {edit && <button ref={batchButton} type="button" className="text-btn" disabled={model.busy} onClick={() => setBatch(true)}>{t("Batch images")}</button>}
       <label className="icon-btn sort" title={t("Sort")}><Icon name="sort" size={19} />
         <select aria-label={t("Sort articles")} value={order} onChange={e => setOrder(e.target.value)}>
           <option value="new">{t("Newest posts first")}</option><option value="old">{t("Oldest first")}</option>
@@ -140,6 +144,7 @@ export function Library({ model, view }: { model: BlogWorkspace; view: View }) {
       </label>
       <button className="icon-btn compact-create" disabled={model.busy} onClick={view.create} aria-label={t("New article in list")}><Icon name="add" /></button>
     </header>
+    {batch && edit && <ArticleArt key={edit.path} model={model} batch close={() => { setBatch(false); batchButton.current?.focus(); }} />}
     <div className="search-box blog-filter"><Icon name="search" size={17} />
       <input type="search" placeholder={t("Search articles, categories, tags")} value={query}
         aria-label={t("Find articles, categories or tags")} onChange={e => { setQuery(e.target.value); setLimit(100); }} />

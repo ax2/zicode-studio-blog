@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { t } from "@zicode/studio-sdk";
+import { placements } from "./article-art";
 import type { VisualEditor } from "./visualTypes";
 
 export type VisualProps = {
@@ -8,6 +9,7 @@ export type VisualProps = {
   locked: boolean;
   editor: RefObject<VisualEditor | null>;
   image(path: string): string | File | undefined;
+  updateImage?(position: number): void;
   fallback(): void;
 };
 
@@ -73,6 +75,16 @@ export function VisualBody(props: VisualProps & { value: string; onChange(value:
   }, []);
   return <div className="visual-body markdown-body" hidden={props.source}>
     {loading && <span role="status">{t("Opening visual editor…")}</span>}
-    <div ref={root} />
+    <div ref={root} onClick={event => {
+      if (!props.updateImage || props.locked || !(event.target instanceof Element)) return;
+      const photo = event.target.closest<HTMLElement>(".inline-photo");
+      if (!photo) return;
+      const photos = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".inline-photo"));
+      const items = placements(props.value);
+      // A raw HTML node or ambiguous mapping must never redirect an update to another occurrence.
+      if (items.length !== photos.length || items.some((item, i) => !item.path || (item.alt || item.path) !== photos[i].title)) return;
+      const position = photos.indexOf(photo);
+      if (position >= 0) props.updateImage(position);
+    }} />
   </div>;
 }

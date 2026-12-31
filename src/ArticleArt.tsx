@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { articleSnapshot, editor, type BlogEdit } from "./articleEdit";
-import { artModel, illustrate, outgoing, placements, suggest, type ArtModel, type Target } from "./article-art";
+import { artModel, prepareCover, illustrate, outgoing, placements, suggest, type ArtModel, type Target } from "./article-art";
 import { readBlogDraft } from "./blogDraftRecovery";
 import { currentSite } from "./siteIdentity";
 import { localImagePath } from "./BlogImages";
+import { rulesFor } from "./AuthoringSettings";
 import { Icon } from "./BlogIcon";
 import type { BlogWorkspace } from "./index";
 
@@ -30,10 +31,14 @@ function generationError(code: string) {
 
 type Job = {
   edit: BlogEdit; target: Target; prompt: string; alt: string; position: number;
-  data?: string; error?: string; applied?: boolean; selected: boolean;
+  data?: string; original?: string; cropped?: string; error?: string; applied?: boolean; selected: boolean;
 };
 
-export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): void }) {
+export type ArtSelection = { target?: Target; position?: number };
+
+export function ArticleArt({ model, close, selection, batch = false }: {
+  model: BlogWorkspace; close(): void; selection?: ArtSelection; batch?: boolean;
+}) {
   const { edit, site, root, invoke, framework, models } = model;
   const dialog = useRef<HTMLDialogElement>(null);
   const controller = useRef<AbortController | null>(null);
@@ -42,13 +47,21 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<Target | "both">("cover");
   const [manual, setManual] = useState(false);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [rules] = useState(() => rulesFor(model.siteKey));
+  function jobFor(source: BlogEdit, target: Target, position = -1): Job {
+    const image = position < 0 ? undefined : placements(source.article.body)[position];
+    const alt = image?.alt || source.article.title;
+    const subject = image ? [alt, ...source.article.body.split(/\r?\n/).slice(Math.max(0, image.line - 4), image.line + 2)].join("\n") : source.article.body;
+    return { edit: source, target, selected: true, position, alt,
+      prompt: manual ? "" : suggest({ ...source.article, body: subject }, target) };
+  }
+  const [jobs, setJobs] = useState<Job[]>(() => selection?.target ? [jobFor(edit!, selection.target, selection.position)] : []);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const working = !!progress || model.busy;
   const title = (path: string) => (path === edit?.path ? edit.article.title : site?.catalog?.[path]?.title) || path || t("New draft");
-  const available = [edit!.path, ...site!.paths.filter(path => path !== edit!.path)]
+  const available = !batch ? [] : [edit!.path, ...site!.paths.filter(path => path !== edit!.path)]
     .filter(path => (title(path) + " " + path).toLowerCase().includes(query.trim().toLowerCase()));
   const count = paths.length * (kind === "both" ? 2 : 1);
   useEffect(() => {
@@ -82,8 +95,7 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
         const source = path === edit!.path ? edit! : editor(path, await invoke<string>({ action: "read", site: root, path }), framework);
         signal.throwIfAborted();
         for (const target of ["cover", "body"] as const) {
-          if (kind === "both" || kind === target) next.push({ edit: source, target, selected: true, position: -1,
-            alt: source.article.title, prompt: manual ? "" : suggest(source.article, target) });
+          if (kind === "both" || kind === target) next.push(jobFor(source, target));
         }
       }
       setJobs(next);
@@ -100,9 +112,17 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
         const index = jobs.indexOf(job);
         update(index, { error: undefined });
         try {
-          const data = await service!.generate!(outgoing(service?.vector, job.prompt), signal);
+          const data = await service!.generate!(outgoing(service?.vector, [rules[job.target], job.prompt].filter(Boolean).join("\n\n")), signal);
           signal.throwIfAborted();
-          update(index, { data, selected: true });
+          if (job.target === "cover" && (rules.crop || (rules.title && job.edit.article.title)) && typeof Image.prototype.decode === "function") {
+            try {
+              const cropped = await prepareCover(data, rules.crop, rules.title ? job.edit.article.title : "");
+              if (!signal.aborted) update(index, { data: cropped, original: data, cropped, selected: true });
+            } catch {
+              if (!signal.aborted) update(index, { data, original: undefined, cropped: undefined, selected: false,
+                error: t("Cover processing failed. Use the original or change the cover settings.") });
+            }
+          } else update(index, { data, selected: true, original: undefined, cropped: undefined });
         } catch (reason) {
           if (signal.aborted) return;
           const code = reason instanceof Error ? reason.message : String(reason);
@@ -199,12 +219,12 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
           {value === "cover" ? t("Cover") : value === "body" ? t("Body illustration") : t("Cover and illustration")}</button>)}</div>
       <label><input type="checkbox" checked={manual} disabled={working} onChange={e => setManual(e.target.checked)} />
         {t("Write my own prompts without article excerpts")}</label>
-      <input type="search" aria-label={t("Find articles")} placeholder={t("Find articles")} value={query} onChange={e => setQuery(e.target.value)} />
+      {batch && <><input type="search" aria-label={t("Find articles")} placeholder={t("Find articles")} value={query} onChange={e => setQuery(e.target.value)} />
       <div className="art-articles">{available.map(path =>
         <label key={path}><input type="checkbox" checked={paths.includes(path)} disabled={working || (!paths.includes(path) && count >= 8)}
           onChange={e => setPaths(e.target.checked ? [...paths, path] : paths.filter(p => p !== path))} />
-          {title(path)} <small>{path === edit!.path ? t("Current article") : path}</small></label>)}</div>
-      <footer><span>{t("Images")} · {count} / 8</span>
+          {title(path)} <small>{path === edit!.path ? t("Current article") : path}</small></label>)}</div></>}
+      <footer>{batch && <span>{t("Images")} · {count} / 8</span>}
         <button className="btn primary" disabled={!count || count > 8 || working} onClick={prepare}>{t("Review prompts")}</button></footer>
     </> : <>
       <p>{t("Only the prompts below go to the model. Review private content and possible charges before sending.")}</p>
@@ -212,19 +232,25 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
       {!site?.imageImport && <p className="notice">{t("This host cannot import images. Download the results instead.")}</p>}
       {jobs.map((job, i) => <section className="art-job" key={i}>
         <strong>{job.target === "cover" ? t("Cover") : t("Body illustration")} · {title(job.edit.path)}</strong>
+        {rules[job.target] && <details><summary>{t("Image instructions sent with the prompt")}</summary><p className="rule-text">{rules[job.target]}</p></details>}
         <textarea aria-label={t("Prompt") + " " + (i + 1)} maxLength={2000} rows={3} value={job.prompt} disabled={working || job.applied}
-          onChange={e => update(i, { prompt: e.target.value, data: undefined, error: undefined })} />
+          onChange={e => update(i, { prompt: e.target.value, data: undefined, original: undefined, cropped: undefined, error: undefined })} />
         {job.target === "body" && <>
           <input aria-label={t("Image description")} placeholder={t("Image description")} value={job.alt} maxLength={180} disabled={working || job.applied}
             onChange={e => update(i, { alt: e.target.value })} />
+          {selection?.position !== undefined ? <span>{t("Replace Markdown image at line")} {placements(job.edit.article.body)[job.position]?.line}</span> :
           <select aria-label={t("Illustration position")} value={job.position} disabled={working || job.applied}
             onChange={e => update(i, { position: Number(e.target.value) })}>
             <option value={-1}>{t("Append to article")}</option>
             {placements(job.edit.article.body).map((item, n) =>
               <option key={item.start} value={n}>{t("Replace Markdown image at line")} {item.line}</option>)}
-          </select>
+          </select>}
         </>}
-        {job.data && <img src={job.data} alt={job.alt} />}
+        {job.cropped && !job.applied && <label><input type="checkbox" checked={job.data === job.cropped} disabled={working}
+          onChange={event => update(i, { data: event.target.checked ? job.cropped : job.original })} />{[rules.crop && t("Crop cover to 21:9"), rules.title && job.edit.article.title && t("Overlay the exact article title locally")].filter(Boolean).join(" · ")}</label>}
+        {job.data && <img src={job.data} alt={job.alt} onLoad={event => {
+          if (jobs.length === 1) event.currentTarget.scrollIntoView?.({ block: "center" });
+        }} />}
         {job.error && <p role="alert">{job.error}</p>}
         <div className="art-choices">
           {job.applied ? <strong>{t("Applied")}</strong> : <>
@@ -236,10 +262,10 @@ export function ArticleArt({ model, close }: { model: BlogWorkspace; close(): vo
           {job.data && <a download={job.target + "-" + (i + 1) + "." + job.data.split(";")[0].slice(11)} href={job.data}>{t("Download")}</a>}
         </div>
       </section>)}
-      {site?.imageImport && <p>{t("Applying imports files locally. The current article stays unsaved. Other selected articles are saved locally. Nothing is published.")}</p>}
+      {site?.imageImport && <p>{!batch ? t("Applying imports files locally and updates only this draft. Nothing is published.") : t("Applying imports files locally. The current article stays unsaved. Other selected articles are saved locally. Nothing is published.")}</p>}
       <footer>
-        <button className="text-btn" disabled={working} onClick={() => setJobs([])}>{t("Choose articles")}</button>
-        {!!pending.length && <button className="btn" disabled={!service?.generate || working || pending.some(j => !j.prompt.trim())}
+        {!selection?.target && <button className="text-btn" disabled={working} onClick={() => setJobs([])}>{batch ? t("Choose articles") : t("Back")}</button>}
+        {jobs.length > 1 && !!pending.length && <button className="btn" disabled={!service?.generate || working || pending.some(j => !j.prompt.trim())}
           onClick={() => generate(pending)}>{t("Generate remaining")} · {pending.length}</button>}
         {site?.imageImport && <button className="btn primary" disabled={!ready.length || working ||
           ready.some(j => j.target === "body" && !j.alt.trim())} onClick={apply}>{t("Apply selected")} · {ready.length}</button>}

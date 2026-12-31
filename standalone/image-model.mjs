@@ -9,6 +9,11 @@ import { checkImage } from "./worker.mjs";
 export async function imageModel(message, env = process.env) {
   const snapshot = await readStudioSettings("blog", env.ZICODE_STUDIO_SETTINGS_ROOT, env.ZICODE_STUDIO_SCENE);
   const shared = snapshot.status === "shared" && snapshot.effective;
+  if (message.action === "articleModel" || message.action === "generateArticle") {
+    if (shared) return studioArt(message, snapshot, env.ZICODE_STUDIO_SETTINGS_ROOT);
+    if (message.action === "articleModel") return { label: "", ready: false };
+    fail("blog_image_unavailable");
+  }
   const model = env.ZICODE_BLOG_IMAGE_MODEL || shared?.modelId;
   const url = env.ZICODE_BLOG_IMAGE_URL;
   if (!url && snapshot.status === "shared") {

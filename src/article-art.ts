@@ -14,13 +14,18 @@ export type ArtModel = {
 export function suggest(article: Article, target: Target) {
   const content = article.body.slice(0, 6000).replace(/```[\s\S]*?(?:```|$)/g, " ")
     .replace(/<[^>]*>|!\[[^\]]*\]\([^)]*\)|https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim();
-  return [target === "cover" ? t("Create a wide editorial cover with a single focal point, no lettering.")
-    : t("Illustrate a concrete example from this article, no lettering."),
+  return [target === "cover" ? t("Create a cover for this article.")
+    : t("Illustrate this passage."),
   article.title, article.description, content.slice(0, 900)].filter(Boolean).join("\n").slice(0, 2000);
 }
 
 export function placements(body: string) {
-  return reviewImages(body, true).filter(item => item.kind === "Markdown");
+  const text = body.replace(/\r\n?/g, "\n");
+  return reviewImages(body, true).filter(item => item.kind === "Markdown").map(item => {
+    const raw = text.slice(item.start, item.end);
+    const match = /^!\[((?:\\.|[^\]\\])*)\](?:\(\s*<?([^\s>]+?)>?(?:\s+"[^"]*")?\))?$/.exec(raw);
+    return { ...item, alt: match?.[1].replace(/\\(.)/g, "$1") ?? "", path: match?.[2] ?? "" };
+  });
 }
 
 export function illustrate(body: string, src: string, alt: string, index: number) {
@@ -120,4 +125,76 @@ export async function artModel(model: BlogWorkspace, models?: StudioModels): Pro
     if (!/^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/.test(data)) throw Error("invalid");
     return data;
   } };
+}
+
+// Use a centred slice, never stretch the source or upscale small artwork.
+export function coverFrame(width: number, height: number) {
+  const unit = Math.min(width / 7, height / 3);
+  if (unit < 1 || !Number.isFinite(unit)) throw Error("invalid");
+  const scale = Math.min(240, Math.floor(unit));
+  return { x: (width - 7 * unit) / 2, y: (height - 3 * unit) / 2, w: 7 * unit, h: 3 * unit,
+    width: 7 * scale, height: 3 * scale };
+}
+
+export async function prepareCover(data: string, crop: boolean, title: string) {
+  const img = new Image();
+  img.src = data;
+  await img.decode();
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const scale = Math.min(1, 1680 / Math.max(w, h));
+  const frame = crop ? coverFrame(w, h) : { x: 0, y: 0, w, h, width: Math.round(w * scale), height: Math.round(h * scale) };
+  const canvas = document.createElement("canvas");
+  canvas.width = frame.width;
+  canvas.height = frame.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw Error("invalid");
+  context.drawImage(img, frame.x, frame.y, frame.w, frame.h, 0, 0, canvas.width, canvas.height);
+  if (title) paintTitle(context, title, canvas.width, canvas.height);
+  const result = canvas.toDataURL("image/png");
+  if (!result.startsWith("data:image/png;base64,")) throw Error("invalid");
+  return result;
+}
+
+// Measure locally rendered glyphs. Keep the article title out of the image model's
+// lettering, and reserve the upper-right corner for the site's column badge.
+export function paintTitle(ctx: CanvasRenderingContext2D, title: string, width: number, height: number) {
+  const limit = width * 0.57;
+  const tokens = typeof Intl.Segmenter === "function"
+    ? Array.from(new Intl.Segmenter("zh", { granularity: "word" }).segment(title), item => item.segment)
+    : title.match(/[a-z0-9]+|./giu) ?? [];
+  const words: string[] = [];
+  for (const token of tokens) {
+    if (words.length && /^[\s，。、：；！？）》”’!?.,:;]+$/.test(token)) words[words.length - 1] += token;
+    else words.push(token);
+  }
+  const lines: string[] = [];
+  let size = Math.round(Math.min(width / 14, height / 5));
+  for (; size >= Math.max(10, width / 60); size--) {
+    ctx.font = '900 ' + size + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+    lines.length = 0;
+    let line = "";
+    for (const token of words) {
+      if (line && ctx.measureText(line + token).width > limit) {
+        lines.push(line);
+        line = "";
+      }
+      line += token;
+    }
+    if (line) lines.push(line);
+    if (lines.length <= 3 && lines.every(s => ctx.measureText(s).width <= limit)) break;
+  }
+  if (lines.length === 0 || size < Math.max(10, width / 60)) throw Error("title_too_long");
+  ctx.lineJoin = "round";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = size * 0.082;
+  ctx.strokeStyle = "#0b1934";
+  ctx.fillStyle = "#fffaf1";
+  ctx.shadowColor = "rgba(0,0,0,0.32)";
+  ctx.shadowOffsetY = size * 0.05;
+  ctx.shadowBlur = size * 0.09;
+  lines.forEach((line, i) => {
+    const y = height / 2 + (i - (lines.length - 1) / 2) * size * 1.24;
+    ctx.strokeText(line, width * 0.055, y);
+    ctx.fillText(line, width * 0.055, y);
+  });
 }

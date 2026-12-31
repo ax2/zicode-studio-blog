@@ -141,4 +141,17 @@ test("Windows Studio discovery, consent, disconnect and changed model", { skip: 
   const png = await imageModel({ action: "generateImage", text: "night", approved: true, confirmationId: image.revision }, env);
   assert.ok(png.length > 300000);
   assert.deepEqual(requests.at(-1), { client: peer.client, fingerprint: "c".repeat(64), prompt: "night", raster: true });
+  const lookup = () => imageModel({ action: "articleModel" }, env);
+  assert.equal((await lookup()).ready, false);
+  writeFileSync(join(dir, "blog-art-v1.json"), JSON.stringify({ ...peer, writing: true }));
+  const draft = await lookup();
+  assert.equal(draft.label, "local / ink");
+  assert.equal(draft.ready, true);
+  const write = { action: "generateArticle", text: "Write a blog draft in Markdown.\nRain", confirmationId: draft.revision, approved: true };
+  await assert.rejects(imageModel({ ...write, approved: false }, env), /blog_image_changed/);
+  await assert.rejects(imageModel({ ...write, confirmationId: info.revision }, env), /blog_image_changed/);
+  assert.equal(await imageModel(write, env), "plan");
+  assert.deepEqual(requests.at(-1), { client: peer.client, fingerprint: "a".repeat(64), prompt: write.text, writing: true });
+  publish("b");
+  await assert.rejects(imageModel(write, env), /blog_image_changed/);
 });
