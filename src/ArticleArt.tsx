@@ -83,11 +83,12 @@ export function ArticleArt({ model, close, selection, batch = false }: {
   }, []);
   useEffect(() => {
     let alive = true;
+    if (refresh > 0) setError("");
     setService(undefined);
-    void artModel(model, models).then(result => { if (alive) setService(result); },
+    void artModel({site,root,invoke}, models).then(result => { if (alive) setService(result); },
       () => { if (alive) setService({ label: "" }); });
     return () => { alive = false; };
-  }, [models, root, refresh]);
+  }, [models, root, site, invoke, refresh]);
 
   function work(task: (signal: AbortSignal) => Promise<void>) {
     void model.run(async () => {
@@ -242,7 +243,7 @@ export function ArticleArt({ model, close, selection, batch = false }: {
       <p>{t("Only the prompts below go to the model. Review private content and possible charges before sending.")}</p>
       {service?.vector && <details><summary>{t("Shared drawing instructions")}</summary><p>{outgoing(true, "")}</p></details>}
       {!site?.imageImport && <p className="notice">{t("This host cannot import images. Download the results instead.")}</p>}
-      {jobs.map((job, i) => <section className="art-job" key={i}>
+      {jobs.map((job, i) => <section className="art-job" key={JSON.stringify([job.edit.path,job.target,job.position])}>
         <strong>{job.target === "cover" ? t("Cover") : t("Body illustration")} · {title(job.edit.path)}</strong>
         {rules[job.target] && <details><summary>{t("Image instructions sent with the prompt")}</summary><p className="rule-text">{rules[job.target]}</p></details>}
         <textarea aria-label={t("Prompt") + " " + (i + 1)} maxLength={2000} rows={3} value={job.prompt} disabled={working || job.applied}

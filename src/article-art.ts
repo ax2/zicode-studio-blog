@@ -133,7 +133,7 @@ export function outgoing(vector: boolean | undefined, prompt: string) {
   return vector ? vectorSpec + prompt : prompt;
 }
 
-export async function artModel(model: BlogWorkspace, models?: StudioModels): Promise<ArtModel> {
+export async function artModel(model: Pick<BlogWorkspace, "site"|"root"|"invoke">, models?: StudioModels): Promise<ArtModel> {
   if (models) {
     // Optional capability added by Studio. Older hosts support vector plans only.
     const images = models.imageV1;
