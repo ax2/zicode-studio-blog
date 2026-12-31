@@ -1,7 +1,7 @@
 import { readFileSync, lstatSync } from "node:fs";
 import { readStudioSettings } from "../sdk/standalone-settings-server.js";
 import { fail, fingerprint, MiB } from "./files.mjs";
-import { studioArt } from "./studio-art.mjs";
+import { imageBinding, studioArt } from "./studio-art.mjs";
 import { checkImage } from "./worker.mjs";
 
 // The Studio snapshot is a public reference only. No inference credentials
@@ -11,7 +11,14 @@ export async function imageModel(message, env = process.env) {
   const shared = snapshot.status === "shared" && snapshot.effective;
   const model = env.ZICODE_BLOG_IMAGE_MODEL || shared?.modelId;
   const url = env.ZICODE_BLOG_IMAGE_URL;
-  if (!url && shared) return studioArt(message, snapshot, env.ZICODE_STUDIO_SETTINGS_ROOT);
+  if (!url && snapshot.status === "shared") {
+    const image = imageBinding(env.ZICODE_STUDIO_SETTINGS_ROOT, snapshot.scene);
+    if (image === null) {
+      if (message.action !== "imageModel") fail("blog_image_changed");
+      return { label: "", ready: false };
+    }
+    if (image || shared) return studioArt(message, { ...snapshot, effective: image ?? shared }, env.ZICODE_STUDIO_SETTINGS_ROOT, !!image);
+  }
   if (!url || !model) {
     if (message.action !== "imageModel") fail("blog_image_unavailable");
     return { label: model ?? "", ready: false };

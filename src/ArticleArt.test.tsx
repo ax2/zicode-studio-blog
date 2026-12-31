@@ -76,8 +76,33 @@ it("reviews four prompts, preserves the current draft and saves only the other s
   expect(files["a.md"]).not.toContain(asset);
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("![Lake](" + asset + ")");
-  await click("Save article");
+  const opener = view.getByRole("button", { name: "AI images" });
+  expect(document.activeElement).toBe(opener);
+  fireEvent.keyDown(opener, { key: "s", ctrlKey: true });
   await waitFor(() => expect(files["a.md"]).toContain("heroImage: " + asset));
+});
+
+it("requests PNG output from the dedicated image route and never retries on the text model", async () => {
+  const effective = { modelId: "gpt-image-2", provider: "openai-studio", fingerprint: "img", name: "Paint", supportsImages: false };
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const request = vi.fn().mockResolvedValue({ model: effective, text: png });
+  const imageV1 = { load: async () => ({ revision: "art", effective, models: [effective], selection: effective }),
+    request, select: vi.fn(), openSettings: vi.fn() };
+  const models = { imageV1, load: vi.fn(), request: vi.fn(), select: vi.fn(), openSettings: vi.fn() };
+  const { panel, click } = await setup(models);
+  fireEvent.click(panel.getByRole("checkbox", { name: /Write my own/ }));
+  await click("Review prompts");
+  fireEvent.change(await panel.findByLabelText("Prompt 1"), { target: { value: "Lake at dawn" } });
+  await click("Generate this image");
+  await panel.findByText("Regenerate");
+  expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    prompt: "Lake at dawn", confirmed: true, fingerprint: "img", revision: "art",
+  }));
+  request.mockRejectedValueOnce(Error("module_model_provider_rejected"));
+  await click("Regenerate");
+  await panel.findByRole("alert");
+  expect(models.load).not.toHaveBeenCalled();
+  expect(models.request).not.toHaveBeenCalled();
 });
 
 it("uses the pinned Studio model for manual art without sending article text", async () => {
@@ -97,6 +122,10 @@ it("uses the pinned Studio model for manual art without sending article text", a
   fireEvent.change(prompt, { target: { value: "Moonrise" } });
   await click("Generate this image");
   await panel.findByRole("alert");
+  fireEvent.click(panel.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+  expect((panel.getByLabelText("Prompt 1") as HTMLTextAreaElement).value).toBe("Moonrise");
+  expect(request).toHaveBeenCalledTimes(1);
   await click("Generate this image");
   await panel.findByText("Regenerate");
   expect(request.mock.calls[0][0]).toMatchObject({ confirmed: true, fingerprint: "f", revision: "one" });
@@ -110,15 +139,21 @@ it("uses the pinned Studio model for manual art without sending article text", a
   await waitFor(() => expect(view.container.querySelector('img[src="data:image/png;base64,YQ=="]')).toBeTruthy());
 });
 
-it("stops the batch when desktop permission is declined", async () => {
+it.each([
+  ["blog_module_model_access_denied", "The API key cannot access this model. Check the model ID and key permissions in Tencent Cloud (403002)."],
+  ["blog_image_denied", "Desktop approval declined. Queue stopped."],
+  ["blog_module_model_output_truncated", "The drawing was cut off. Try a simpler composition."],
+  ["module_model_request_timeout", "The model timed out. Check the connection before retrying."],
+  ["blog_image_invalid_drawing", "The model returned invalid drawing data. Try a simpler prompt."],
+])("stops the batch with a specific message for %s", async (code, message) => {
   const effective = { modelId: "ink", provider: "lab", fingerprint: "f", name: "Ink", supportsImages: false };
-  const request = vi.fn().mockRejectedValue(Error("blog_image_denied"));
+  const request = vi.fn().mockRejectedValue(Error(code));
   const { click, panel } = await setup({ load: async () => ({ revision: "one", effective,
     models: [effective], selection: null }), request, select: vi.fn(), openSettings: vi.fn() });
   await click("Cover and illustration");
   await click("Review prompts");
   await click("Generate remaining · 2");
-  await panel.findByText("Desktop approval declined. Queue stopped.");
+  await panel.findByText(message);
   expect(request).toHaveBeenCalledTimes(1);
 });
 

@@ -1,4 +1,12 @@
 export default {
+  "The API key cannot access this model. Check the model ID and key permissions in Tencent Cloud (403002).": "当前密钥无权使用此模型。请核对腾讯云套餐的模型 ID 和密钥访问范围（403002）。",
+  "The drawing was cut off. Try a simpler composition.": "绘图数据被截断，请简化构图后重试。",
+  "The model timed out. Check the connection before retrying.": "模型请求超时，请检查网络连接后再试。",
+  "The provider rejected the request. Check model access and quota in Studio.": "服务商拒绝了请求，请在 Studio 检查模型权限和额度。",
+  "The Studio model proxy is unreachable.": "无法连接 Studio 的模型代理。",
+  "The model request failed. Check the channel in Studio.": "模型请求失败，请在 Studio 中检查渠道连接。",
+  "Studio could not access the credential store.": "Studio 无法访问本机凭据库。",
+  "The model returned invalid drawing data. Try a simpler prompt.": "模型返回的绘图数据格式无效，请简化提示词后重试。",
   "Unable to read the selected articles. Check the files and try again.": "无法读取所选文章，请检查文件后重试。",
   "Reading articles…": "正在读取文章…",
   "Generating images": "正在生成图片",

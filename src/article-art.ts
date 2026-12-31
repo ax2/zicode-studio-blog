@@ -43,11 +43,16 @@ export function illustrate(body: string, src: string, alt: string, index: number
 
 const vectorSpec = "Return only JSON for an original 1600x900 editorial vector illustration. " +
   'Schema {"background":"#rrggbb","layers":[["#rrggbb","M ... Z"]]}. ' +
-  "Use 10-60 layered solid SVG paths with absolute coordinates, rich intentional shapes and contrast. " +
+  "Use 10-24 compact solid SVG paths. Start each with M. Use absolute integer coordinates and six-digit hex colors. " +
   "No text, URLs, markup or commands outside path data. Subject follows:\n";
 
 // Draw a restricted data format. Never feed model markup to the DOM.
 export function rasterize(text: string) {
+  try { return draw(text); }
+  catch { throw Error("blog_image_invalid_drawing"); }
+}
+
+function draw(text: string) {
   if (text.length > 64000) throw Error("invalid");
   const plan = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
   const color = (value: unknown) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
@@ -74,6 +79,23 @@ export function outgoing(vector: boolean | undefined, prompt: string) {
 
 export async function artModel(model: BlogWorkspace, models?: StudioModels): Promise<ArtModel> {
   if (models) {
+    // Optional capability added by Studio. Older hosts support vector plans only.
+    const images = (models as StudioModels & { imageV1?: StudioModels }).imageV1;
+    const route = await images?.load();
+    if (images && route?.selection) {
+      const { effective, revision } = route;
+      if (!effective) return { label: route.selection.modelId };
+      return {
+        label: effective.provider + " / " + effective.modelId, vector: false,
+        async generate(prompt, signal) {
+          const result = await images.request({ prompt, signal, confirmed: true, revision, fingerprint: effective.fingerprint });
+          signal.throwIfAborted();
+          if (result.model.fingerprint !== effective.fingerprint) throw Error("blog_image_changed");
+          if (!result.text.startsWith("data:image/png;base64,iVBORw0KGgo")) throw Error("module_model_response_invalid");
+          return result.text;
+        },
+      };
+    }
     const { revision, effective } = await models.load();
     if (!effective) return { label: "" };
     return {

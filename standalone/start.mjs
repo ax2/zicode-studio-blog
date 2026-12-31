@@ -1,3 +1,4 @@
+import { useDesktopProfile } from "./desktop-profile.mjs";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -67,6 +68,7 @@ async function launch() {
   const { bundle } = await import("./bundle.mjs");
   const { host } = await import("./host.mjs");
   await bundle();
+  useDesktopProfile();
   return host({ home, sites: values.site, githubSites: values["github-site"], port: editorPort, sitePort, engines, deploy,
     liveOrigin: values["live-origin"], settingsGithub: values["settings-github"] });
 }

@@ -425,7 +425,7 @@
   iframe { width: 100%; background: white; border: 0; flex: 1; min-height: 0; }
   dialog { width: min(92cqw, 465px); max-height: 88cqh; background: var(--canvas); color: var(--text); border-radius: 15px; border: 1px solid var(--rule); padding: 23px; box-shadow: var(--shadow); }
   .art-open { flex: none; }
-  dialog.art-sheet { width: min(94cqw, 670px); overflow: auto; overscroll-behavior: contain; }
+  dialog.art-sheet { margin: auto; inset: 0; width: min(94cqw, 670px); overflow: auto; overscroll-behavior: contain; }
   .art-sheet[open], .art-job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .art-sheet :is(.art-choices, footer, .art-model, label) { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
   .art-sheet .art-model { padding: 10px 12px; background: var(--surface); border-radius: 8px; }
