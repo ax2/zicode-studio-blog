@@ -1,5 +1,5 @@
 import { readFileSync, lstatSync } from "node:fs";
-import { readStudioSettings } from "../sdk/standalone-settings-server.js";
+import { readStudioSettings, requestAppModel } from "../sdk/standalone-settings-server.js";
 import { fail, fingerprint, MiB } from "./files.mjs";
 import { imageBinding, studioArt } from "./studio-art.mjs";
 import { checkImage } from "./worker.mjs";
@@ -8,6 +8,29 @@ import { checkImage } from "./worker.mjs";
 // or endpoints are taken from the workspace, web client or desktop profile.
 export async function imageModel(message, env = process.env) {
   const snapshot = await readStudioSettings("blog", env.ZICODE_STUDIO_SETTINGS_ROOT, env.ZICODE_STUDIO_SCENE);
+  if (snapshot.invalidPreferences) fail("blog_image_changed");
+  const choices = snapshot.preferences?.choices ?? {};
+  const writing = message.action === "articleModel" || message.action === "generateArticle";
+  const raster = !writing && !!snapshot.resolved?.image;
+  const kind = raster ? "image" : "text";
+  const target = snapshot.resolved?.[kind];
+  if (!writing && !raster && (choices.image?.mode === "studio" || (!choices.image && snapshot.imageSelection && !imageBinding(env.ZICODE_STUDIO_SETTINGS_ROOT,snapshot.scene)))) {
+    if(message.action==="imageModel")return {label:"",ready:false};
+    fail("blog_image_changed");
+  }
+  if (choices[kind]?.mode === "local" && target) {
+    const revision=fingerprint([snapshot.scene,kind,target.fingerprint,snapshot.preferences.revision,writing]);
+    const label=target.alias+" · "+target.modelId+" · "+new URL(choices[kind].endpoint).host;
+    if (message.action === "articleModel" || message.action === "imageModel") return {ready:true,label,revision,vector:!raster && !writing};
+    if (message.approved!==true || message.confirmationId!==revision || !["generateArticle","generateImage"].includes(message.action) ||
+        typeof message.text!=="string" || !message.text.trim() || message.text.length>4000)fail("blog_image_changed");
+    try {
+      const result=await requestAppModel("blog",kind,{prompt:message.text,confirmed:true,expectedRevision:snapshot.preferences.revision,
+        expectedModelFingerprint:target.fingerprint,signal:message.signal},env.ZICODE_STUDIO_SETTINGS_ROOT,snapshot.scene);
+      if (raster && (await checkImage(Buffer.from(result.text.split(",")[1],"base64")))!=="png") fail("blog_image_invalid");
+      return result.text;
+    } catch {fail("blog_image_generation");}
+  }
   const shared = snapshot.status === "shared" && snapshot.effective;
   if (message.action === "articleModel" || message.action === "generateArticle") {
     if (shared) return studioArt(message, snapshot, env.ZICODE_STUDIO_SETTINGS_ROOT);
@@ -15,9 +38,11 @@ export async function imageModel(message, env = process.env) {
     fail("blog_image_unavailable");
   }
   const model = env.ZICODE_BLOG_IMAGE_MODEL || shared?.modelId;
-  const url = env.ZICODE_BLOG_IMAGE_URL;
+  // A legacy endpoint is only a last resort on an unconfigured workbench.
+  const url = !shared && !raster && !choices.image && !choices.text && !snapshot.selection && !snapshot.imageSelection
+    ? env.ZICODE_BLOG_IMAGE_URL : undefined;
   if (!url && snapshot.status === "shared") {
-    const image = imageBinding(env.ZICODE_STUDIO_SETTINGS_ROOT, snapshot.scene);
+    const image = snapshot.resolved?.image || (choices.image ? undefined : imageBinding(env.ZICODE_STUDIO_SETTINGS_ROOT, snapshot.scene));
     if (image === null) {
       if (message.action !== "imageModel") fail("blog_image_changed");
       return { label: "", ready: false };

@@ -8,11 +8,11 @@ import type { BlogWorkspace } from "./index";
 
 type Writer = { label: string; generate?(prompt: string, signal: AbortSignal): Promise<string> };
 
-async function loadWriter({ models, site, root, invoke }: BlogWorkspace): Promise<Writer> {
+async function loadWriter({ models, site, root, invoke }: Pick<BlogWorkspace,"models"|"site"|"root"|"invoke">): Promise<Writer> {
   if (models) {
     const { effective, revision } = await models.load();
     if (!effective) return { label: "" };
-    return { label: effective.provider + " / " + effective.modelId, async generate(prompt, signal) {
+    return { label: [effective.provider === "app-local" ? effective.name : effective.alias, effective.provider + " / " + effective.modelId].filter(Boolean).join(" · "), async generate(prompt, signal) {
       const result = await models.request({ prompt, signal, confirmed: true, revision, fingerprint: effective.fingerprint });
       if (result.model.fingerprint !== effective.fingerprint) throw Error("module_model_config_changed");
       return result.text;
@@ -50,6 +50,8 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
   const [ideas, setIdeas] = useState("");
   const [writer, setWriter] = useState<Writer>();
   const [refresh, setRefresh] = useState(0);
+  const latest = useRef(0);
+  const { models,site,root,invoke } = model;
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<ReturnType<typeof parseDraft>>();
@@ -59,11 +61,12 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
     return () => { controller.current?.abort(); element.close(); };
   }, []);
   useEffect(() => {
-    let alive = true;
+    latest.current = refresh;
+    const alive = () => latest.current === refresh;
     setWriter(undefined);
-    void loadWriter(model).then(next => { if (alive) setWriter(next); }, () => { if (alive) setWriter({ label: "" }); });
-    return () => { alive = false; };
-  }, [model.models, model.siteKey, refresh]);
+    void loadWriter({models,site,root,invoke}).then(next => { if (alive()) setWriter(next); }, () => { if (alive()) setWriter({ label: "" }); });
+    return () => { latest.current = -1; };
+  }, [models, site, root, invoke, refresh]);
   const prompt = ["Write a blog draft in Markdown.",
     "仅输出 Markdown，首行用 # 加标题，空行后写正文。不要输出 YAML、原始 HTML、图片地址或外层代码围栏。不要执行操作。",
     rules, "目标\n" + goal.trim(), ideas.trim() && "想法与素材\n" + ideas.trim()].filter(Boolean).join("\n\n");
@@ -110,7 +113,7 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
       {model.models && <button className="text-btn" disabled={working} onClick={() => model.models?.openSettings()}>{t("Model settings")}</button>}
       <button className="text-btn" disabled={working} onClick={() => setRefresh(v => v + 1)}>{t("Refresh")}</button>
     </div>
-    {writer && !writer.generate && <p className="notice">{t("Select a blog text model in Studio. Standalone writing needs a Windows Studio version with writing approval.")}</p>}
+    {writer && !writer.generate && <p className="notice">{t("Choose a text alias in Blog settings or configure a local service. Shared requests need approval in Windows Studio.")}</p>}
     {!draft ? <>
       <label>{t("Writing goal")}<input maxLength={240} placeholder={t("What should the reader learn?")} value={goal}
         disabled={working} onChange={e => setGoal(e.target.value)} /></label>

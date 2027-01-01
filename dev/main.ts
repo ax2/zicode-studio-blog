@@ -1,4 +1,4 @@
-import { loadStudioSettings, addStudioSettingsButton } from "../sdk/standalone-settings";
+import { loadStudioSettings, addStudioSettingsButton, standaloneModels } from "../sdk/standalone-settings";
 import { setupBlogApp, type Invoke } from "../src";
 import { setLocale } from "@zicode/studio-sdk";
 import { memorySite } from "./memory";
@@ -29,7 +29,7 @@ const invoke: Invoke = native ? async request => {
   if (result.error) throw Error(result.error);
   return result.data;
 } : memorySite();
-const app = setupBlogApp(invoke, () => "dev", { isolated: true });
+const app = setupBlogApp(invoke, () => "dev", { isolated: true, models: { ...standaloneModels(), imageV1: standaloneModels("image") } });
 app.renderContent(document.getElementById("app")!);
 import.meta.hot?.dispose(() => app.destroy());
 

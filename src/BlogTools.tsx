@@ -106,6 +106,7 @@ export function ToolPage({ model, view, asset, folder, indicator, children, isol
       {(tags || visitedTags) && <div hidden={!tags}><Tags model={model} view={view} /></div>}
       {view.panel === "images" && folder}
       {view.panel === "images" && <Images model={model} view={view} asset={asset} />}
+      {view.panel === "settings" && model.models && <button type="button" className="text-btn" onClick={()=>model.models?.openSettings()}>{t("Model settings")}</button>}
       {view.panel === "settings" && model.root && <AuthoringSettings key={model.siteKey} site={model.siteKey} />}
       {children}
     </div></div>

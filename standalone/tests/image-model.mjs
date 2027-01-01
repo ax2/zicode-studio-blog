@@ -40,13 +40,21 @@ test("generation pins the public blog selection, requires confirmation and never
   const info = () => imageModel({ action: "imageModel" }, env);
   assert.deepEqual(await info(), { label: "paint", ready: false });
   env.ZICODE_BLOG_IMAGE_URL = "http://127.0.0.1:" + service.address().port + "/image";
+  // No fallback to old environment URLs when a Studio choice exists, even offline.
+  assert.deepEqual(await info(), { label: "paint", ready: false });
+  const clear = () => writeFileSync(join(snapshot,"standalone-settings.json"),JSON.stringify({
+    version:1,scene,locale:"en",theme:"clean",catalog:{bindings:{blog:{selection:null}},effective:null,models:[]}
+  }));
+  env.ZICODE_BLOG_IMAGE_MODEL = "paint";
+  clear();
   const { revision } = await info();
   const command = { action: "generateImage", text: "winter forest", confirmationId: revision };
   await assert.rejects(imageModel(command, env), /blog_image_changed/);
   command.approved = true;
   publish("b");
-  await assert.rejects(imageModel(command, env), /blog_image_changed/);
+  await assert.rejects(imageModel(command, env), /blog_image_changed|blog_image_unavailable/);
   assert.equal(requests.length, 0);
+  clear();
   command.confirmationId = (await info()).revision;
   const uri = await imageModel(command, env);
   assert.deepEqual(requests, [{ model: "paint", n: 1, prompt: "winter forest" }]);
@@ -63,6 +71,21 @@ test("generation pins the public blog selection, requires confirmation and never
   assert.equal(chat.vector, true);
   assert.equal(await imageModel({ ...command, confirmationId: chat.revision }, env), "vector plan");
   assert.deepEqual(requests[3], { model: "paint", messages: [{ role: "user", content: "winter forest" }] });
+
+  // Both types can work without a desktop. A stale approval cannot switch endpoints.
+  mkdirSync(join(snapshot,"agent"),{recursive:true});
+  const choice={mode:"local",alias:"Ink",modelId:"brush",endpoint:"http://127.0.0.1:"+service.address().port+"/v1"};
+  writeFileSync(join(snapshot,"agent","app-models-blog.json"),JSON.stringify({
+    image:choice,text:{...choice,alias:"Writer",modelId:"writer"}
+  }));
+  await assert.rejects(imageModel(command,env),/blog_image_changed/);
+  result={b64_json:png};
+  const picture=await info();
+  assert.match(picture.label,/Ink/);
+  assert.equal(await imageModel({...command,confirmationId:picture.revision},env),uri);
+  const writer=await imageModel({action:"articleModel"},env);
+  assert.equal(await imageModel({...command,action:"generateArticle",confirmationId:writer.revision},env),"vector plan");
+  assert.deepEqual(requests.slice(4).map(r=>r.model),["brush","writer"]);
 });
 
 test("Windows Studio discovery, consent, disconnect and changed model", { skip: process.platform !== "win32" }, async t => {

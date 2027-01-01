@@ -53,7 +53,7 @@ export async function host(options, clientDir = client) {
   let inflight = 0;
   const editor = createServer(async (req, res) => {
     if (!localHost(req)) return res.writeHead(403).end();
-    if (req.url === "/__studio/settings") return settings(req, res);
+    if (req.url === "/__studio/settings" || req.url === "/__studio/model-preferences") return settings(req, res);
     const origin = "http://" + req.headers.host;
     const path = req.url.split("?")[0];
     const config = path === "/v2/articles/config";

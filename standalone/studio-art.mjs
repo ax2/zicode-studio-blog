@@ -104,7 +104,7 @@ export async function studioArt(message, snapshot, root, raster = false) {
   const peer = discover(root, snapshot.scene);
   const writing = message.action === "articleModel" || message.action === "generateArticle";
   const probe = message.action === (writing ? "articleModel" : "imageModel");
-  const label = provider + " / " + modelId;
+  const label = [snapshot.effective.alias, provider + " / " + modelId].filter(Boolean).join(" · ");
   if (peer && (!writing || (peer.writing === true && !raster)) && /^[a-f0-9]{64}$/.test(mark)) {
     const revision = fingerprint([snapshot.scene, peer.id, mark, writing ? "article" : raster ? "image" : "vector"]);
     if (!probe && (message.action !== (writing ? "generateArticle" : "generateImage") || message.approved !== true ||
