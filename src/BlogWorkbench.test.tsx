@@ -220,12 +220,14 @@ it.each(["astro", "hugo"] as const)("uses only selected %s images for this site,
       file(folder + "/private/unknown.png"), file(folder + "/images/unreferenced.jpg"),
     ] } });
     expect((await view.findByAltText("Article cover")).getAttribute("src")).toBe("blob:blue.jpg");
+    expect(view.getByRole("button", { name: "Update cover" }).tagName).toBe("BUTTON");
     expect(view.getByAltText("Boat").getAttribute("src")).toBe("blob:boat one.png");
     fireEvent.click(view.getByRole("button", { name: "Hide title and properties" }));
     expect(view.queryByRole("textbox", { name: "Title" })).toBeNull();
     expect(view.getByLabelText("Markdown text")).toBe(input);
     fireEvent.click(view.getByRole("button", { name: "Markdown preview" }));
     expect(within(view.getByRole("article")).getByAltText("Article cover")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Update cover" })).toBeNull();
     expect(within(view.getByRole("article")).getByAltText("Boat")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Markdown preview" }));
     fireEvent.click(view.getByRole("button", { name: "Show title and properties" }));
@@ -367,7 +369,10 @@ it.each(["blog_folder_write_denied", "blog_disk_full", "blog_write_failed", "blo
   const { invoke, disk } = fixture();
   const host = (async (r: Request) => {
     if (r.action === "save" && r.path === "b.md") throw Error(code);
-    if (r.action === "save" && r.expected === null) return disk[r.path!] = r.text!;
+    if (r.action === "save" && r.expected === null) {
+      disk[r.path!] = r.text!;
+      return r.text;
+    }
     return invoke(r);
   }) as Invoke;
   const view = render(<Blog invoke={host} />);

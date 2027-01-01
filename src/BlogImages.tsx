@@ -58,7 +58,9 @@ export function useDesktopImages(model: BlogWorkspace, isolated: boolean): Media
   const input = useRef<HTMLInputElement>(null);
   const [selection, setSelection] = useState<{ key: string; files: Map<string, File> }>();
   const files = selection?.key === siteKey ? selection.files : undefined;
-  useEffect(() => { setSelection(undefined); }, [siteKey]);
+  useEffect(() => {
+    setSelection(current => current?.key === siteKey ? current : undefined);
+  }, [siteKey]);
   const { invoke, article, site } = model;
   const collection = site?.collection;
   const body = useDeferredValue(isolated ? "" : article?.body ?? "");
