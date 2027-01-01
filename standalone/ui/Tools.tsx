@@ -8,6 +8,7 @@ import { readPullDivergence } from "../../src/messages";
 import { ScheduledSync } from "../../src/ScheduledSync";
 import { SiteDetails } from "../../src/SiteDetails";
 import { SyncArticles } from "../../src/SyncArticles";
+import { PullRecovery } from "../../src/PullReadback";
 import { asset, explain, l } from "./api";
 import { Icon } from "./Icon";
 import type { View } from "./Library";
@@ -32,15 +33,16 @@ export function useSchedule(model: BlogWorkspace) {
       if (generation !== version || !option || option.mode === "off") return;
       timer = setInterval(() => {
         const m = latest.current;
-        if (m.root !== root || m.busy || m.dirty || m.currentBuild?.active || document.hidden || document.querySelector("dialog[open]")) return;
+        if (m.root !== root || m.busy || m.readback.blocked || m.recovery || m.readback.pending ||
+            m.currentBuild?.active || document.hidden || document.querySelector("dialog[open]")) return;
         if (!window.dispatchEvent(new CustomEvent("studio:blog-before-sync", { detail: root, cancelable: true }))) return;
         void m.run(async () => {
           let message: string;
           try {
             const pull = option.mode === "pull" || option.mode === "both";
-            const next = await m.invoke<Site>({ action: pull ? "scheduledPull" : "scheduledCheck", site: root });
-            if (pull) await m.refreshAfterSync(next);
-            else await m.loadSite(next);
+            const next = pull ? await m.readback.pull("scheduledPull") :
+              await m.invoke<Site>({ action: "scheduledCheck", site: root });
+            if (!pull) await m.loadSite(next);
             message = next.changedPaths.length || next.pendingPush ? l("本地有待同步的修改。", "There are local changes to review.") :
               next.direction === "behind" ? l("有更新可拉取。", "Updates available.") :
               next.direction === "diverged" ? l("两端分支有分歧。", "Branches diverged.") : l("已核对版本。", "Versions checked.");
@@ -65,6 +67,7 @@ type Check = {
 function Sync({ model }: { model: BlogWorkspace }) {
   const { site, root, revision, edit, invoke, run, loadSite, dirty, busy, reloadSync } = model;
   const [checked, setChecked] = useState<Check | null>(null);
+  if (model.readback.pending) return <PullRecovery model={model} />;
   if (!site?.gitAvailable) return <p>{l("关联的目录默认只在本机编辑。要启用 GitHub 同步，请按使用说明在启动时指定已信任的仓库。", "Linked folders are local by default. To enable GitHub sync, choose a trusted checkout at startup as described in the guide.")}</p>;
   const github = !!site.github;
   const disabled = busy || dirty || !!model.currentBuild?.active;
@@ -95,9 +98,9 @@ function Sync({ model }: { model: BlogWorkspace }) {
           await reloadSync();
           setChecked(result);
         })}>{github ? l("检查 GitHub 更新", "Check GitHub") : l("核对同步提交", "Check synced commit")}</button>
-        <button className="btn" disabled={disabled || !!site.staged} onClick={() => void run(async () => {
+        <button className="btn" disabled={disabled || !!site.staged || model.readback.blocked} onClick={() => void run(async () => {
           setChecked(null);
-          try { await model.refreshAfterSync(await invoke<Site>({ action: "pull", site: root })); }
+          try { await model.readback.pull("pull"); }
           catch (error) {
             const conflict = readPullDivergence(error);
             if (!conflict) throw error;
@@ -119,7 +122,7 @@ function Sync({ model }: { model: BlogWorkspace }) {
           "No shared file changes were found in this site.")}</p>}
       {model.pullDivergence.truncated && <p>{t("The file list is incomplete.")}</p>}
     </section>}
-    {dirty && <p className="notice">{l("保存当前文章后再同步。", "Save the current article before syncing.")}</p>}
+    {model.readback.blocked && <p className="notice">{t("Save the current article before syncing.")}</p>}
     {site.changedPaths.length === 0 && !site.pendingPush && <p className="hint">{l("工作区没有待同步的文件。", "No local changes to sync.")}</p>}
     {!model.syncNeedsRefresh && <SyncArticles key={JSON.stringify([root, revision, dirty, site.pendingReview?.reviewId])} site={site}
       activeArticle={edit?.original != null ? edit.path : null} disabled={disabled || !!site.staged || !!unpublished} invoke={invoke} run={run}
@@ -130,7 +133,8 @@ function Sync({ model }: { model: BlogWorkspace }) {
       }} />}
     {github && <GitHubRelease key={revision} site={root} disabled={disabled} invoke={invoke}
       needsSync={model.syncNeedsRefresh || site.pendingPush} hasLocalChanges={site.changedPaths.length > 0} />}
-    <ScheduledSync local={!github} root={root} blocked={disabled} invoke={invoke} refresh={next => run(() => loadSite(next))} />
+    <ScheduledSync local={!github} root={root} blocked={disabled || model.readback.blocked || !!model.recovery}
+      invoke={invoke} refresh={next => run(() => model.readback.refresh(next))} />
     <p className="hint">{l("定时检查仅在当前标签页可见且编辑器空闲时运行。不会自动提交或发布。", "Scheduled checks run while this tab is visible and idle. Commits and publications always require approval.")}</p>
   </>;
 }

@@ -11,6 +11,7 @@ const divergencePathLimit = 20;
 export type PullDivergence = { paths: string[] | null; truncated: boolean; message: string };
 
 const messages: Record<string, string> = {
+  blog_git_pulled_refresh: "Check the local files, then retry the refresh in Version sync.",
   blog_site_preview_markdown_only: "Use a Markdown article to build a draft site preview.",
   blog_site_preview_no_output: "Build the site locally to its default output folder to preview its pages.",
   blog_site_preview_unavailable: "The site preview is unavailable. Build the site again.",

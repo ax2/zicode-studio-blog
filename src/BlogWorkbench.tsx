@@ -71,7 +71,7 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
     if (panel !== next) setPlacementView(undefined);
     setPanel(next);
     setFocus(false);
-    setMobile(next === "editor" && !edit ? "list" : "editor");
+    setMobile(next === "editor" && !edit && !model.readback.pending ? "list" : "editor");
     if (panel !== next) model.setStatus("");
     return true;
   }
@@ -108,7 +108,7 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
     }
   }, [isolated, model.publishing, model.librarySettings, model.setShowArticleList]);
   useEffect(() => {
-    if (!site || !root || busy || panel !== "editor" || lastSite.current === siteKey) return;
+    if (!site || !root || busy || model.readback.pending || panel !== "editor" || lastSite.current === siteKey) return;
     if (lastSite.current) {
       setFilter("articles");
       setTerms({ category: "", tag: "" });
@@ -121,7 +121,7 @@ export function BlogWorkbench({ model, theme, toggleTheme, SitePicker, media, is
       if (last && site.paths.includes(last)) model.open(last);
       else if (site.catalog[newest]?.pubDate || site.paths.length === 1) model.open(newest);
     }
-  }, [site, busy, edit, root, siteKey, panel, recent, model.open]);
+  }, [site, busy, edit, root, siteKey, panel, recent, model.open, model.readback.pending]);
   useEffect(() => {
     if (root && edit?.path) recent?.remember(root, edit.path);
   }, [root, edit?.path, recent]);

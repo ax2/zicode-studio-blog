@@ -150,7 +150,10 @@ async function openSite(home, info, sitePort, engines, deploy) {
         return review;
       }
       case "push": await git.sync(collection, message); return list();
-      case "pull": case "scheduledPull": await git.pull(); return list();
+      case "pull": case "scheduledPull": {
+        await git.pull();
+        return list().catch(() => fail("blog_git_pulled_refresh"));
+      }
       case "checkRemote": return git.check();
       case "scheduledCheck": {
         const checked = await git.check();

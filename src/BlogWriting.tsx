@@ -5,6 +5,7 @@ import type { VisualEditor } from "./visualTypes";
 import { BlogMarkdownEditor } from "./BlogMarkdownEditor";
 import { TermField } from "./BlogTerms";
 import { WriteDraft } from "./WriteDraft";
+import { PullRecovery } from "./PullReadback";
 import { ArticleArt, type ArtSelection } from "./ArticleArt";
 import { ImageAltReview } from "./ImageAltReview";
 import { LocalImage } from "./BlogImages";
@@ -123,6 +124,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
     if (editorView.current) editorView.current.scrollTop = 0;
   }, [editorView, siteKey, path, original]);
 
+  if (model.readback.pending && view.panel === "editor") return <div className="editor empty"><PullRecovery model={model} /></div>;
   if (!article || !edit || !site) return <div className="editor empty">
     {busy ? <p role="status">{t("Loading article…")}</p> : <>
       <Icon name="book" size={38} />

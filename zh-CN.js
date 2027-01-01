@@ -1,4 +1,10 @@
 export default {
+  "Local refresh": "本地刷新",
+  "Sync finished. The local articles could not be reloaded.": "同步已完成，未能重新读取本地文章。",
+  "Retry local refresh": "重新读取本地文章",
+  "Local articles refreshed": "已重新读取本地文章",
+  "Retry reads local files only. It will not pull or push changes.": "重试只读取本机文件，不会再次拉取或推送。",
+  "Check the local files, then retry the refresh in Version sync.": "请检查本机文件，在版本同步中重新读取。",
   "Create a cover for this article.": "为本文创作封面。",
   "Illustrate this passage.": "为这段内容绘制插图。",
   "Writing and image rules": "写作与配图规则",
