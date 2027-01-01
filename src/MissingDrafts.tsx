@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import type { BlogWorkspace, Site } from "./index";
 import { articleSnapshot, draftNameConflict, type DraftTarget } from "./articleEdit";
@@ -12,22 +12,23 @@ type Props = { model: BlogWorkspace; site: Site };
 
 export function MissingDrafts({ model, site, showList }: Props & { showList(): void }) {
   const { root, framework } = model;
-  const [version, setVersion] = useState(0);
-  const copies = useMemo(() => {
+  const readCopies = useCallback(() => {
     try { return missingBlogDrafts(root, framework, site.paths, site.collection); }
     catch { return []; } // Private storage may be disabled.
-  }, [root, framework, site, version]);
+  }, [root, framework, site]);
+  const [copies, setCopies] = useState<Backup[]>([]);
   // Keep the selected copy stable, even if another window updates storage.
   const [review, setReview] = useState<Backup[]>();
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const scope = draftScope(root, framework);
+    setCopies(readCopies());
     function refresh(event: StorageEvent) {
-      if (!event.key || event.key.startsWith(scope)) setVersion(value => value + 1);
+      if (!event.key || event.key.startsWith(scope)) setCopies(readCopies());
     }
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, [root, framework]);
+  }, [root, framework, readCopies]);
   if (!copies.length && !review) return null;
   return <>
     <button type="button" className="notice recover-drafts" ref={trigger} disabled={model.busy}
@@ -36,7 +37,7 @@ export function MissingDrafts({ model, site, showList }: Props & { showList(): v
     </button>
     {review && <Review model={model} site={site} copies={review} close={saved => {
       setReview(undefined);
-      setVersion(value => value + 1);
+      setCopies(readCopies());
       if (saved || !copies.length) model.articleList.current?.closest(".library")?.querySelector("input")?.focus();
       else trigger.current?.focus();
     }} />}

@@ -229,7 +229,7 @@ export function ArticleArt({ model, close, selection, batch = false }: {
     {!jobs.length ? <>
       <div className="art-choices">{(["cover", "body", "both"] as const).map(value =>
         <button className="btn" key={value} aria-pressed={kind === value} disabled={working} onClick={() => setKind(value)}>
-          {value === "cover" ? t("Cover") : value === "body" ? t("Body illustration") : t("Cover and illustration")}</button>)}</div>
+          {value === "cover" ? t("Blog cover") : value === "body" ? t("Body illustration") : t("Cover and illustration")}</button>)}</div>
       <label><input type="checkbox" checked={manual} disabled={working} onChange={e => setManual(e.target.checked)} />
         {t("Write my own prompts without article excerpts")}</label>
       {batch && <><input type="search" aria-label={t("Find articles")} placeholder={t("Find articles")} value={query} onChange={e => setQuery(e.target.value)} />
@@ -244,7 +244,7 @@ export function ArticleArt({ model, close, selection, batch = false }: {
       {service?.vector && <details><summary>{t("Shared drawing instructions")}</summary><p>{outgoing(true, "")}</p></details>}
       {!site?.imageImport && <p className="notice">{t("This host cannot import images. Download the results instead.")}</p>}
       {jobs.map((job, i) => <section className="art-job" key={JSON.stringify([job.edit.path,job.target])}>
-        <strong>{job.target === "cover" ? t("Cover") : t("Body illustration")} · {title(job.edit.path)}</strong>
+        <strong>{job.target === "cover" ? t("Blog cover") : t("Body illustration")} · {title(job.edit.path)}</strong>
         {rules[job.target] && <details><summary>{t("Image instructions sent with the prompt")}</summary><p className="rule-text">{rules[job.target]}</p></details>}
         <textarea aria-label={t("Prompt") + " " + (i + 1)} maxLength={2000} rows={3} value={job.prompt} disabled={working || job.applied}
           onChange={e => update(i, { prompt: e.target.value, data: undefined, original: undefined, cropped: undefined, error: undefined })} />

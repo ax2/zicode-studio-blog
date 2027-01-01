@@ -84,11 +84,17 @@ export function BlogMarkdownEditor({
   insertImage?: () => void;
 }) {
   const composing = useRef(false);
-  const [entry, setEntry] = useState<{ kind: "link" | "image"; text: string; url: string }>();
-  useEffect(() => setEntry(undefined), [visual?.documentKey, visual?.source, visual?.locked]);
+  const [entry, setEntry] = useState<{ documentKey: string; kind: "link" | "image"; text: string; url: string }>();
+  const destination = useRef<HTMLInputElement>(null);
+  const entryKind = entry?.kind;
+  useEffect(() => {
+    if (!entryKind) return;
+    if (visual?.source || visual?.locked || entry?.documentKey !== visual?.documentKey) setEntry(undefined);
+    else destination.current?.focus();
+  }, [entryKind, entry?.documentKey, visual?.documentKey, visual?.source, visual?.locked]);
   const rich = visual && !visual.source;
   function confirm() {
-    if (!entry?.url.trim() || !rich) return;
+    if (!entry?.url.trim() || !rich || visual.locked || entry.documentKey !== visual.documentKey) return;
     visual.editor.current?.format(entry.kind, entry.url.trim(), entry.text);
     setEntry(undefined);
   }
@@ -98,13 +104,22 @@ export function BlogMarkdownEditor({
       const editor = visual.editor.current;
       if (!editor) return;
       if (action === "link" || action === "image") {
-        setEntry({ kind: action, text: editor.selected(), url: "" });
+        setEntry({ documentKey: visual.documentKey, kind: action, text: editor.selected(), url: "" });
       } else editor.format(action);
       return;
     }
     const input = textarea.current;
     if (input && !composing.current)
       applyMarkdownTextareaEdit(input, format(action, input), onChange);
+  }
+
+  function entryKey(event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" || (event.key === "Enter" && event.currentTarget instanceof HTMLInputElement)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Enter") confirm(); else setEntry(undefined);
+    }
   }
 
   function keydown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -143,20 +158,13 @@ export function BlogMarkdownEditor({
         ))}
         {extraTools}
       </fieldset>
-      {rich && entry && <div className="visual-link" onKeyDown={event => {
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === "Enter" || event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.key === "Enter") confirm(); else setEntry(undefined);
-        }
-      }}>
-        <input autoFocus aria-label={t("Destination")} placeholder={entry.kind === "image" ? "/images/…" : "https://…"}
+      {rich && entry && !visual.locked && entry.documentKey === visual.documentKey && <div className="visual-link">
+        <input ref={destination} onKeyDown={entryKey} aria-label={t("Destination")} placeholder={entry.kind === "image" ? "/images/…" : "https://…"}
           value={entry.url} onChange={e => setEntry({ ...entry, url: e.target.value })} />
-        <input aria-label={t("Display text")} placeholder={t("Display text")} value={entry.text}
+        <input onKeyDown={entryKey} aria-label={t("Display text")} placeholder={t("Display text")} value={entry.text}
           onChange={e => setEntry({ ...entry, text: e.target.value })} />
-        <button type="button" className="btn primary" disabled={!entry.url.trim()} onClick={confirm}>{t("Insert")}</button>
-        <button type="button" className="text-btn" onClick={() => setEntry(undefined)}>{t("Cancel")}</button>
+        <button type="button" className="btn primary" onKeyDown={entryKey} disabled={!entry.url.trim()} onClick={confirm}>{t("Insert")}</button>
+        <button type="button" className="text-btn" onKeyDown={entryKey} onClick={() => setEntry(undefined)}>{t("Cancel")}</button>
       </div>}
       {visual && <VisualBody key={"visual:" + visual.documentKey} {...visual} value={value} onChange={onChange} />}
       {!rich && illustrations}
