@@ -419,6 +419,7 @@ export default {
   "Sync articles to GitHub": "同步文章到 GitHub",
   "Commit and push selected changes": "提交并推送所选更改",
   "Changes pushed": "更改已推送",
+  "Local refresh failed. Refresh Git status in Version sync.": "本地刷新失败，请到版本同步中刷新博客 Git 状态。",
   "Article slug": "文章网址标识",
   "Publication date": "发布日期",
   "Categories (comma separated)": "分类（逗号分隔）",

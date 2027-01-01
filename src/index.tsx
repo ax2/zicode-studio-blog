@@ -277,12 +277,19 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
       setRevision(previous => previous + 1);
     },
   });
-  async function pushed(next: Site, message = t("Changes pushed")) {
+  async function pushed(next: Site | null, message = t("Changes pushed")) {
+    if (!next) {
+      setSyncNeedsRefresh(true);
+      setRevision(previous => previous + 1);
+      const result = t(site?.localReplica ? "Synced to the local replica only." : "Pushed to GitHub. Deployment has not been verified.");
+      setStatus(result + " " + t("Local refresh failed. Refresh Git status in Version sync."));
+      return;
+    }
     try {
       await loadSite(next);
       setStatus(message);
     } catch (error) {
-      if (site && !sameSite(site, next)) setSyncNeedsRefresh(true);
+      setSyncNeedsRefresh(true);
       setStatus(`${message} · ${t(messageForError(error))}`);
     }
   }

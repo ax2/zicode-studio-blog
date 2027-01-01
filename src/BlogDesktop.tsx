@@ -104,7 +104,7 @@ function Sync({ model, isolated }: Props) {
   return <>
     {readback.blocked && <p className="notice">{t("Save the current article before syncing.")}</p>}
     <div className="actions">
-      <button className="btn" disabled={disabled || readback.blocked} onClick={() => void run(pull)}>{t("Pull changes")}</button>
+      <button className="btn" disabled={disabled || readback.blocked || syncNeedsRefresh} onClick={() => void run(pull)}>{t("Pull changes")}</button>
       {!syncNeedsRefresh && !site.pendingPush && <button className="btn" disabled={disabled} onClick={() => void run(reloadSync)}>
         {t("Refresh blog Git status")}
       </button>}
@@ -152,7 +152,7 @@ function Sync({ model, isolated }: Props) {
         hasLocalChanges={site.changedPaths.length > 0}
       />
     )}
-    {site.changedPaths.length === 0 && !site.pendingPush && <p className="hint">{t("No local changes to sync.")}</p>}
+    {!syncNeedsRefresh && site.changedPaths.length === 0 && !site.pendingPush && <p className="hint">{t("No local changes to sync.")}</p>}
   </>;
 }
 
@@ -190,7 +190,8 @@ export function DesktopTools({ model, view, sceneId, isolated, media }: Props & 
     </div>}
     {sync && <Sync model={model} isolated={isolated} />}
     {root && site?.gitAvailable && <div hidden={!sync} className="schedule">
-      <ScheduledSync root={root} blocked={busy || model.readback.blocked || !!model.recovery || !!model.readback.pending || !!model.currentBuild?.active} invoke={invoke}
+      <ScheduledSync root={root} blocked={busy || model.readback.blocked || !!model.recovery || model.syncNeedsRefresh ||
+          !!model.readback.pending || !!model.currentBuild?.active} invoke={invoke}
         refresh={next => run(() => model.readback.refresh(next))} />
     </div>}
   </ToolPage>;

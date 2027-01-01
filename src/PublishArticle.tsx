@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { t } from "@zicode/studio-sdk";
 import { ASTRO_PRIVATE_TAG, type View } from "./BlogLibrary";
 import { Icon } from "./BlogIcon";
-import { filename, type Review } from "./SyncArticles";
+import { filename, pushReviewed, type Review } from "./SyncArticles";
 import { parseTerms } from "./articleTerms";
 import { messageForError } from "./messages";
 import type { BlogWorkspace, Site } from "./index";
@@ -17,9 +17,9 @@ function blocker({ site, article, edit, busy: modelBusy, syncNeedsRefresh, recov
     ? "Save locally, then restart with Start-StudioBlog-GitHub.cmd and select the trusted repository folder containing .git."
     : "Git sync is unavailable. Check Git and the repository, then reopen this folder. You can still edit articles locally.";
   if (site.github && !site.repository) return "Choose a repository with a GitHub origin.";
+  if (syncNeedsRefresh) return modelBusy ? "Checking files…" : "Refresh Git status to check the push target before retrying.";
   if (site.pendingPush) return "A commit is waiting. Retry it in Version sync before publishing another article.";
   if (site.staged) return "Finish the staged changes in Git first.";
-  if (syncNeedsRefresh) return modelBusy ? "Checking files…" : "Refresh Git status to check the push target before retrying.";
   if (conflict || (recovery && !dirty)) return "Resolve the local draft before publishing.";
   if (site.catalog?.[edit.path]?.offline || Date.parse(article.pubDate) > Date.now())
     return "Check the offline status and publication date before publishing.";
@@ -74,10 +74,10 @@ function ArticleReview({ model, view, isolated, close, withdraw, changeMode }: P
   const local = site.localReplica;
   async function confirm() {
     if (!ready || !path || !review?.paths.length) return;
-    let next: Site;
+    let next: Site | null;
     try {
       if (await invoke<string>({ action: "read", site: root, path }) !== original) throw Error("blog_file_changed");
-      next = await invoke<Site>({ action: "push", site: root, owners: [path], paths: review.paths,
+      next = await pushReviewed(invoke, { site: root, owners: [path], paths: review.paths,
         deletions: [], confirmationId: review.reviewId });
     } catch (reason) {
       try { await model.reloadSync(); } catch { /* Keep the original failure. */ }

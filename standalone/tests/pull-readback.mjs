@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -94,4 +94,29 @@ test("a successful fast-forward that moves the collection reports a local refres
   await assert.rejects(call("scheduledPull"), /^Error: blog_git_pulled_refresh$/);
   assert.equal(await git(source, ["rev-parse", "HEAD"]), await git(second, ["rev-parse", "HEAD"]));
   await assert.rejects(call("list"), /blog_site_changed/);
+});
+
+test("a completed retry remains one commit when the local article directory becomes unreadable", async t => {
+  const { call, collection, source, replica } = await fixture(t, "hugo");
+  const path = "ferry.md";
+  const text = "---\ntitle: Ferry\ndate: 2027-01-01\ndraft: true\n---\nFrom shore\n";
+  await call("save", { path, collection, expected: null, text });
+  const review = await call("preview", { paths: [path] });
+  const lock = join(replica, "refs/heads/main.lock");
+  writeFileSync(lock, "", { flag: "wx" });
+  await assert.rejects(call("push", { owners: [path], paths: review.paths, deletions: [],
+    confirmationId: review.reviewId }), /blog_local_sync_pending/);
+  unlinkSync(lock);
+  const { pendingReview } = await call("list");
+  const original = join(source, collection), moved = join(source, "content/blog");
+  renameSync(original, moved);
+  await assert.rejects(call("push", { owners: [], paths: [], deletions: [],
+    confirmationId: pendingReview.reviewId }), /^Error: blog_git_pushed_refresh$/);
+  assert.equal(await git(replica, ["rev-parse", "HEAD"]), pendingReview.commit);
+  renameSync(moved, original);
+  const refreshed = await call("list");
+  assert.equal(refreshed.pendingPush, false);
+  assert.equal(refreshed.head, refreshed.replicaHead);
+  assert.equal((await call("releaseReview")).commit, pendingReview.commit);
+  assert.equal(await git(replica, ["rev-list", "--count", "HEAD"]), "2");
 });
