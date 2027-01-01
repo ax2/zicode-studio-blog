@@ -32,7 +32,7 @@ export function AuthoringSettings({ site }: { site: string }) {
       setStatus(t("Saved locally"));
     } catch { setStatus(t("Rules could not be saved. Keep a copy before leaving.")); }
   }
-  const labels = { writing: t("Writing"), cover: t("Cover"), body: t("Body illustration") };
+  const labels = { writing: t("Writing"), cover: t("Blog cover"), body: t("Body illustration") };
   return <section className="profile author-rules" aria-label={t("Writing and image rules")}>
     <h2>{t("Writing and image rules")}</h2>
     <p>{t("Saved for this site in this app. Review the rules before sending. Clear a field to omit its instructions.")}</p>

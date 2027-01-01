@@ -73,18 +73,57 @@ export function VisualBody(props: VisualProps & { value: string; onChange(value:
     session.current?.dispose();
     session.current = null;
   }, []);
-  return <div className="visual-body markdown-body" hidden={props.source}>
-    {loading && <span role="status">{t("Opening visual editor…")}</span>}
-    <div ref={root} onClick={event => {
-      if (!props.updateImage || props.locked || !(event.target instanceof Element)) return;
+  // Image nodes are owned and replaced by ProseMirror, outside React's tree.
+  const editable = !!props.updateImage && !props.locked && !props.source;
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (!element || !editable) return;
+    const photos = () => Array.from(element.querySelectorAll<HTMLElement>(".inline-photo"));
+    function labelImages() {
+      for (const photo of photos()) {
+        photo.setAttribute("role", "button");
+        photo.tabIndex = 0;
+        photo.setAttribute("aria-label", t("Replace article image") + " · " + photo.title);
+      }
+    }
+    function activate(event: MouseEvent | KeyboardEvent) {
+      if (event instanceof KeyboardEvent && (event.isComposing || !["Enter", " "].includes(event.key))) return;
+      if (!(event.target instanceof Element)) return;
       const photo = event.target.closest<HTMLElement>(".inline-photo");
       if (!photo) return;
-      const photos = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".inline-photo"));
-      const items = placements(props.value);
+      if (event instanceof KeyboardEvent) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+      }
+      const nodes = photos();
+      const items = placements(latest.current.value);
       // A raw HTML node or ambiguous mapping must never redirect an update to another occurrence.
-      if (items.length !== photos.length || items.some((item, i) => !item.path || (item.alt || item.path) !== photos[i].title)) return;
-      const position = photos.indexOf(photo);
-      if (position >= 0) props.updateImage(position);
-    }} />
+      if (items.length !== nodes.length || items.some((item, i) => !item.path || (item.alt || item.path) !== nodes[i].title)) return;
+      const position = nodes.indexOf(photo);
+      if (position >= 0) latest.current.updateImage?.(position);
+    }
+    labelImages();
+    const observer = new MutationObserver(changes => {
+      if (changes.some(change => Array.from(change.addedNodes).some(node =>
+        node instanceof Element && (node.matches(".inline-photo") || node.querySelector(".inline-photo"))))) labelImages();
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    element.addEventListener("click", activate);
+    element.addEventListener("keydown", activate, true);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("click", activate);
+      element.removeEventListener("keydown", activate, true);
+      for (const photo of photos()) {
+        photo.removeAttribute("role");
+        photo.removeAttribute("tabindex");
+        photo.removeAttribute("aria-label");
+      }
+    };
+  }, [editable]);
+  return <div className="visual-body markdown-body" hidden={props.source}>
+    {loading && <span role="status">{t("Opening visual editor…")}</span>}
+    <div ref={root} />
   </div>;
 }

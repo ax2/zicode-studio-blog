@@ -89,7 +89,9 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
   const { sourceMode, setSourceMode } = model;
   const visual = useRef<VisualEditor | null>(null);
   const [publish, setPublish] = useState(false);
-  useLayoutEffect(() => setPublish(false), [view.panel, model.siteKey]);
+  useLayoutEffect(() => {
+    if (view.panel !== "editor") setPublish(false);
+  }, [view.panel]);
   const [properties, setProperties] = useState(false);
   const [compact, setCompact] = useState(false);
   const [art, setArt] = useState<ArtSelection | null>(null);
@@ -112,7 +114,7 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
   useLayoutEffect(() => {
     // A save can change the original text without switching documents.
     if (opened.current?.siteKey === siteKey && opened.current.path === path) return;
-    if (opened.current?.path) setPublish(false);
+    if (opened.current?.path || opened.current?.siteKey !== siteKey) setPublish(false);
     opened.current = { siteKey, path };
     setProperties(original === null);
     setArt(null);
@@ -130,15 +132,12 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
       <button className="btn primary" disabled={!model.root} onClick={view.create}><Icon name="add" />{t("Start an article")}</button>
     </>}
   </div>;
-  const coverImage = cover && <figure className="cover">
-    <div role={preview ? undefined : "button"} tabIndex={preview ? undefined : 0}
-      aria-label={preview ? undefined : t("Update cover")} title={preview ? undefined : t("Update cover")}
-      onClick={() => { if (!preview && !busy) setArt({ target: "cover" }); }}
-      onKeyDown={event => {
-        if (!preview && !busy && ["Enter", " "].includes(event.key)) { event.preventDefault(); setArt({ target: "cover" }); }
-      }}>
-      <LocalImage source={cover} alt={t("Article cover")} eager fallback={<small>{t("Image unavailable")} · {coverName}</small>} />
-    </div>
+  const photo = cover && <LocalImage source={cover} alt={t("Article cover")} eager
+    fallback={<small>{t("Image unavailable")} · {coverName}</small>} />;
+  const coverImage = photo && <figure className="cover">
+    {preview ? photo : <button type="button" className="edit-cover" disabled={busy}
+      aria-label={t("Update cover")} title={t("Update cover")}
+      onClick={() => setArt({ target: "cover" })}>{photo}</button>}
     {!preview && <button className="icon-btn" type="button" onClick={() => setHeader(false)}
       aria-label={t("Hide cover")} title={t("Hide cover")}><Icon name="close" size={16} /></button>}
   </figure>;
@@ -152,12 +151,12 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
       <span className="save-state">{busy ? <span className="spinner" /> : dirty ? <i className="dirty-dot" /> : <Icon name={original === null ? "draft" : "checks"} size={17} />}
         {busy ? t("Working") : dirty ? t("Unsaved changes") : original === null ? t("New draft") : t("Saved locally")}</span>
       <div className="bar-actions">
-        <div className="editor-mode" role="group" aria-label={t("Editing mode")}>
+        <fieldset className="editor-mode" aria-label={t("Editing mode")}>
           <button type="button" aria-label={t("Visual editor")} aria-pressed={!sourceMode && !preview}
             disabled={busy} onClick={() => mode(false)}>{t("Visual")}</button>
           <button type="button" aria-label={t("Markdown source")} aria-pressed={sourceMode && !preview}
-            disabled={busy} onClick={() => mode(true)}>{t("Source")}</button>
-        </div>
+            disabled={busy} onClick={() => mode(true)}>{t("Article source")}</button>
+        </fieldset>
         <button className="text-btn preview-toggle" aria-pressed={preview} aria-label={t("Markdown preview")} onClick={model.togglePreview}>
           <Icon name={preview ? "draft" : "preview"} />{preview ? t("Edit") : t("Preview")}
         </button>

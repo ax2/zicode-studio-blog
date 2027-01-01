@@ -45,7 +45,8 @@ async function setup(models?: StudioModels, batch = false) {
       case "readGeneratedImage": return "data:image/png;base64,YQ==";
       case "save":
         expect(request.expected).toBe(files[request.path!]);
-        return files[request.path!] = request.text!;
+        files[request.path!] = request.text!;
+        return request.text;
       default: throw Error(request.action);
     }
   }) as Invoke;
@@ -212,7 +213,7 @@ it("keeps rules site-local, excludes other posts and sends only the selected ima
   await click("Close");
   await click("Settings");
   const rules = within(view.getByRole("region", { name: "Writing and image rules" }));
-  fireEvent.click(rules.getByRole("button", { name: "Cover" }));
+  fireEvent.click(rules.getByRole("button", { name: "Blog cover" }));
   fireEvent.change(rules.getByRole("textbox"), { target: { value: "Indigo only" } });
   fireEvent.click(rules.getByRole("button", { name: "Body illustration" }));
   fireEvent.change(rules.getByRole("textbox"), { target: { value: "Orange only" } });
@@ -309,7 +310,12 @@ it("selects only the second repeated image in Milkdown and keeps the original dr
   await click("Visual editor");
   await view.findByRole("textbox", { name: "Visual editor" }, { timeout: 4500 });
   await waitFor(() => expect(view.container.querySelectorAll(".inline-photo")).toHaveLength(2));
-  fireEvent.click(view.container.querySelectorAll(".inline-photo")[1]);
+  const photos = await view.findAllByRole("button", { name: "Replace article image · same" });
+  expect(photos[1].tabIndex).toBe(0);
+  fireEvent.keyDown(photos[1], { key: "Enter" });
+  expect(await view.findByText("Replace Markdown image at line 5")).toBeTruthy();
+  await click("Close");
+  fireEvent.click(photos[1]);
   const dialog = within(await view.findByRole("dialog"));
   expect(dialog.queryByRole("searchbox")).toBeNull();
   expect(dialog.getByText("Replace Markdown image at line 5")).toBeTruthy();

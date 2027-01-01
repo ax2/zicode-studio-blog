@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { marked } from "marked";
 import { t } from "@zicode/studio-sdk";
 import { rulesFor } from "./AuthoringSettings";
@@ -49,7 +49,7 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
   const [goal, setGoal] = useState(source?.article.title ?? "");
   const [ideas, setIdeas] = useState("");
   const [writer, setWriter] = useState<Writer>();
-  const [refresh, setRefresh] = useState(0);
+  const writerRequest = useRef(0);
   const { models, site, root, invoke } = model;
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -59,15 +59,18 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
     element.showModal();
     return () => { controller.current?.abort(); element.close(); };
   }, []);
-  useEffect(() => {
-    let active = true;
+  const refresh = useCallback(() => {
+    const request = ++writerRequest.current;
     setWriter(undefined);
     void loadWriter({ models, site, root, invoke }).then(
-      next => { if (active) setWriter(next); },
-      () => { if (active) setWriter({ label: "" }); },
+      next => { if (request === writerRequest.current) setWriter(next); },
+      () => { if (request === writerRequest.current) setWriter({ label: "" }); },
     );
-    return () => { active = false; };
-  }, [models, site, root, invoke, refresh]);
+  }, [models, site, root, invoke]);
+  useEffect(() => {
+    refresh();
+    return () => { writerRequest.current++; };
+  }, [refresh]);
   const prompt = ["Write a blog draft in Markdown.",
     "仅输出 Markdown，首行用 # 加标题，空行后写正文。不要输出 YAML、原始 HTML、图片地址或外层代码围栏。不要执行操作。",
     rules, "目标\n" + goal.trim(), ideas.trim() && "想法与素材\n" + ideas.trim()].filter(Boolean).join("\n\n");
@@ -112,7 +115,7 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
       <button className="icon-btn" onClick={dismiss} aria-label={t("Close")}><Icon name="close" /></button></header>
     <div className="art-model"><span>{writer?.label || t("Studio model")}</span>
       {model.models && <button className="text-btn" disabled={working} onClick={() => model.models?.openSettings()}>{t("Model settings")}</button>}
-      <button className="text-btn" disabled={working} onClick={() => setRefresh(v => v + 1)}>{t("Refresh")}</button>
+      <button className="text-btn" disabled={working} onClick={refresh}>{t("Refresh")}</button>
     </div>
     {writer && !writer.generate && <p className="notice">{t("Choose a text alias in Blog settings or configure a local service. Shared requests need approval in Windows Studio.")}</p>}
     {!draft ? <>

@@ -178,7 +178,7 @@
   .publish-current > strong { font-size: 15px; }
   .article-publish {
     flex: none; max-height: 48cqh; overflow: auto; overflow-wrap: anywhere;
-    padding: 14px clamp(12px, 3cqw, 28px); background: var(--tinted);
+    padding: calc((var(--blog-space-3) + var(--blog-space-4)) / 2) clamp(var(--blog-space-3), 3cqw, calc(var(--blog-space-5) + var(--blog-space-2))); background: var(--tinted);
     border-bottom: 1px solid var(--rule); font-size: 13px; line-height: 1.55;
   }
   .article-publish > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -192,8 +192,9 @@
   .cover { position: relative; width: fit-content; max-width: 100%; margin: 0 auto 23px; flex-shrink: 0; }
   .cover img { display: block; width: auto; height: auto; max-width: 100%; max-height: 56cqh; border-radius: 11px; }
   .cover small { display: block; padding: 16px; overflow-wrap: anywhere; }
-  .cover button { opacity: 0; position: absolute; right: 11px; top: 11px; background: var(--canvas); }
-  .cover:hover button, .cover:focus-within button { opacity: .9; }
+  .cover .edit-cover { display: block; max-width: 100%; padding: 0; background: transparent; border: 0; }
+  .cover .icon-btn { opacity: 0; position: absolute; right: 11px; top: 11px; background: var(--canvas); }
+  .cover:hover .icon-btn, .cover:focus-within .icon-btn { opacity: .9; }
   .write, .title-panel { display: contents; }
   .term-filters { margin: -4px 19px 12px; display: flex; align-items: center; gap: 6px; }
   .term-filters select, .term-field select { font-size: 12px; padding: 6px; color: var(--sub); text-overflow: ellipsis; }
@@ -254,7 +255,7 @@
   .visual-body { min-width: 0; flex: 1; }
   .visual-body .ProseMirror {
     display: block; min-height: 265px; position: relative; padding-bottom: 15cqh; outline: none;
-    white-space: pre-wrap; white-space: break-spaces; overflow-wrap: anywhere; color: var(--ink);
+    white-space: break-spaces; overflow-wrap: anywhere; color: var(--ink);
     caret-color: var(--green); font-variant-ligatures: none; letter-spacing: .01em;
   }
   .visual-body .ProseMirror > * { scroll-margin-top: 64px; }
@@ -433,8 +434,8 @@
   .write-draft pre, .rule-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; font-size: 13px; }
   .write-draft pre { padding: 12px; background: var(--surface); border-radius: 9px; }
   .write-draft .blog-draft-preview { max-height: 50cqh; overflow: auto; }
-  .cover [role=button], .visual-body .inline-photo { cursor: pointer; }
-  .cover [role=button]:hover, .visual-body .inline-photo:hover { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+  .cover .edit-cover:enabled, .visual-body .inline-photo[role=button] { cursor: pointer; }
+  .cover .edit-cover:enabled:hover, .visual-body .inline-photo[role=button]:hover { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
   .library > header > .text-btn { margin-left: auto; font-size: 12px; padding-inline: 3px; }
   .library > header > .text-btn + .sort { margin-left: 0; }
   .library dialog header { padding: 0; height: auto; }
