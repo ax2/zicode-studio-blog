@@ -1,4 +1,10 @@
 export default {
+  "Local refresh": "本地刷新",
+  "Sync finished. The local articles could not be reloaded.": "同步已完成，未能重新读取本地文章。",
+  "Retry local refresh": "重新读取本地文章",
+  "Local articles refreshed": "已重新读取本地文章",
+  "Retry reads local files only. It will not pull or push changes.": "重试只读取本机文件，不会再次拉取或推送。",
+  "Check the local files, then retry the refresh in Version sync.": "请检查本机文件，在版本同步中重新读取。",
   "Create a cover for this article.": "为本文创作封面。",
   "Illustrate this passage.": "为这段内容绘制插图。",
   "Writing and image rules": "写作与配图规则",
@@ -414,6 +420,7 @@ export default {
   "Sync articles to GitHub": "同步文章到 GitHub",
   "Commit and push selected changes": "提交并推送所选更改",
   "Changes pushed": "更改已推送",
+  "Local refresh failed. Refresh Git status in Version sync.": "本地刷新失败，请到版本同步中刷新博客 Git 状态。",
   "Article slug": "文章网址标识",
   "Publication date": "发布日期",
   "Categories (comma separated)": "分类（逗号分隔）",

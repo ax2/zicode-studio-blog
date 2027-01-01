@@ -8,6 +8,7 @@ import { messageForError, type PullDivergence } from "./messages";
 import type { DefaultHomepage } from "./SiteDetails";
 import { bindCollection, currentSite, sameSite, siteIdentity } from "./siteIdentity";
 import { useDesktopImages } from "./BlogImages";
+import { usePullReadback } from "./PullReadback";
 import { BlogWorkbench } from "./BlogWorkbench";
 import { DesktopTools, DesktopStart } from "./BlogDesktop";
 
@@ -259,28 +260,36 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
     if (site?.gitAvailable) setSyncNeedsRefresh(true);
     await loadSite(await invoke<Site>({ action: "list" }));
   }
-  // Selecting the latest article on entry must not permanently block the host
-  // scheduler. Only reload an unchanged, saved editor in the same collection.
-  async function refreshAfterSync(next: Site) {
-    if (!site || !sameSite(site, next) || dirty) throw Error("blog_site_changed");
-    await loadSite(next);
-    const path = edit?.path;
-    if (!path) return;
-    if (!next.paths.includes(path)) {
+  const readback = usePullReadback({
+    site, edit, dirty, preview, invoke, loadSite,
+    clearEditor() {
       editPosition.current = null;
       setPreview(false);
       setEdit(null);
+    },
+    showArticle(next, showPreview) {
+      editPosition.current = null;
+      setEdit(next);
+      setPreview(showPreview);
+    },
+    invalidate() {
+      setSyncNeedsRefresh(true);
+      setRevision(previous => previous + 1);
+    },
+  });
+  async function pushed(next: Site | null, message = t("Changes pushed")) {
+    if (!next) {
+      setSyncNeedsRefresh(true);
+      setRevision(previous => previous + 1);
+      const result = t(site?.localReplica ? "Synced to the local replica only." : "Pushed to GitHub. Deployment has not been verified.");
+      setStatus(result + " " + t("Local refresh failed. Refresh Git status in Version sync."));
       return;
     }
-    const text = await invoke<string>({ action: "read", site: root, path });
-    if (text !== edit.original) setEdit(editor(path, text, framework));
-  }
-  async function pushed(next: Site, message = t("Changes pushed")) {
     try {
       await loadSite(next);
       setStatus(message);
     } catch (error) {
-      if (site && !sameSite(site, next)) setSyncNeedsRefresh(true);
+      setSyncNeedsRefresh(true);
       setStatus(`${message} · ${t(messageForError(error))}`);
     }
   }
@@ -303,6 +312,7 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
     void run(work, undefined, dirty);
   }
   function finishDraft() {
+    readback.reset();
     const session = draftSession.current;
     try {
       if (session?.key) localStorage.removeItem(session.key);
@@ -459,7 +469,7 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
     dirty, setDirty, conflict, recovery, recoveryError, restore, query, setQuery, showArticleList, setShowArticleList,
     articleListId, directoryHelpId, siteOperationsId, articleList, articleListScroll, limit, setLimit,
     revision, syncNeedsRefresh, picks, status, setStatus, pullDivergence, setPullDivergence, busy, run, loadSite,
-    framework, siteKey, refreshAfterWrite, refreshAfterSync, reloadSync, pushed, open, field, save, paths, choose, toggleHome,
+    framework, siteKey, refreshAfterWrite, readback, reloadSync, pushed, open, field, save, paths, choose, toggleHome,
     registerBuild, currentBuild, previewBuildId, homes, workingChanges, localCommits, upstreamChanges, recommended,
   };
 }

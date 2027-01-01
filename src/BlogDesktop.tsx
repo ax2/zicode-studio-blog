@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { t } from "@zicode/studio-sdk";
-import type { BlogWorkspace, Site } from "./index";
+import type { BlogWorkspace } from "./index";
 import type { MediaTools } from "./BlogWriting";
 import type { View } from "./BlogLibrary";
 import { BuildAndPreview, ExportToFolder, ToolPage } from "./BlogTools";
@@ -10,7 +10,7 @@ import { GitHubRelease } from "./GitHubRelease";
 import { readPullDivergence } from "./messages";
 import { ScheduledSync } from "./ScheduledSync";
 import { SiteDetails } from "./SiteDetails";
-import { sameSite } from "./siteIdentity";
+import { PullRecovery } from "./PullReadback";
 import { SyncArticles } from "./SyncArticles";
 
 type Props = { model: BlogWorkspace; isolated?: boolean };
@@ -79,14 +79,14 @@ function Settings({ model, isolated, sceneId }: Props & { sceneId: string }) {
 }
 
 function Sync({ model, isolated }: Props) {
-  const { site, root, invoke, busy, dirty, edit, editPosition, setEdit, setPreview, setStatus, run, loadSite,
+  const { site, root, invoke, busy, dirty, edit, setStatus, run, readback,
     pullDivergence, setPullDivergence, revision, syncNeedsRefresh, reloadSync, pushed } = model;
+  if (readback.pending) return <PullRecovery model={model} />;
   if (!site?.gitAvailable) return <p className="notice">{t("Git sync is unavailable. Check Git and the repository, then reopen this folder. You can still edit articles locally.")}</p>;
   const disabled = busy || dirty || !!model.currentBuild?.active;
   async function pull() {
-    let next: Site;
     try {
-      next = await invoke<Site>({ action: "pull", site: root });
+      await readback.pull("pull");
     } catch (error) {
       const divergence = readPullDivergence(error);
       if (!divergence) throw error;
@@ -99,17 +99,12 @@ function Sync({ model, isolated }: Props) {
       setStatus([t(divergence.message), note].filter(Boolean).join(" "));
       return;
     }
-    if (!site || !sameSite(site, next)) throw Error("blog_site_changed");
-    editPosition.current = null;
-    setPreview(false);
-    setEdit(null);
-    await loadSite(next);
     setStatus(t("Pulled latest articles"));
   }
   return <>
-    {dirty && <p className="notice">{t("Save the current article before syncing.")}</p>}
+    {readback.blocked && <p className="notice">{t("Save the current article before syncing.")}</p>}
     <div className="actions">
-      <button className="btn" disabled={disabled} onClick={() => void run(pull)}>{t("Pull changes")}</button>
+      <button className="btn" disabled={disabled || readback.blocked || syncNeedsRefresh} onClick={() => void run(pull)}>{t("Pull changes")}</button>
       {!syncNeedsRefresh && !site.pendingPush && <button className="btn" disabled={disabled} onClick={() => void run(reloadSync)}>
         {t("Refresh blog Git status")}
       </button>}
@@ -157,7 +152,7 @@ function Sync({ model, isolated }: Props) {
         hasLocalChanges={site.changedPaths.length > 0}
       />
     )}
-    {site.changedPaths.length === 0 && !site.pendingPush && <p className="hint">{t("No local changes to sync.")}</p>}
+    {!syncNeedsRefresh && site.changedPaths.length === 0 && !site.pendingPush && <p className="hint">{t("No local changes to sync.")}</p>}
   </>;
 }
 
@@ -181,7 +176,7 @@ function Publishing({ model, isolated, view }: Props & { view: View }) {
 }
 
 export function DesktopTools({ model, view, sceneId, isolated, media }: Props & { view: View; sceneId: string; media?: MediaTools }) {
-  const { root, site, invoke, run, busy, dirty, edit } = model;
+  const { root, site, invoke, run, busy } = model;
   const sync = view.panel === "sync";
   // Keep build and publication reviews for the same site while the author edits.
   // Their revision guards invalidate old confirmations after edits or a save.
@@ -195,8 +190,9 @@ export function DesktopTools({ model, view, sceneId, isolated, media }: Props & 
     </div>}
     {sync && <Sync model={model} isolated={isolated} />}
     {root && site?.gitAvailable && <div hidden={!sync} className="schedule">
-      <ScheduledSync root={root} blocked={busy || dirty || edit?.original === null || !!model.recovery || !!model.currentBuild?.active} invoke={invoke}
-        refresh={next => run(() => model.refreshAfterSync(next))} />
+      <ScheduledSync root={root} blocked={busy || model.readback.blocked || !!model.recovery || model.syncNeedsRefresh ||
+          !!model.readback.pending || !!model.currentBuild?.active} invoke={invoke}
+        refresh={next => run(() => model.readback.refresh(next))} />
     </div>}
   </ToolPage>;
 }

@@ -8,6 +8,7 @@ import { readPullDivergence } from "../../src/messages";
 import { ScheduledSync } from "../../src/ScheduledSync";
 import { SiteDetails } from "../../src/SiteDetails";
 import { SyncArticles } from "../../src/SyncArticles";
+import { PullRecovery } from "../../src/PullReadback";
 import { asset, explain, l } from "./api";
 import { Icon } from "./Icon";
 import type { View } from "./Library";
@@ -32,15 +33,16 @@ export function useSchedule(model: BlogWorkspace) {
       if (generation !== version || !option || option.mode === "off") return;
       timer = setInterval(() => {
         const m = latest.current;
-        if (m.root !== root || m.busy || m.dirty || m.currentBuild?.active || document.hidden || document.querySelector("dialog[open]")) return;
+        if (m.root !== root || m.busy || m.readback.blocked || m.recovery || m.readback.pending || m.syncNeedsRefresh ||
+            m.currentBuild?.active || document.hidden || document.querySelector("dialog[open]")) return;
         if (!window.dispatchEvent(new CustomEvent("studio:blog-before-sync", { detail: root, cancelable: true }))) return;
         void m.run(async () => {
           let message: string;
           try {
             const pull = option.mode === "pull" || option.mode === "both";
-            const next = await m.invoke<Site>({ action: pull ? "scheduledPull" : "scheduledCheck", site: root });
-            if (pull) await m.refreshAfterSync(next);
-            else await m.loadSite(next);
+            const next = pull ? await m.readback.pull("scheduledPull") :
+              await m.invoke<Site>({ action: "scheduledCheck", site: root });
+            if (!pull) await m.loadSite(next);
             message = next.changedPaths.length || next.pendingPush ? l("本地有待同步的修改。", "There are local changes to review.") :
               next.direction === "behind" ? l("有更新可拉取。", "Updates available.") :
               next.direction === "diverged" ? l("两端分支有分歧。", "Branches diverged.") : l("已核对版本。", "Versions checked.");
@@ -63,8 +65,9 @@ type Check = {
 };
 
 function Sync({ model }: { model: BlogWorkspace }) {
-  const { site, root, revision, edit, invoke, run, loadSite, dirty, busy, reloadSync } = model;
+  const { site, root, revision, edit, invoke, run, dirty, busy, reloadSync } = model;
   const [checked, setChecked] = useState<Check | null>(null);
+  if (model.readback.pending) return <PullRecovery model={model} />;
   if (!site?.gitAvailable) return <p>{l("关联的目录默认只在本机编辑。要启用 GitHub 同步，请按使用说明在启动时指定已信任的仓库。", "Linked folders are local by default. To enable GitHub sync, choose a trusted checkout at startup as described in the guide.")}</p>;
   const github = !!site.github;
   const disabled = busy || dirty || !!model.currentBuild?.active;
@@ -76,7 +79,10 @@ function Sync({ model }: { model: BlogWorkspace }) {
     <div className="notice"><Icon name="sync" />{github ?
       l("已启用 GitHub HTTPS 同步。推送可能触发这个仓库的发布流程，请先核对仓库、分支和文件。", "GitHub HTTPS is enabled. A push may deploy this site. Review the repository, branch and files first.") :
       l("仅与本机的 Git 副本同步，不连接 GitHub，也不会触发发布。", "Sync uses a private local Git replica. No GitHub access or deployment.")}</div>
-    <section className="phase">
+    {model.syncNeedsRefresh ? <section className="notice blog-sync-recovery">
+      <span>{t("Refresh Git status to check whether a local commit is waiting to be pushed.")}</span>
+      <button type="button" className="btn" disabled={disabled} onClick={() => void run(reloadSync)}>{t("Refresh blog Git status")}</button>
+    </section> : <section className="phase">
       <h2>{l("版本状态", "Version status")}</h2>
       <dl>
         <dt>{l("本地提交", "Local commit")}</dt><dd><code title={site.head}>{site.branch || "main"} · {site.head?.slice(0, 12)}</code></dd>
@@ -95,9 +101,9 @@ function Sync({ model }: { model: BlogWorkspace }) {
           await reloadSync();
           setChecked(result);
         })}>{github ? l("检查 GitHub 更新", "Check GitHub") : l("核对同步提交", "Check synced commit")}</button>
-        <button className="btn" disabled={disabled || !!site.staged} onClick={() => void run(async () => {
+        <button className="btn" disabled={disabled || !!site.staged || model.readback.blocked} onClick={() => void run(async () => {
           setChecked(null);
-          try { await model.refreshAfterSync(await invoke<Site>({ action: "pull", site: root })); }
+          try { await model.readback.pull("pull"); }
           catch (error) {
             const conflict = readPullDivergence(error);
             if (!conflict) throw error;
@@ -110,7 +116,7 @@ function Sync({ model }: { model: BlogWorkspace }) {
       </div>
       {latest && <p role="status">{statuses[latest.state]} · <code>{latest.remote.slice(0, 12)}</code> ·
         {" "}{l("新增", "Added")} {latest.added} · {l("修改", "Modified")} {latest.modified} · {l("删除", "Deleted")} {latest.deleted}</p>}
-    </section>
+    </section>}
     {model.pullDivergence && <section className="notice">
       <strong>{t(model.pullDivergence.message)}</strong>
       {model.pullDivergence.paths?.length ? <div>{t("Files changed in both branches")}
@@ -119,18 +125,18 @@ function Sync({ model }: { model: BlogWorkspace }) {
           "No shared file changes were found in this site.")}</p>}
       {model.pullDivergence.truncated && <p>{t("The file list is incomplete.")}</p>}
     </section>}
-    {dirty && <p className="notice">{l("保存当前文章后再同步。", "Save the current article before syncing.")}</p>}
-    {site.changedPaths.length === 0 && !site.pendingPush && <p className="hint">{l("工作区没有待同步的文件。", "No local changes to sync.")}</p>}
+    {model.readback.blocked && <p className="notice">{t("Save the current article before syncing.")}</p>}
+    {!model.syncNeedsRefresh && site.changedPaths.length === 0 && !site.pendingPush && <p className="hint">{l("工作区没有待同步的文件。", "No local changes to sync.")}</p>}
     {!model.syncNeedsRefresh && <SyncArticles key={JSON.stringify([root, revision, dirty, site.pendingReview?.reviewId])} site={site}
       activeArticle={edit?.original != null ? edit.path : null} disabled={disabled || !!site.staged || !!unpublished} invoke={invoke} run={run}
       reload={reloadSync} onPushed={async next => {
         setChecked(null);
-        if (github) await model.pushed(next);
-        else { await loadSite(next); model.setStatus(l("已同步到本地副本。", "Synced to the local replica.")); }
+        await model.pushed(next, github ? t("Changes pushed") : l("已同步到本地副本。", "Synced to the local replica."));
       }} />}
     {github && <GitHubRelease key={revision} site={root} disabled={disabled} invoke={invoke}
       needsSync={model.syncNeedsRefresh || site.pendingPush} hasLocalChanges={site.changedPaths.length > 0} />}
-    <ScheduledSync local={!github} root={root} blocked={disabled} invoke={invoke} refresh={next => run(() => loadSite(next))} />
+    <ScheduledSync local={!github} root={root} blocked={disabled || model.readback.blocked || !!model.recovery || model.syncNeedsRefresh}
+      invoke={invoke} refresh={next => run(() => model.readback.refresh(next))} />
     <p className="hint">{l("定时检查仅在当前标签页可见且编辑器空闲时运行。不会自动提交或发布。", "Scheduled checks run while this tab is visible and idle. Commits and publications always require approval.")}</p>
   </>;
 }

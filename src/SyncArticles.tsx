@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t } from "@zicode/studio-sdk";
-import type { Invoke, Site } from "./index";
+import type { Invoke, Request, Site } from "./index";
 
 export type Review = { reviewId: string; paths: string[]; deletions: string[]; sizes?: Record<string, number> };
 type Props = {
@@ -10,8 +10,20 @@ type Props = {
   invoke: Invoke;
   run: (action: () => Promise<void>) => Promise<void>;
   reload: () => Promise<void>;
-  onPushed: (site: Site) => Promise<void>;
+  onPushed: (site: Site | null) => Promise<void>;
 };
+
+// Only the explicit post-push signal confirms the write without a fresh listing.
+export async function pushReviewed(invoke: Invoke, selection: Omit<Request, "action">) {
+  try {
+    const next = await invoke<Site>({ ...selection, action: "push" });
+    if (!next?.root) throw Error("blog_site_changed");
+    return next;
+  } catch (error) {
+    if (error instanceof Error && error.message === "blog_git_pushed_refresh") return null;
+    throw error;
+  }
+}
 
 export function filename(key: string, collection = "src/content/blog") {
   if (key === "@homepagePicks") return "src/lib/homepagePicks.ts";
@@ -53,10 +65,9 @@ export function SyncArticles({
     const confirmationId = site.pendingPush ? site.pendingReview?.reviewId : review?.reviewId;
     if (!approved || !confirmationId) return;
     setApproved(false);
-    let next: Site;
+    let next: Site | null;
     try {
-      next = await invoke<Site>({
-        action: "push",
+      next = await pushReviewed(invoke, {
         site: root,
         owners: site.pendingPush ? [] : owners,
         paths: site.pendingPush ? [] : (review?.paths ?? []),
