@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createStudioApp, t, type StudioModels, type Invoke as StudioInvoke } from "@zicode/studio-sdk";
 import { homepagePicks, type Article, type Framework } from "./article";
-import { articleSnapshot, editor, type BlogEdit as Edit } from "./articleEdit";
+import { articleSnapshot, draftNameConflict, editor, type BlogEdit as Edit, type DraftTarget } from "./articleEdit";
 import { revealSource } from "./reveal-source";
 import { readBlogDraft, retireBlogDraft, writeBlogDraft } from "./blogDraftRecovery";
 import { messageForError, type PullDivergence } from "./messages";
@@ -344,12 +344,12 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
       setDirty(true);
     }
   }
-  async function save(copySlug?: string, intent: "save" | "publish" | "unpublish" = "save") {
+  async function save(copy?: DraftTarget, intent: "save" | "publish" | "unpublish" = "save") {
     if (!edit || !site?.root) return;
-    const snapshot = articleSnapshot(edit, framework, copySlug !== undefined ? { copySlug } : intent);
+    const snapshot = articleSnapshot(edit, framework, copy ?? intent);
     const next = editor(snapshot.path, snapshot.text, framework);
     try {
-      if (site.collection && !guardedCollection) await currentSite(site, invoke);
+      if (copy?.topLevel || (site.collection && !guardedCollection)) await currentSite(site, invoke);
       await invoke<string>({
         action: "save",
         site: site.root,
@@ -360,15 +360,18 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
       if (code === "blog_site_changed") {
         throw Error("The selected site changed. Your edits are still here. Restore the original article folder before saving.");
       }
-      if (edit.original !== null && ["blog_file_readonly", "blog_replace_denied", "blog_file_busy",
-        "blog_folder_write_denied", "blog_disk_full", "blog_write_failed"].includes(code)) {
+      const unavailable = code === "blog_invalid_path" || code === "blog_read_failed";
+      if (edit.original !== null && (unavailable || ["blog_file_readonly", "blog_replace_denied", "blog_file_busy",
+        "blog_folder_write_denied", "blog_disk_full", "blog_write_failed", "blog_file_changed"].includes(code))) {
         setConflict(true);
         setPreview(false);
+        if (unavailable && !copy) {
+          throw Error("Cannot read the original file. Your edits are still here. Save a draft copy to keep them.");
+        }
       }
       if (code === "blog_file_changed") {
-        if (copySlug !== undefined) throw Error("A file with this name already exists. Choose another draft slug.");
+        if (copy) throw Error(draftNameConflict);
         if (edit.original === null) throw Error("A file with this name already exists. Choose another article slug.");
-        setConflict(true);
         throw Error("The article changed on disk. Your unsaved edits remain here. Save a draft copy to keep both versions.");
       }
       throw error;
@@ -376,7 +379,7 @@ export function useBlogWorkspace(host: Invoke, models?: StudioModels) {
     finishDraft();
     draftSession.current = { id: crypto.randomUUID() };
     setEdit(next);
-    const saved = copySlug === undefined ? t("Article saved locally") : t("Draft copy saved locally");
+    const saved = copy ? t("Draft copy saved locally") : t("Article saved locally");
     try {
       await refreshAfterWrite();
       setStatus(saved);

@@ -102,7 +102,7 @@ function errorCode(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isSiteRelative(path: unknown): path is string {
+export function isSiteRelative(path: unknown): path is string {
   return (
     typeof path === "string" &&
     path.length <= 1_024 &&

@@ -98,6 +98,7 @@ it("keeps a recovered draft on a name collision and retries without overwriting 
   expect(files.get("taken.md")).toBe("Existing draft");
   expect(readBlogDraft(root, "astro", path)?.edit.article.body).toBe("Recovered text");
   fireEvent.change(slug, { target: { value: "新稿" } });
+  expect(view.queryByText(/Choose another draft slug/)).toBeNull();
   fireEvent.click(view.getByText("Save a draft copy"));
   await view.findByText("Draft copy saved locally");
   expect(saves.map(s => [s.path, s.expected])).toEqual([["taken.md", null], ["新稿.md", null]]);
