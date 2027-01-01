@@ -430,6 +430,16 @@ export default {
   "Unsupported recommendation slug": "推荐文章的网址标识包含不支持的字符",
   "A local recovery copy is available.": "有一份本地恢复副本。",
   "Restore local copy": "恢复本地副本",
+  "Recover local drafts": "找回本机草稿",
+  "Local copies": "本机副本",
+  "Original file": "原文件",
+  "Hide Markdown backup": "收起 Markdown 备份",
+  "The original file is missing. Check the local copy before saving.":
+    "原文件可能已移动或删除。请先核对本机副本。",
+  "Save as a new local draft without the original URLs or aliases.":
+    "另存为本机草稿，使用新的网址标识，移除原网址和别名。",
+  "The article or recovery copy changed. Refresh the article list and review it again.":
+    "文章或本机副本已变化，请刷新文章列表后重新核对。",
   "Local recovery storage is unavailable.": "本地恢复存储不可用。",
   "The file changed since this copy. Save a draft copy to keep both versions.":
     "这份副本保存后，原文件已经变化。另存为草稿副本可保留两个版本。",
@@ -441,6 +451,11 @@ export default {
   "The original keeps its URLs and aliases. The copy uses a new slug and is marked as a draft.":
     "原文保留原网址和别名。副本使用新的网址标识，并标记为草稿。",
   "New draft slug": "草稿副本的网址标识",
+  "Cannot read the original file. Your edits are still here. Save a draft copy to keep them.":
+    "无法读取原文件。当前修改仍在编辑器中，可另存为草稿副本。",
+  "Save in the top-level article folder": "保存到文章根目录",
+  "Check relative links and images after saving in a different folder.":
+    "保存位置已改变，请在另存后检查相对链接和图片。",
   "Save a draft copy": "另存为草稿副本",
   "Choose a different filename-safe draft slug.": "请使用不同于原文且可用作文件名的网址标识。",
   "A file with this name already exists. Choose another draft slug.": "同名文件已存在，请更换草稿副本的网址标识。",

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 // The dev host owns a fresh temporary directory. No user-provided site is accepted.
@@ -123,6 +123,26 @@ export function sampleSite(root, framework) {
     },
     expectDraftCopy() {
       add("guide/副本.md", "StudioFixtureTarget", ["slug: 副本", "draft: true"], "My local edit");
+    },
+    renameArticleExternally() {
+      const from = `${posts}/guide/post.md`, to = `${posts}/guide/moved.md`;
+      renameSync(join(root, from), join(root, to));
+      files[to] = files[from];
+      delete files[from];
+    },
+    expectRecoveredCopy() {
+      add("guide/recovered.md", "StudioFixtureTarget", ["slug: recovered", "draft: true"], "Unfinished edit");
+    },
+    moveGuideExternally() {
+      renameSync(join(root, posts, "guide"), join(root, posts, "archive-guide"));
+      const prefix = `${posts}/guide/`;
+      for (const name of Object.keys(files).filter(name => name.startsWith(prefix))) {
+        files[`${posts}/archive-guide/${name.slice(prefix.length)}`] = files[name];
+        delete files[name];
+      }
+    },
+    expectTopLevelCopy() {
+      add("rescued.md", "StudioFixtureTarget", ["slug: rescued", "draft: true"], "Still editing");
     },
   };
 }

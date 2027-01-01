@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale, type StudioModels } from "@zicode/studio-sdk";
 import { Blog, type Invoke, type Request, type Site } from "./index";
@@ -58,7 +58,7 @@ async function setup(models?: StudioModels, batch = false) {
   await click(batch ? "Batch images" : "AI images");
   if (!batch) expect(view.container.querySelector(".studio")?.getAttribute("data-surface")).toBe("editor");
   const panel = within(view.getByRole("dialog"));
-  return { view, click, panel, files, requests };
+  return { view, click, panel, files, requests, invoke };
 }
 
 it("reviews four prompts, preserves the current draft and saves only the other selected article", async () => {
@@ -254,6 +254,32 @@ it("uses reviewed goal, ideas and local writing rules without reading other post
   expect((view.getByLabelText("Article slug") as HTMLInputElement).value).toBe("a-short-walk");
   expect((view.getByLabelText("Markdown text") as HTMLTextAreaElement).value).toContain("## Getting started");
   expect(requests.some(r => r.action === "save")).toBe(false);
+});
+
+it("ignores a late writing model lookup after the host changes the active model service", async () => {
+  const state = (id: string) => {
+    const effective = { provider: "studio", modelId: id, name: id, fingerprint: id, supportsImages: false };
+    return { revision: id, effective, models: [effective], selection: null };
+  };
+  let resolveOld!: (value: ReturnType<typeof state>) => void;
+  const old = new Promise<ReturnType<typeof state>>(resolve => { resolveOld = resolve; });
+  const before = { load: vi.fn().mockResolvedValueOnce(state("art")).mockReturnValue(old),
+    request: vi.fn(), select: vi.fn(), openSettings: vi.fn() };
+  const { view, click, invoke } = await setup(before);
+  await click("Close");
+  await click("New article");
+  await click("AI writing");
+  expect(before.load).toHaveBeenCalledTimes(2);
+  fireEvent.change(view.getByLabelText("Writing goal"), { target: { value: "Mountain routes" } });
+  const current = state("active");
+  const request = vi.fn().mockResolvedValue({ model: current.effective, text: "# Trail\n\nWalk uphill" });
+  view.rerender(<Blog invoke={invoke} models={{ ...before, request, load: async () => current }} />);
+  await view.findByText("studio / active");
+  await act(async () => { resolveOld(state("retired")); });
+  expect(view.queryByText("studio / retired")).toBeNull();
+  await click("Generate draft");
+  expect(before.request).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ revision: "active", fingerprint: "active" }));
 });
 
 it("pins the embedded text model and keeps the notes after a mismatched response", async () => {

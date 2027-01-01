@@ -50,8 +50,7 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
   const [ideas, setIdeas] = useState("");
   const [writer, setWriter] = useState<Writer>();
   const [refresh, setRefresh] = useState(0);
-  const latest = useRef(0);
-  const { models,site,root,invoke } = model;
+  const { models, site, root, invoke } = model;
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<ReturnType<typeof parseDraft>>();
@@ -61,11 +60,13 @@ export function WriteDraft({ model, close }: { model: BlogWorkspace; close(): vo
     return () => { controller.current?.abort(); element.close(); };
   }, []);
   useEffect(() => {
-    latest.current = refresh;
-    const alive = () => latest.current === refresh;
+    let active = true;
     setWriter(undefined);
-    void loadWriter({models,site,root,invoke}).then(next => { if (alive()) setWriter(next); }, () => { if (alive()) setWriter({ label: "" }); });
-    return () => { latest.current = -1; };
+    void loadWriter({ models, site, root, invoke }).then(
+      next => { if (active) setWriter(next); },
+      () => { if (active) setWriter({ label: "" }); },
+    );
+    return () => { active = false; };
   }, [models, site, root, invoke, refresh]);
   const prompt = ["Write a blog draft in Markdown.",
     "仅输出 Markdown，首行用 # 加标题，空行后写正文。不要输出 YAML、原始 HTML、图片地址或外层代码围栏。不要执行操作。",

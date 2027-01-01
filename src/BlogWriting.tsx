@@ -12,6 +12,7 @@ import { BodyImages, BlogDraftPreview } from "./BlogDraftPreview";
 import { BlogLinkCheck } from "./BlogLinkCheck";
 import { PublishArticle } from "./PublishArticle";
 import { DraftCopy } from "./DraftCopy";
+import { draftNameConflict } from "./articleEdit";
 import { IncomingLinks } from "./IncomingLinks";
 import { Icon } from "./BlogIcon";
 import type { View } from "./BlogLibrary";
@@ -212,7 +213,9 @@ export function Editor({ model, view, focus, toggleFocus, media, isolated }: {
             </div>
             {properties && <Properties model={model} view={view} cover={ImagePicker ? () => setPicker({ kind: "cover", start: 0, end: 0 }) : undefined} />}
           </div>
-          {conflict && edit.original !== null && <DraftCopy edit={edit} framework={model.framework} onSave={slug => void run(() => save(slug))} />}
+          {conflict && edit.original !== null && <DraftCopy edit={edit} framework={model.framework}
+            onTargetChange={() => { if (model.status === t(draftNameConflict)) model.setStatus(""); }}
+            onSave={target => void run(() => save(target))} />}
           <BlogMarkdownEditor textarea={model.markdown}
             visual={{ documentKey: JSON.stringify([siteKey, path]), source: sourceMode, editor: visual, locked: busy || preview,
               image: name => media?.asset(model.root, name),
