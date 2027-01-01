@@ -27,7 +27,6 @@ export function usePullReadback({ site, edit, dirty, preview, invoke, loadSite, 
 
   function pause(resume: Target): never {
     clearEditor();
-    invalidate();
     setPending(resume);
     throw Error(refreshFailed);
   }
@@ -54,7 +53,12 @@ export function usePullReadback({ site, edit, dirty, preview, invoke, loadSite, 
       next = await invoke<Site>({ action, site: site.root });
     } catch (error) {
       // The standalone host can report that Git finished but listing the checkout failed.
-      if (error instanceof Error && error.message === refreshFailed) pause(target);
+      if (error instanceof Error && error.message === refreshFailed) {
+        // With a fresh listing, loadSite already retires old approvals. A failed
+        // article read alone should not keep Git blocked after opening another file.
+        invalidate();
+        pause(target);
+      }
       throw error;
     }
     await refresh(next);
